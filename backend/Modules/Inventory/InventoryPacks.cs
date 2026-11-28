@@ -175,8 +175,8 @@ public static class PackUnzip
         foreach (var (path, bytes, category, mime, width, height, metadata) in files)
         {
             var hash = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant(); var name = CleanName(path);
-            var existing = await db.AssetVersions.AsNoTracking().Include(v => v.Asset).FirstOrDefaultAsync(v => v.ContentHash == hash && v.Asset.DeletedAt == null, ct); Guid assetId;
-            if (existing is not null) assetId = existing.AssetId; // the same bytes are already stored: the item points to them, as an upload of the same file does
+            var existing = await AssetReuse.OwnAsync(db, owner, hash, category, ct); Guid assetId;
+            if (existing is not null) assetId = existing.Id; // a file this person already has: the item points to it, as an upload of the same file does
             else
             {
                 var asset = new Asset { Id = Guid.NewGuid(), OwnerUserId = owner, CreatorUserId = owner, Name = name, Category = category, Description = string.Empty, LicenseJson = "{\"source\":\"user-upload\",\"moderation\":\"pending\"}", Status = "ready", CreatedAt = now, UpdatedAt = now };
