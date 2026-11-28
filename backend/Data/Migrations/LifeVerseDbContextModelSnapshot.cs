@@ -262,6 +262,59 @@ namespace LifeVerse.Api.Data.Migrations
                     b.ToTable("asset_versions", "inventory");
                 });
 
+            modelBuilder.Entity("LifeVerse.Api.Data.AssetVersionPart", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("AssetVersionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("asset_version_id");
+
+                    b.Property<long>("ByteSize")
+                        .HasColumnType("bigint")
+                        .HasColumnName("byte_size");
+
+                    b.Property<string>("ContentHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("content_hash");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Role")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)")
+                        .HasColumnName("role");
+
+                    b.Property<string>("StorageKey")
+                        .IsRequired()
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)")
+                        .HasColumnName("storage_key");
+
+                    b.Property<int>("Triangles")
+                        .HasColumnType("integer")
+                        .HasColumnName("triangles");
+
+                    b.Property<int>("Vertices")
+                        .HasColumnType("integer")
+                        .HasColumnName("vertices");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AssetVersionId", "Role")
+                        .IsUnique();
+
+                    b.ToTable("asset_version_parts", "inventory");
+                });
+
             modelBuilder.Entity("LifeVerse.Api.Data.Avatar", b =>
                 {
                     b.Property<Guid>("Id")
@@ -6091,6 +6144,14 @@ namespace LifeVerse.Api.Data.Migrations
                         .HasColumnType("jsonb")
                         .HasColumnName("metrics_json");
 
+                    b.Property<string>("PartsHash")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasDefaultValue("")
+                        .HasColumnName("parts_hash");
+
                     b.Property<string>("Path")
                         .IsRequired()
                         .HasMaxLength(16)
@@ -6653,6 +6714,17 @@ namespace LifeVerse.Api.Data.Migrations
                         .IsRequired();
 
                     b.Navigation("Asset");
+                });
+
+            modelBuilder.Entity("LifeVerse.Api.Data.AssetVersionPart", b =>
+                {
+                    b.HasOne("LifeVerse.Api.Data.AssetVersion", "AssetVersion")
+                        .WithMany()
+                        .HasForeignKey("AssetVersionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("AssetVersion");
                 });
 
             modelBuilder.Entity("LifeVerse.Api.Data.Avatar", b =>

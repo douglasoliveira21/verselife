@@ -93,8 +93,10 @@ public static class MeshAssets
         if (asset is null) return Results.NotFound();
         var version = await db.AssetVersions.AsNoTracking().SingleAsync(x => x.AssetId == assetId && x.Version == asset.CurrentVersion, ct);
         if (inWornConstruction ? !(version.MimeType.StartsWith("model/", StringComparison.Ordinal) || MaterialAssets.IsImage(version.MimeType)) : usedAsMesh ? !(version.MimeType.StartsWith("model/", StringComparison.Ordinal) || (worn && LifeVerse.Api.Modules.Users.AvatarAttachments.IsPictureOrConstruction(version.MimeType))) : usedAsSound ? !version.MimeType.StartsWith("audio/", StringComparison.Ordinal) : !MaterialAssets.IsImage(version.MimeType)) return Results.NotFound();
-        var stream = await storage.OpenReadAsync(version.StorageKey, ct);
+        var (picked, wrong) = await AssetLevels.PickAsync(db, version, context.Request.Query["level"].ToString(), ct); // a lighter level of a model, seen by whoever sees the model
+        if (picked is null) return wrong == "bad_level" ? Results.BadRequest(new { error = wrong }) : Results.NotFound();
+        var stream = await storage.OpenReadAsync(picked.StorageKey, ct);
         // the hash is the entity tag: a client that already has these bytes asks again with it and gets "not modified" instead of the file
-        return stream is null ? Results.NotFound() : Results.File(stream, version.MimeType, entityTag: new Microsoft.Net.Http.Headers.EntityTagHeaderValue("\"" + version.ContentHash + "\""));
+        return stream is null ? Results.NotFound() : Results.File(stream, picked.MimeType, entityTag: new Microsoft.Net.Http.Headers.EntityTagHeaderValue("\"" + picked.Hash + "\""));
     }
 }

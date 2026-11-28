@@ -3,6 +3,7 @@ using LifeVerse.Api.Data;
 using LifeVerse.Api.Modules.Inventory;
 using LifeVerse.Api.Modules.Users;
 using LifeVerse.Shared.Avatar;
+using LifeVerse.Shared.Building;
 using Microsoft.EntityFrameworkCore;
 
 namespace LifeVerse.Api.Modules.Assets.Uploads;
@@ -16,8 +17,15 @@ public static class UploadPaths
     public const long MaxBytes = 100L * 1024 * 1024;
 }
 
-/// <summary>What one upload asks for. <see cref="AssetId"/> and <see cref="Notes"/> are for a new version; the name, description and folder for a file or an avatar item.</summary>
-public sealed record UploadInput(Guid User, string Path, string Category, string FileName, byte[] Bytes, string? Name = null, string? Description = null, Guid? FolderId = null, Guid? AssetId = null, string? Notes = null);
+/// <summary>A lighter level of detail sent with a model: its role (<see cref="ModelLevels.Role"/>), the name it came with and its bytes.</summary>
+public sealed record UploadLevel(string Role, string FileName, byte[] Bytes);
+
+/// <summary>What one upload asks for. <see cref="AssetId"/> and <see cref="Notes"/> are for a new version; the name, description and folder for a file or an avatar item; the levels for a model.</summary>
+public sealed record UploadInput(Guid User, string Path, string Category, string FileName, byte[] Bytes, string? Name = null, string? Description = null, Guid? FolderId = null, Guid? AssetId = null, string? Notes = null, IReadOnlyList<UploadLevel>? Levels = null)
+{
+    /// <summary>The fingerprint of the levels that came with the file, empty when it came alone.</summary>
+    public string LevelsHash => AssetLevels.Fingerprint((Levels ?? []).Select(l => (l.Role, UploadService.Hash(l.Bytes))));
+}
 
 /// <summary>What a way in answered: the status and body its own route would give, and what it made.</summary>
 public sealed record StoreResult(bool Ok, int Status, object? Body, string Error = "", Guid? AssetId = null, Guid? ItemId = null, string Detail = "")
@@ -44,6 +52,7 @@ public static class UploadStores
     {
         var parts = new List<UploadPart>();
         (List<UploadPart>, StoreResult?) Refuse(int status, string error, object? body = null) => (parts, StoreResult.Refused(status, error, body));
+        if (input.Levels is { Count: > 0 } && input.Path != UploadPaths.Asset) return Refuse(400, "levels_not_allowed");   // only a model of the inventory has them
         if (input.Path == UploadPaths.Pack)
         {
             var read = await PackUnzip.ReadAsync(input.Bytes, ct); if (!read.Ok) return Refuse(422, read.Error!, new { error = read.Error, report = read.Report });
@@ -78,10 +87,41 @@ public static class UploadStores
         if (!inspection.Valid) return Refuse(400, "invalid_file", new { error = "invalid_file", detail = inspection.Error });
         category = inspection.Category ?? category;
         var one = Part(input.FileName, category, input.Bytes, inspection.Width, inspection.Height);
+        if (input.Levels is { Count: > 0 } && await LevelsRefusalAsync(input, category, ct) is { } wrong) return (parts, wrong);
         // a file the person already has makes no new asset, and costs nothing; a new version always counts
-        if (input.Path == UploadPaths.Asset && await AssetReuse.OwnAsync(db, input.User, Hash(input.Bytes), category, ct) is not null) one = one with { Owned = true };
+        if (input.Path == UploadPaths.Asset && await AssetReuse.OwnAsync(db, input.User, Hash(input.Bytes), category, ct, input.LevelsHash) is not null) one = one with { Owned = true };
         parts.Add(one); return (parts, null);
     }
+
+    /// <summary>
+    /// Why the levels of detail of a model cannot be kept, or null. Each is a model that passes the checks of any model and fits the high one: its materials, its pieces and
+    /// surfaces, its skeleton, and no more triangles than the level above it. The levels are not priced: the price is of the model.
+    /// </summary>
+    private static async Task<StoreResult?> LevelsRefusalAsync(UploadInput input, string category, CancellationToken ct)
+    {
+        var levels = input.Levels!;
+        static bool Model(string name) => System.IO.Path.GetExtension(name).ToLowerInvariant() is ".glb" or ".gltf";
+        if (category is not ("models" or "objects") || !Model(input.FileName)) return StoreResult.Refused(400, "levels_not_allowed");
+        if (levels.Any(l => ModelLevels.IndexOf(l.Role) < 0) || levels.Select(l => l.Role).Distinct().Count() != levels.Count) return StoreResult.Refused(400, "bad_level");
+        if (input.Bytes.LongLength + levels.Sum(l => l.Bytes.LongLength) > UploadPaths.MaxBytes) return StoreResult.Refused(400, "file_too_large");
+        static ModelOutline? Read(string name, byte[] bytes) => ModelLevels.Outline(bytes, System.IO.Path.GetExtension(name).ToLowerInvariant() == ".glb");
+        var high = Read(input.FileName, input.Bytes); if (high is null) return StoreResult.Refused(400, "invalid_file", new { error = "invalid_file", detail = "The model could not be read." });
+        var above = high;
+        foreach (var level in levels.OrderBy(l => ModelLevels.IndexOf(l.Role)))
+        {
+            var name = ModelLevels.Names[ModelLevels.IndexOf(level.Role)];
+            StoreResult Wrong(string detail) => StoreResult.Refused(422, "invalid_level", new { error = "invalid_level", level = name, detail });
+            if (!Model(level.FileName) || level.Bytes.Length == 0) return Wrong("O nível " + LevelWord(name) + " não é um modelo glTF/GLB.");
+            var inspection = await AssetValidator.InspectAsync(level.FileName, string.Empty, level.Bytes, ct, "models");
+            if (!inspection.Valid || inspection.Category == "animations") return Wrong("O nível " + LevelWord(name) + " não passa nas verificações de modelo. " + inspection.Error);
+            var outline = Read(level.FileName, level.Bytes); if (outline is null) return Wrong("O nível " + LevelWord(name) + " não pôde ser lido.");
+            if (ModelLevels.Problem(outline, high, above) is { } problem) return Wrong("Nível " + LevelWord(name) + ": " + problem);
+            above = outline;
+        }
+        return null;
+    }
+
+    private static string LevelWord(string name) => name switch { "medium" => "Médio", "low" => "Baixo", _ => "Mínimo" };
 
     private static UploadPart Part(string fileName, string category, byte[] bytes, int? width, int? height)
     {
@@ -139,14 +179,15 @@ public static class UploadStores
         if (!inspection.Valid) return StoreResult.Refused(400, "invalid_file", new { error = "invalid_file", detail = inspection.Error }) with { Detail = inspection.Error ?? string.Empty };
         category = inspection.Category ?? category;
         if (input.FolderId is { } folder && !await InventoryOrganizer.OwnFolderAsync(db, owner, folder, ct)) return StoreResult.Refused(400, "bad_folder");
-        if (!await InventoryStorage.FitsAsync(db, owner, input.Bytes.Length, quota, ct)) return StoreResult.Refused(409, "storage_full");
+        var levels = (input.Levels ?? []).OrderBy(l => ModelLevels.IndexOf(l.Role)).ToList();
+        if (!await InventoryStorage.FitsAsync(db, owner, input.Bytes.LongLength + levels.Sum(l => l.Bytes.LongLength), quota, ct)) return StoreResult.Refused(409, "storage_full");
         var hash = Hash(input.Bytes); var name = Clean(input.Name, MaxName);
-        var mine = await AssetReuse.OwnAsync(db, owner, hash, category, ct);
+        var mine = await AssetReuse.OwnAsync(db, owner, hash, category, ct, input.LevelsHash);
         if (mine is not null)
         {
             var again = new InventoryItem { Id = Guid.NewGuid(), OwnerUserId = owner, AssetId = mine.Id, DisplayName = name.Length > 0 ? name : mine.Name, FolderId = input.FolderId, CreatedAt = now, UpdatedAt = now };
             db.InventoryItems.Add(again); await db.SaveChangesAsync(ct);
-            return new StoreResult(true, 200, new { assetId = mine.Id, reused = true, hash }, AssetId: mine.Id, ItemId: again.Id);
+            return new StoreResult(true, 200, new { assetId = mine.Id, reused = true, hash, levels = levels.Select(l => l.Role).ToArray() }, AssetId: mine.Id, ItemId: again.Id);
         }
         if (name.Length == 0)
         {
@@ -157,9 +198,15 @@ public static class UploadStores
         var asset = new Asset { Id = Guid.NewGuid(), OwnerUserId = owner, CreatorUserId = owner, Name = name, Category = category, Description = Clean(input.Description, MaxDescription), LicenseJson = "{\"source\":\"user-upload\",\"moderation\":\"pending\"}", Status = "ready", CreatedAt = now, UpdatedAt = now };
         var key = await storage.PutAsync(owner, hash, input.Bytes, ct);
         db.Assets.Add(asset);
-        db.AssetVersions.Add(new AssetVersion { Id = Guid.NewGuid(), AssetId = asset.Id, Version = 1, ContentHash = hash, StorageKey = key, MimeType = inspection.MimeType, ByteSize = input.Bytes.Length, Width = inspection.Width, Height = inspection.Height, DurationSeconds = inspection.DurationSeconds, ValidationJson = inspection.MetadataJson, CreatedAt = now });
+        var version = new AssetVersion { Id = Guid.NewGuid(), AssetId = asset.Id, Version = 1, ContentHash = hash, StorageKey = key, MimeType = inspection.MimeType, ByteSize = input.Bytes.Length, Width = inspection.Width, Height = inspection.Height, DurationSeconds = inspection.DurationSeconds, ValidationJson = inspection.MetadataJson, CreatedAt = now };
+        db.AssetVersions.Add(version);
+        foreach (var level in levels)
+        {
+            var own = Hash(level.Bytes); var outline = ModelLevels.Outline(level.Bytes, System.IO.Path.GetExtension(level.FileName).ToLowerInvariant() == ".glb");
+            db.AssetVersionParts.Add(new AssetVersionPart { Id = Guid.NewGuid(), AssetVersionId = version.Id, Role = level.Role, ContentHash = own, StorageKey = await storage.PutAsync(owner, own, level.Bytes, ct), ByteSize = level.Bytes.LongLength, Triangles = outline?.Triangles ?? 0, Vertices = outline?.Vertices ?? 0, CreatedAt = now });
+        }
         var item = new InventoryItem { Id = Guid.NewGuid(), OwnerUserId = owner, AssetId = asset.Id, DisplayName = asset.Name, FolderId = input.FolderId, CreatedAt = now, UpdatedAt = now };
         db.InventoryItems.Add(item); await db.SaveChangesAsync(ct);
-        return new StoreResult(true, 201, new { assetId = asset.Id, version = 1, hash, category, mimeType = inspection.MimeType, width = inspection.Width, height = inspection.Height, metadata = inspection.MetadataJson }, AssetId: asset.Id, ItemId: item.Id);
+        return new StoreResult(true, 201, new { assetId = asset.Id, version = 1, hash, category, mimeType = inspection.MimeType, width = inspection.Width, height = inspection.Height, metadata = inspection.MetadataJson, levels = levels.Select(l => l.Role).ToArray() }, AssetId: asset.Id, ItemId: item.Id);
     }
 }

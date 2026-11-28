@@ -4,7 +4,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace LifeVerse.Api.Modules.Assets;
 
-public sealed record ManifestAsset(Guid AssetId, string Kind, string Hash, long Size, string Mime, double Distance);
+public sealed record ManifestAsset(Guid AssetId, string Kind, string Hash, long Size, string Mime, double Distance, IReadOnlyList<ManifestLevel>? Levels = null);
 public sealed class ManifestRow { public string PrimitiveType { get; set; } = ""; public string GeometryJson { get; set; } = "{}"; public string MaterialJson { get; set; } = "{}"; public float PositionX { get; set; } public float PositionZ { get; set; } }
 public sealed record AssetManifest(Guid IslandId, int Count, long TotalBytes, IReadOnlyList<ManifestAsset> Assets);
 
@@ -50,7 +50,10 @@ public static class AssetManifestEndpoints
         if (nearest.Count == 0) return Results.Ok(new AssetManifest(islandId, 0, 0, []));
         var ids = nearest.Keys.Take(MaxAssets * 2).ToList();
         var assets = await db.Assets.AsNoTracking().Where(a => ids.Contains(a.Id) && a.DeletedAt == null).Select(a => new { a.Id, a.CurrentVersion }).ToListAsync(ct);
-        var versions = await db.AssetVersions.AsNoTracking().Where(v => ids.Contains(v.AssetId)).Select(v => new { v.AssetId, v.Version, v.ContentHash, v.ByteSize, v.MimeType }).ToListAsync(ct);
+        var versions = await db.AssetVersions.AsNoTracking().Where(v => ids.Contains(v.AssetId)).Select(v => new { v.Id, v.AssetId, v.Version, v.ContentHash, v.ByteSize, v.MimeType }).ToListAsync(ct);
+        // the lighter levels of the models in use: listed so the game can ask for the one a distance needs (they are not part of the total, which is what arrives at once)
+        var current = versions.Where(v => assets.Any(a => a.Id == v.AssetId && a.CurrentVersion == v.Version)).Select(v => v.Id).ToList();
+        var levels = await AssetLevels.OfAsync(db, current, ct);
         var list = new List<ManifestAsset>();
         foreach (var asset in assets)
         {
@@ -58,7 +61,7 @@ public static class AssetManifestEndpoints
             if (version is null) continue;
             var (isModel, distance) = nearest[asset.Id];
             if (isModel ? !version.MimeType.StartsWith("model/", StringComparison.Ordinal) : !MaterialAssets.IsImage(version.MimeType)) continue; // the same rule as the file endpoint
-            list.Add(new ManifestAsset(asset.Id, isModel ? "model" : "texture", version.ContentHash, version.ByteSize, version.MimeType, Math.Round(distance, 1)));
+            list.Add(new ManifestAsset(asset.Id, isModel ? "model" : "texture", version.ContentHash, version.ByteSize, version.MimeType, Math.Round(distance, 1), isModel ? levels.GetValueOrDefault(version.Id) : null));
         }
         var ordered = list.OrderBy(a => a.Distance).ThenBy(a => a.Size).Take(MaxAssets).ToList();
         return Results.Ok(new AssetManifest(islandId, ordered.Count, ordered.Sum(a => a.Size), ordered));

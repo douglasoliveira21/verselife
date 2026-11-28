@@ -7,6 +7,7 @@ using LifeVerse.Api.Modules.Inventory;
 using LifeVerse.Api.Modules.Social;
 using LifeVerse.Api.Modules.Users;
 using LifeVerse.Shared.Avatar;
+using LifeVerse.Shared.Building;
 using Microsoft.EntityFrameworkCore;
 
 namespace LifeVerse.Api.Modules.Assets.Uploads;
@@ -15,7 +16,9 @@ namespace LifeVerse.Api.Modules.Assets.Uploads;
 public sealed record QuoteMetrics(int Width = 0, int Height = 0, int Triangles = 0, int Textures = 0, int Hulls = 0);
 /// <summary>One file of a pack.</summary>
 public sealed record QuoteFile(string? FileName, QuoteMetrics? Metrics);
-public sealed record UploadQuoteRequest(string? Path, string? Category, string? FileName, long Size, string? Sha256, Guid? AssetId, QuoteMetrics? Metrics, QuoteFile[]? Files);
+/// <summary>A level of detail that will come with a model: its word ("medium"), the hash and the size of its file.</summary>
+public sealed record QuoteLevel(string? Level, string? Sha256, long Size);
+public sealed record UploadQuoteRequest(string? Path, string? Category, string? FileName, long Size, string? Sha256, Guid? AssetId, QuoteMetrics? Metrics, QuoteFile[]? Files, QuoteLevel[]? Levels = null);
 
 public static class UploadEndpoints
 {
@@ -48,7 +51,7 @@ public static class UploadEndpoints
         {
             paths = UploadPaths.All, categories = UploadPaths.Categories, extensions = new[] { ".glb", ".gltf", ".png", ".jpg", ".jpeg", ".webp", ".ogg", ".wav", ".mp3" },
             maxBytes = new { model = 100L * 1024 * 1024, image = 20L * 1024 * 1024, sound = 25L * 1024 * 1024, pack = PackUnzip.MaxZipBytes, avatarModel = (long)AvatarModelValidator.MaxBytes, avatarWearable = (long)WearableValidator.MaxBytes, avatarAnimation = (long)AnimationValidator.MaxBytes },
-            maxName = UploadStores.MaxName, maxDescription = UploadStores.MaxDescription, free = prices.Free,
+            levels = ModelLevels.Names, maxName = UploadStores.MaxName, maxDescription = UploadStores.MaxDescription, free = prices.Free,
             prices = new { prices.Image, prices.ImageLarge, prices.Sound, prices.Animation, prices.ModelBase, prices.ModelPerThousandTriangles, prices.ModelPerTexture, prices.ModelPerHull },
             quoteMinutes = prices.QuoteMinutes, perMinute = RateLimitSettings.UploadsPerMinute(configuration), balance = wallet?.AvailableCoins ?? 0, canPay = wallet?.IsBlocked != true,
         });
@@ -75,20 +78,25 @@ public static class UploadEndpoints
             _ when kind == "animations" => new UploadPart("animation"),
             _ => new UploadPart("model", Triangles: Math.Clamp(m?.Triangles ?? 0, 0, 100_000_000), Textures: Math.Clamp(m?.Textures ?? 0, 0, 10_000), Hulls: Math.Clamp(m?.Hulls ?? 0, 0, 10_000)),
         };
+        var asked = request.Levels ?? [];
+        if (asked.Length > 0 && (path != UploadPaths.Asset || asked.Length > ModelLevels.Names.Length || asked.Any(l => ModelLevels.IndexOf(l?.Level) < 0 || l!.Size <= 0 || l.Size > UploadPaths.MaxBytes || l.Sha256 is not { Length: 64 } own || !own.ToLowerInvariant().All(char.IsAsciiHexDigitLower))
+            || asked.Select(l => ModelLevels.IndexOf(l.Level)).Distinct().Count() != asked.Length || request.Size + asked.Sum(l => l.Size) > UploadPaths.MaxBytes))
+            return Results.BadRequest(new { error = "bad_request" });
+        var levels = AssetLevels.Fingerprint(asked.Select(l => (ModelLevels.Role(ModelLevels.IndexOf(l.Level)), l.Sha256!.ToLowerInvariant())));
         var warnings = new List<string>(); var parts = new List<UploadPart>();
         if (path == UploadPaths.Pack) parts.AddRange((request.Files ?? []).Select(f => Declared(f.FileName ?? string.Empty, "pack", f.Metrics)));
         else parts.Add(Declared(fileName, kindOf, request.Metrics));
-        if (path == UploadPaths.Asset && await AssetReuse.OwnAsync(db, user, hash, category, ct) is not null) { parts = [parts[0] with { Owned = true }]; warnings.Add("already_yours"); }
+        if (path == UploadPaths.Asset && await AssetReuse.OwnAsync(db, user, hash, category, ct, levels) is not null) { parts = [parts[0] with { Owned = true }]; warnings.Add("already_yours"); }
 
         var configuration = context.RequestServices.GetService<IConfiguration>(); var prices = UploadPrices.From(configuration); var price = prices.Of(parts);
-        var quote = new UploadQuote(Guid.NewGuid(), user, path, category, hash, request.Size, price, clock.GetUtcNow().AddMinutes(prices.QuoteMinutes));
+        var quote = new UploadQuote(Guid.NewGuid(), user, path, category, hash, request.Size, price, clock.GetUtcNow().AddMinutes(prices.QuoteMinutes), levels);
         var wallet = await db.Wallets.AsNoTracking().SingleOrDefaultAsync(w => w.UserId == user, ct);
         var reason = price == 0 ? null : wallet?.IsBlocked == true ? "wallet_blocked" : (wallet?.AvailableCoins ?? 0) < price ? "insufficient_balance" : null;
         return Results.Ok(new
         {
             id = quote.Id, quoteId = UploadQuotes.Sign(quote, UploadQuotes.Key(configuration)), price, balance = wallet?.AvailableCoins ?? 0, expiresAt = quote.Expires,
             breakdown = parts.Select(p => new { p.Kind, p.Width, p.Height, p.Triangles, p.Textures, p.Hulls, owned = p.Owned, price = prices.Of(p) }),
-            restrictions = new { path, category, size = request.Size, sha256 = hash }, warnings, authorized = reason is null, reason,
+            restrictions = new { path, category, size = request.Size, sha256 = hash, levels = asked.Select(l => ModelLevels.Names[ModelLevels.IndexOf(l.Level)]).ToArray() }, warnings, authorized = reason is null, reason,
         });
     }
 
@@ -105,7 +113,16 @@ public static class UploadEndpoints
         Guid? Id(string name) => Guid.TryParse(form[name].ToString(), out var value) ? value : null;
         string? Words(string name) => form[name].ToString() is { Length: > 0 } text ? text : null;
         var folder = Id("folderId"); if (folder is null && Words("folderId") is not null) return Results.BadRequest(new { error = "bad_folder" });
-        var upload = new UploadInput(user, path, CategoryOf(path, form["category"].ToString()), file.FileName, memory.ToArray(), Words("name"), Words("description"), folder, Id("assetId"), Words("notes"));
+        var levels = new List<UploadLevel>(); var total = file.Length;
+        for (var i = 0; i < ModelLevels.Names.Length; i++)
+        {
+            if (form.Files.GetFile(ModelLevels.Field(i)) is not { } extra) continue;
+            total += extra.Length;
+            if (extra.Length == 0 || total > UploadPaths.MaxBytes) return Results.BadRequest(new { error = extra.Length == 0 ? "empty_file" : "file_too_large" });
+            using var read = new MemoryStream(); await using (var input = extra.OpenReadStream()) await input.CopyToAsync(read, ct);
+            levels.Add(new UploadLevel(ModelLevels.Role(i), extra.FileName, read.ToArray()));
+        }
+        var upload = new UploadInput(user, path, CategoryOf(path, form["category"].ToString()), file.FileName, memory.ToArray(), Words("name"), Words("description"), folder, Id("assetId"), Words("notes"), levels);
         var configuration = context.RequestServices.GetService<IConfiguration>();
         var answer = await UploadService.RunAsync(db, storage, UploadPrices.From(configuration), UploadQuotes.Key(configuration), upload, form["clientKey"].ToString(), Words("quoteId"), clock.GetUtcNow(), InventoryStorage.QuotaOf(configuration), ct);
         if (answer.Ok && answer.Result is VersionResult published) await AssetVersioning.NotifyHoldersAsync(hub, db, published.AssetId, published.Version, ct);

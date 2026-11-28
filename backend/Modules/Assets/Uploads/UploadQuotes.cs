@@ -5,7 +5,7 @@ using System.Text.Json;
 namespace LifeVerse.Api.Modules.Assets.Uploads;
 
 /// <summary>A price the platform gave one person for one file, good until it expires.</summary>
-public sealed record UploadQuote(Guid Id, Guid User, string Path, string Category, string Hash, long Size, long Price, DateTimeOffset Expires);
+public sealed record UploadQuote(Guid Id, Guid User, string Path, string Category, string Hash, long Size, long Price, DateTimeOffset Expires, string Levels = "");
 
 /// <summary>
 /// Quotes travel with the game and are not kept: the platform signs them, so nobody can write or change one. The key is derived from the key that signs the sessions,

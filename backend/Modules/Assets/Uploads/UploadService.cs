@@ -34,12 +34,12 @@ public static class UploadService
         if (!UploadPaths.All.Contains(input.Path)) return Error(400, "bad_path");
         if (!ValidKey(clientKey)) return Error(400, "bad_key");
         if (input.Bytes.Length == 0 || input.Bytes.Length > UploadPaths.MaxBytes) return Error(400, input.Bytes.Length == 0 ? "empty_file" : "file_too_large");
-        var hash = Hash(input.Bytes); var category = Trim(input.Category, 32);
+        var hash = Hash(input.Bytes); var category = Trim(input.Category, 32); var levels = input.LevelsHash;
 
         var row = await db.Uploads.SingleOrDefaultAsync(u => u.UserId == input.User && u.ClientKey == clientKey, ct);
         if (row is not null)
         {
-            if (row.FileHash != hash || row.Path != input.Path || row.Category != category || input.Path == UploadPaths.Version && row.AssetId != input.AssetId) return Error(409, "key_reused");
+            if (row.FileHash != hash || row.PartsHash != levels || row.Path != input.Path || row.Category != category || input.Path == UploadPaths.Version && row.AssetId != input.AssetId) return Error(409, "key_reused");
             if (row.Status == Done) return new UploadAnswer(200, new { uploadId = row.Id, status = Done, replayed = true, price = row.QuotedPrice, charged = row.ChargedPrice, assetId = row.AssetId, itemId = row.ItemId }, true, row.AssetId, row.ItemId);
             if (row.Status == Processing && now - row.UpdatedAt < PaymentHolds.StaleAfter) return Error(409, "in_progress");
         }
@@ -50,11 +50,11 @@ public static class UploadService
         if (price > 0)
         {
             var (quote, why) = string.IsNullOrEmpty(quoteToken) ? (null, "quote_required") : UploadQuotes.Read(quoteToken, quoteKey, now);
-            if (quote is not null && (quote.User != input.User || quote.Path != input.Path || quote.Category != category || quote.Hash != hash || quote.Size != input.Bytes.Length)) why = "quote_invalid";
+            if (quote is not null && (quote.User != input.User || quote.Path != input.Path || quote.Category != category || quote.Hash != hash || quote.Size != input.Bytes.Length || (quote.Levels ?? string.Empty) != levels)) why = "quote_invalid";
             else if (quote is not null && price > quote.Price) why = "quote_changed";   // never more than the person agreed to
             if (why is not null)
             {
-                var fresh = new UploadQuote(Guid.NewGuid(), input.User, input.Path, category, hash, input.Bytes.Length, price, now.AddMinutes(prices.QuoteMinutes));
+                var fresh = new UploadQuote(Guid.NewGuid(), input.User, input.Path, category, hash, input.Bytes.Length, price, now.AddMinutes(prices.QuoteMinutes), levels);
                 return new UploadAnswer(402, new { error = why, price, quoteId = UploadQuotes.Sign(fresh, quoteKey), expiresAt = fresh.Expires });
             }
         }
@@ -66,7 +66,7 @@ public static class UploadService
             db.Uploads.Add(row);
         }
         else row.Attempt++;
-        row.FileSize = input.Bytes.Length; row.MetricsJson = JsonSerializer.Serialize(parts); row.QuotedPrice = price; row.ChargedPrice = 0; row.HoldId = null; row.LedgerTransactionId = null; row.ItemId = null;
+        row.FileSize = input.Bytes.Length; row.PartsHash = levels; row.MetricsJson = JsonSerializer.Serialize(parts); row.QuotedPrice = price; row.ChargedPrice = 0; row.HoldId = null; row.LedgerTransactionId = null; row.ItemId = null;
         row.AssetId = input.Path == UploadPaths.Version ? input.AssetId : null; row.Status = Processing; row.Step = price > 0 ? "charge" : "store"; row.Error = string.Empty; row.UpdatedAt = now;
         try { await db.SaveChangesAsync(ct); }
         catch (Exception exception) when (exception is DbUpdateException or InvalidOperationException) { db.ChangeTracker.Clear(); return Error(409, "in_progress"); }

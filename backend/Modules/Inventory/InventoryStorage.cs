@@ -27,10 +27,16 @@ public static class InventoryStorage
         var held = await (from i in db.InventoryItems.AsNoTracking().Where(i => i.OwnerUserId == user && i.Status != "consumed" && i.Status != "purged")
                           join a in db.Assets.AsNoTracking() on i.AssetId equals a.Id
                           join v in db.AssetVersions.AsNoTracking() on new { Id = a.Id, Version = a.CurrentVersion } equals new { Id = v.AssetId, v.Version }
-                          select new { a.Id, a.Category, v.ByteSize, Binned = i.DeletedAt != null }).ToListAsync(ct);
-        var assets = held.GroupBy(h => h.Id).Select(g => new { g.Key, g.First().Category, g.First().ByteSize, InBin = g.All(x => x.Binned) }).ToList();
+                          select new { a.Id, a.Category, v.ByteSize, VersionId = v.Id, Binned = i.DeletedAt != null }).ToListAsync(ct);
+        // the lighter levels kept beside a version take room too
+        var versions = held.Select(h => h.VersionId).Distinct().ToList();
+        var beside = (await db.AssetVersionParts.AsNoTracking().Where(p => versions.Contains(p.AssetVersionId)).GroupBy(p => p.AssetVersionId).Select(g => new { g.Key, Bytes = g.Sum(p => p.ByteSize) }).ToListAsync(ct)).ToDictionary(p => p.Key, p => p.Bytes);
+        var assets = held.GroupBy(h => h.Id).Select(g => new { g.Key, g.First().Category, ByteSize = g.First().ByteSize + beside.GetValueOrDefault(g.First().VersionId), InBin = g.All(x => x.Binned) }).ToList();
         var older = await (from a in db.Assets.AsNoTracking().Where(a => a.OwnerUserId == user && a.DeletedAt == null)
                            join v in db.AssetVersions.AsNoTracking() on a.Id equals v.AssetId where v.Version != a.CurrentVersion select (long?)v.ByteSize).SumAsync(ct) ?? 0;
+        older += await (from a in db.Assets.AsNoTracking().Where(a => a.OwnerUserId == user && a.DeletedAt == null)
+                        join v in db.AssetVersions.AsNoTracking() on a.Id equals v.AssetId where v.Version != a.CurrentVersion
+                        join p in db.AssetVersionParts.AsNoTracking() on v.Id equals p.AssetVersionId select (long?)p.ByteSize).SumAsync(ct) ?? 0;
         var used = assets.Sum(a => a.ByteSize) + older;
         return new StorageReport(used, quota, assets.Where(a => a.InBin).Sum(a => a.ByteSize), older, held.Count, assets.Count,
             [.. assets.GroupBy(a => a.Category).Select(g => new StorageCategory(g.Key, g.Sum(a => a.ByteSize), g.Count())).OrderByDescending(c => c.Bytes).ThenBy(c => c.Category)]);

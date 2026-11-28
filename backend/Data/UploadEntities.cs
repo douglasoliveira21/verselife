@@ -14,6 +14,8 @@ public sealed class Upload
     public required string Category { get; set; }
     public required string FileHash { get; set; }
     public long FileSize { get; set; }
+    /// <summary>The fingerprint of the other files that came with it (the levels of detail of a model), or empty when it came alone.</summary>
+    public string PartsHash { get; set; } = string.Empty;
     public required string FileName { get; set; }
     /// <summary>What the platform measured in the file (the numbers the price comes from).</summary>
     public string MetricsJson { get; set; } = "{}";
@@ -32,4 +34,24 @@ public sealed class Upload
     public int Attempt { get; set; } = 1;
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
+}
+
+/// <summary>
+/// A file kept beside the one of a version of an asset: today, the lighter levels of detail of a model (the high level is the version's own file). It belongs to that
+/// version and goes with it: copies and sales hand out the asset, and a new version publishes its own.
+/// </summary>
+public sealed class AssetVersionPart
+{
+    public Guid Id { get; set; }
+    public Guid AssetVersionId { get; set; }
+    public AssetVersion AssetVersion { get; set; } = null!;
+    /// <summary>lod_medium, lod_low or lod_lowest.</summary>
+    public required string Role { get; set; }
+    public required string ContentHash { get; set; }
+    public required string StorageKey { get; set; }
+    public long ByteSize { get; set; }
+    /// <summary>Measured by the platform.</summary>
+    public int Triangles { get; set; }
+    public int Vertices { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
 }
