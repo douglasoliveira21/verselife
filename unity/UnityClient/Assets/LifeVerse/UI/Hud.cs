@@ -44,7 +44,7 @@ namespace LifeVerse.Unity.UI
 
             // the sign of the place: its name, who is there, where the person is and the way back and forward
             NavigationBar = Box("navbar", "lv-paper", "lv-sign"); NavigationBar.pickingMode = PickingMode.Position; TopBar.Add(NavigationBar);
-            var address = new VisualElement { name = "address", tooltip = "Onde você está (clique para abrir o mapa)" }; address.AddToClassList("lv-address");
+            var address = new VisualElement { name = "address", tooltip = "Onde você está (clique para ver e gerenciar a ilha)" }; address.AddToClassList("lv-address");
             _island = UiKit.Text("", "lv-place"); address.Add(_island);
             address.RegisterCallback<ClickEvent>(e => AddressPressed?.Invoke()); NavigationBar.Add(address);
             var who = Box("who", "lv-who"); _faces = Box("who-faces", "lv-who-faces"); who.Add(_faces); _people = UiKit.Text("0 pessoas", "lv-people", "lv-bold"); who.Add(_people); _position = UiKit.Text("", "lv-position"); _position.name = "position"; who.Add(_position); NavigationBar.Add(who);

@@ -19,7 +19,9 @@ namespace LifeVerse.Unity.UI
         public LifeVerse.Shared.Camera.CameraGesture FocusGesture => _focus;
 
         private Button _align, _import, _package; private VisualElement _tutorialBox; private Label _tutorialText; private Button _tutorialButton; private string _limitsShort = "";
-        private Label _limits; private Guid _lastCreatedShape;
+        private Label _limits; private string _createType = "cube"; private bool _keepTool;
+        /// <summary>The shape the next click on the world creates.</summary>
+        public string CreateType => _createType;
 
         /// <summary>The shapes of the Create tool that the island can make, by the button of the viewer.</summary>
         public static readonly (string Button, string Type)[] Shapes =
@@ -31,16 +33,19 @@ namespace LifeVerse.Unity.UI
         private Button ShapeButton(BuildSlot slot)
         {
             var type = Shapes.FirstOrDefault(s => s.Button == slot.Name).Type;
-            var button = new Button(() => CreateShape(type)) { tooltip = type != null ? BuildCommands.LabelOf(type) : "" }; button.AddToClassList("lv-btn"); button.AddToClassList("bt-btn"); button.AddToClassList("bt-icon-btn"); button.AddToClassList("bt-shape");
+            var button = new Button(() => ChooseShape(type)) { tooltip = type != null ? BuildCommands.LabelOf(type) : "" }; button.AddToClassList("lv-btn"); button.AddToClassList("bt-btn"); button.AddToClassList("bt-icon-btn"); button.AddToClassList("bt-shape");
             button.Add(new BuildShapeIcon(slot.Name.Substring(4), BuildLayout.Place(slot, 10000f).width - 8f)); return button;
         }
 
-        /// <summary>Asks the island for a new object of a shape, in front of the person.</summary>
-        public void CreateShape(string type)
+        /// <summary>Chooses the shape to create; the object appears where the person then clicks in the world.</summary>
+        public void ChooseShape(string type)
         {
             if (type == null) return; LifeVerse.Unity.Audio.UiSounds.Click();
-            if (!_b.Create(type, null, made => _lastCreatedShape = made.Id)) Say("Entre numa ilha antes de construir.", true); else Say("Criando: " + BuildCommands.LabelOf(type) + "…", false);
+            _createType = type; if (Mode != BuildMode.Create) SetMode(BuildMode.Create); else { _b.Placing = type; _message = ""; Refresh(); }
         }
+
+        /// <summary>An object created by a click: unless the tool is kept, the person goes on to edit it.</summary>
+        private void ShapeMade(WorldObjectState made) { if (!_keepTool && Mode == BuildMode.Create) SetMode(BuildMode.Edit); else Refresh(); }
 
         private void BuildTop()
         {
@@ -62,8 +67,8 @@ namespace LifeVerse.Unity.UI
             _align = Extra("build-align", "Alinhar…", new Rect(302, 228, 112, 27), OpenAlign);
             // Create
             foreach (var name in new[] { "ToolTetrahedron", "ToolHemiCylinder", "ToolHemiCone" }) _ui.Unavailable(name, "esta forma precisa ser criada na API e no servidor de ilha.");
-            _ui.Unavailable("checkbox sticky", "a ferramenta de criar sempre continua escolhida."); _ui.Check("checkbox sticky")?.SetValueWithoutNotify(true);
-            foreach (var name in new[] { "checkbox copy selection", "checkbox copy centers", "checkbox copy rotates" }) _ui.Unavailable(name, "criar cópias clicando no mundo chega com o editor 3D. Para copiar agora: menu ⋯ › Copiar a seleção (Ctrl+D).");
+            OnCheck("checkbox sticky", v => _keepTool = v); if (_ui.Check("checkbox sticky") is { } sticky) sticky.tooltip = "Continuar criando depois de cada objeto (senão, passa a editar o que nasceu)"; _b.Made = ShapeMade;
+            foreach (var name in new[] { "checkbox copy selection", "checkbox copy centers", "checkbox copy rotates" }) _ui.Unavailable(name, "criar copiando a seleção chega com o editor 3D. Para copiar agora: menu ⋯ › Copiar a seleção (Ctrl+D).");
             _import = Extra("build-import", "Importar modelo…", new Rect(14, 226, 160, 29), () => new ModelImportWindow(_c, _b).Open());
             _package = Extra("build-place", "Do inventário…", new Rect(182, 226, 150, 29), PickPackage);
 
@@ -109,7 +114,8 @@ namespace LifeVerse.Unity.UI
             _ui.Enable("link_btn", all.Count >= 2); _ui.Enable("unlink_btn", all.Any(s => s.ParentObjectId != null || s.GroupId != null));
             _align.style.display = Mode == BuildMode.Edit && all.Count >= 2 ? DisplayStyle.Flex : DisplayStyle.None;
             var creating = Mode == BuildMode.Create && all.Count == 0; _import.style.display = _package.style.display = creating ? DisplayStyle.Flex : DisplayStyle.None;
-            foreach (var (button, type) in Shapes) _ui.Button(button)?.EnableInClassList("lv-btn-selected", first != null && first.Id == _lastCreatedShape && first.PrimitiveType == type);
+            foreach (var (button, type) in Shapes) _ui.Button(button)?.EnableInClassList("lv-btn-selected", Mode == BuildMode.Create && type == _createType);
+            _ui.Check("checkbox sticky")?.SetValueWithoutNotify(_keepTool);
             // the line about the selection
             var land = Mode == BuildMode.Land;
             _ui.Visible("cost_text_border", !land);
@@ -166,7 +172,7 @@ namespace LifeVerse.Unity.UI
         {
             switch (step)
             {
-                case TutorialStep.Create: return "1/8 · Crie uma caixa: no modo Criar, clique no cubo.";
+                case TutorialStep.Create: return "1/8 · Crie uma caixa: no modo Criar, escolha o cubo e clique no chão.";
                 case TutorialStep.Move: return "2/8 · Mova a caixa: no modo Editar, arraste uma seta, ou use as setas do teclado.";
                 case TutorialStep.Resize: return "3/8 · Mude o tamanho: escolha Escala e arraste uma alça, ou digite o tamanho na aba Objeto.";
                 case TutorialStep.Rotate: return "4/8 · Gire a caixa: escolha Rotação e arraste uma alça, ou digite a rotação na aba Objeto.";

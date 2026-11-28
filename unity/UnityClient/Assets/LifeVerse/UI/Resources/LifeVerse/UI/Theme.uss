@@ -252,8 +252,11 @@ TextField:focus .unity-base-text-field__input, .unity-base-text-field:focus > .u
 .lv-sheet .unity-scroll-view__content-and-vertical-scroll-container, .lv-sheet .unity-scroll-view__content-viewport { flex-shrink: 1; min-height: 0; }
 .unity-scroll-view__vertical-scroller { width: 9px; margin-left: 3px; }
 .unity-scroll-view__horizontal-scroller { height: 9px; margin-top: 3px; }
-.unity-scroller .unity-base-slider { margin: 0; flex-grow: 1; }
-.unity-scroller--vertical .unity-base-slider__input { flex-direction: column; flex-grow: 1; }
+.unity-scroller .unity-base-slider { margin: 0; flex-grow: 1; align-items: stretch; }
+/* the track fills the bar from end to end: the sliders of the settings centre their input, which here left the thumb starting at the middle */
+.unity-scroller--vertical .unity-base-slider { flex-direction: column; }
+.unity-scroller--vertical .unity-base-slider__input { flex-direction: column; flex-grow: 1; align-items: stretch; align-self: stretch; }
+.unity-scroller--horizontal .unity-base-slider__input { align-items: stretch; align-self: stretch; flex-grow: 1; }
 .unity-scroller--vertical .unity-base-slider__drag-container { height: auto; width: 9px; flex-grow: 1; justify-content: flex-start; }
 .unity-scroller--vertical .unity-base-slider__tracker { left: 1px; right: 1px; top: 0; bottom: 0; height: auto; background-color: var(--lv-sand); border-radius: 4px; }
 .unity-scroller--vertical .unity-base-slider__dragger { width: 7px; left: 1px; top: 0; background-color: var(--lv-wood); border-width: 0; border-radius: 4px; }
@@ -451,6 +454,8 @@ TextField:focus .unity-base-text-field__input, .unity-base-text-field:focus > .u
 .lv-postcard-foot > .lv-btn { width: 26px; height: 26px; min-height: 26px; border-radius: 13px; padding: 0; margin: 0 0 0 4px; align-items: center; justify-content: center; flex-shrink: 0; }
 .lv-plate { background-color: var(--lv-paper); border-radius: 15px; padding: 2px 11px 2px 3px; min-height: 28px; }
 .lv-root .lv-plate-name { color: var(--lv-ink); font-size: 14px; -unity-font: resource("LifeVerse/UI/Fonts/NunitoSans-ExtraBold"); padding: 0; margin: 0; }
+/* the group worn, in a small strip of its own over the name, so that it reads against any sky */
+.lv-root .lv-plate-title { background-color: var(--lv-paper); color: var(--lv-sea-text); border-radius: 9px; font-size: 12px; -unity-font: resource("LifeVerse/UI/Fonts/NunitoSans-ExtraBold"); padding: 1px 8px; margin: 0 0 3px 0; }
 .lv-radial {
     --lv-radial-fill: var(--lv-paper); --lv-radial-hover: var(--lv-sea); --lv-radial-line: var(--lv-wood);
 }

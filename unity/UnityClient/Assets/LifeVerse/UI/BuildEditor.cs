@@ -163,7 +163,7 @@ namespace LifeVerse.Unity.UI
         {
             if (active == Active) return; Active = active; Hook();
             if (active) { if (parent == null) _c.Ui.HudLayer.Add(this); Say("Modo de construção: clique num objeto para selecioná-lo; B sai."); }
-            else { Clear(); RemoveFromHierarchy(); _dragAxis = -1; }
+            else { Clear(); RemoveFromHierarchy(); _dragAxis = -1; Placing = null; }
             Changed?.Invoke();
         }
 
@@ -231,6 +231,47 @@ namespace LifeVerse.Unity.UI
         {
             var camera = _camera(); var origin = _where(); var forward = camera != null ? new Vector3(camera.transform.forward.x, 0f, -camera.transform.forward.z) : Vector3.forward; if (forward.sqrMagnitude < .001f) forward = Vector3.forward;
             var point = origin + forward.normalized * 4f; var ground = _terrain()?.GroundHeight(point.x, point.z); point.y = (ground ?? origin.y) + halfHeight; return point;
+        }
+
+        // ---- creating where the person clicks ----
+
+        /// <summary>The shape the next click on the world creates (null: a click chooses objects).</summary>
+        public string Placing { get => _placing; set { _placing = value; _ghost = null; _ghostAt = -1f; MarkDirtyRepaint(); } }
+        private string _placing; private Vector3? _ghost; private float _ghostAt = -1f; private Vector2 _ghostMouse; private Pose _ghostView;
+        /// <summary>An object created by a click has been confirmed by the island (it is already the selection).</summary>
+        public Action<WorldObjectState> Made;
+        /// <summary>How far a click reaches to create (metres).</summary>
+        public const float PlaceReach = 300f;
+
+        /// <summary>The ground or the side of an object under a ray of the screen, in game space.</summary>
+        public bool SurfaceAt(Ray ray, out Vector3 point, out Vector3 normal)
+        {
+            var terrain = _terrain(); var ground = terrain != null ? terrain.Raycast(ray) : null; var reach = ground is { } below ? Mathf.Min(PlaceReach, Vector3.Distance(ray.origin, below)) : PlaceReach;
+            if (Objects != null && Objects.PickSurface(ray, reach, out var hit, out var side)) { point = GameSpace.ToGame(hit); normal = GameSpace.ToGame(side); return true; }
+            if (ground is { } at && Vector3.Distance(ray.origin, at) <= PlaceReach) { point = GameSpace.ToGame(at); normal = Vector3.up; return true; }
+            point = default; normal = Vector3.up; return false;
+        }
+
+        /// <summary>Where the middle of a box of a size goes so that it rests on a surface.</summary>
+        public static Vector3 RestingOn(Vector3 point, Vector3 normal, Vector3 size) => point + normal * (.5f * (Mathf.Abs(normal.x) * size.x + Mathf.Abs(normal.y) * size.y + Mathf.Abs(normal.z) * size.z));
+
+        /// <summary>Asks the island for the chosen shape on what is under the ray; false when there is nothing there.</summary>
+        public bool PlaceAt(Ray ray)
+        {
+            if (Placing == null) return false;
+            if (!SurfaceAt(ray, out var point, out var normal)) { Say("Clique no chão ou num objeto."); return false; }
+            var state = BuildCommands.NewState(Placing, point); var middle = RestingOn(point, normal, new Vector3(state.ScaleX, state.ScaleY, state.ScaleZ)); state.PositionX = middle.x; state.PositionY = middle.y; state.PositionZ = middle.z;
+            if (!CreateState(state, Made, true)) { Say("Entre numa ilha antes de construir."); return false; }
+            Say("Criando: " + BuildCommands.LabelOf(state.PrimitiveType) + "…"); return true;
+        }
+
+        /// <summary>The outline of where a click would put the object, worked out again only when the mouse or the camera moves (and now and then, for what moves by itself).</summary>
+        private void AimAt(Vector2 screen)
+        {
+            var camera = _camera(); if (Placing == null || camera == null || UiKit.IsOver(_c.Ui.Root, screen)) { _ghost = null; _ghostAt = -1f; return; }
+            var view = new Pose(camera.transform.position, camera.transform.rotation); var now = Time.realtimeSinceStartup;
+            if (_ghostAt >= 0f && now - _ghostAt < .25f && screen == _ghostMouse && view == _ghostView) return;
+            _ghostAt = now; _ghostMouse = screen; _ghostView = view; _ghost = SurfaceAt(camera.ScreenPointToRay(screen), out var point, out var normal) ? RestingOn(point, normal, Vector3.one) : (Vector3?)null;
         }
 
         /// <summary>Asks the island for a new object of a shape; when it is confirmed it becomes the selection.</summary>
@@ -410,7 +451,9 @@ namespace LifeVerse.Unity.UI
             if (mouse != null && _camera() != null)
             {
                 var screen = mouse.position.ReadValue(); var panel = new Vector2(screen.x, Screen.height - screen.y) / Mathf.Max(.01f, _c.Ui.Panel.scale);
-                if (mouse.leftButton.wasPressedThisFrame && !UiKit.IsOver(_c.Ui.Root, screen) && !typing) Press(screen, panel, keyboard != null && (keyboard.shiftKey.isPressed || keyboard.ctrlKey.isPressed));
+                AimAt(screen);
+                // while creating, a click with Alt or Ctrl is the camera's
+                if (mouse.leftButton.wasPressedThisFrame && !UiKit.IsOver(_c.Ui.Root, screen) && !typing) { if (Placing == null) Press(screen, panel, keyboard != null && (keyboard.shiftKey.isPressed || keyboard.ctrlKey.isPressed)); else if (keyboard == null || !keyboard.altKey.isPressed && !keyboard.ctrlKey.isPressed) PlaceAt(_camera().ScreenPointToRay(screen)); }
                 else if (_dragAxis >= 0 && mouse.leftButton.isPressed) DragTo(panel, keyboard != null && keyboard.altKey.isPressed);
                 else if (_dragAxis >= 0) EndDrag();
             }
@@ -569,7 +612,8 @@ namespace LifeVerse.Unity.UI
 
         private void Draw(MeshGenerationContext mgc)
         {
-            if (!Active || _camera() == null || _selected.Count == 0) return; var painter = mgc.painter2D; var camera = _camera();
+            if (!Active || _camera() == null || _selected.Count == 0 && _ghost == null) return; var painter = mgc.painter2D; var camera = _camera();
+            if (_ghost is { } aim) DrawBox(painter, camera, new UnityEngine.Bounds(GameSpace.ToUnity(aim), Vector3.one), new Color(1f, .85f, .2f, .95f), 2.2f);
             painter.lineWidth = 1.6f; painter.strokeColor = new Color(.07f, .95f, .88f, .95f);
             foreach (var id in _selected)
             {
@@ -582,6 +626,15 @@ namespace LifeVerse.Unity.UI
             if (_snapTarget is Vector3 snap && Vector3.Dot(camera.transform.forward, GameSpace.ToUnity(snap) - camera.transform.position) > 0f) { painter.lineWidth = 2.4f; painter.strokeColor = new Color(1f, .85f, .2f); painter.BeginPath(); painter.Arc(ToPanel(GameSpace.ToUnity(snap)), 9f, 0f, 360f); painter.Stroke(); }
             painter.lineWidth = 3.2f;
             foreach (var h in _handles) { painter.strokeColor = h.Colour; painter.BeginPath(); painter.MoveTo(h.From); painter.LineTo(h.To); painter.Stroke(); painter.fillColor = h.Colour; painter.BeginPath(); if (Mode == GizmoMode.Scale) { painter.MoveTo(h.To + new Vector2(-6, -6)); painter.LineTo(h.To + new Vector2(6, -6)); painter.LineTo(h.To + new Vector2(6, 6)); painter.LineTo(h.To + new Vector2(-6, 6)); painter.ClosePath(); } else if (Mode == GizmoMode.Rotate) { painter.MoveTo(h.To + new Vector2(0, -8)); painter.LineTo(h.To + new Vector2(8, 0)); painter.LineTo(h.To + new Vector2(0, 8)); painter.LineTo(h.To + new Vector2(-8, 0)); painter.ClosePath(); } else painter.Arc(h.To, 6f, 0f, 360f); painter.Fill(); }
+        }
+
+        private void DrawBox(Painter2D painter, Camera camera, UnityEngine.Bounds b, Color colour, float width)
+        {
+            var corners = new Vector2[8];
+            for (var i = 0; i < 8; i++) { var p = new Vector3(i % 2 == 0 ? b.min.x : b.max.x, i / 2 % 2 == 0 ? b.min.y : b.max.y, i / 4 == 0 ? b.min.z : b.max.z); if (Vector3.Dot(camera.transform.forward, p - camera.transform.position) <= 0f) return; corners[i] = ToPanel(p); }
+            painter.lineWidth = width; painter.strokeColor = colour; painter.BeginPath();
+            for (var i = 0; i < 8; i++) foreach (var bit in new[] { 1, 2, 4 }) if ((i & bit) == 0) { painter.MoveTo(corners[i]); painter.LineTo(corners[i | bit]); }
+            painter.Stroke();
         }
 
         public IReadOnlyList<Vector2> HandleTips => _handles.Select(h => h.To).ToList();

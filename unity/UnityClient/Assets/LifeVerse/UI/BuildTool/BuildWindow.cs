@@ -166,7 +166,7 @@ namespace LifeVerse.Unity.UI
             var terrain = _links.Terrain;
             if (mode == BuildMode.Land) { _b.SetActive(false); terrain?.SetActive(true); }
             else { terrain?.SetActive(false); _b.SetActive(true); }
-            _b.Selecting = mode != BuildMode.Focus; _b.Handles = mode == BuildMode.Edit && !_b.FacePick;
+            _b.Selecting = mode != BuildMode.Focus; _b.Placing = mode == BuildMode.Create ? _createType : null; _b.Handles = mode == BuildMode.Edit && !_b.FacePick;
             if (mode != BuildMode.Edit) _b.FacePick = false;
             var camera = _links.Camera?.Invoke(); if (camera != null) camera.ToolGesture = mode == BuildMode.Focus ? FocusGesture : LifeVerse.Shared.Camera.CameraGesture.None;
             _message = ""; ModeChanged?.Invoke(); Refresh();
@@ -183,7 +183,7 @@ namespace LifeVerse.Unity.UI
         {
             if (_links.Camera?.Invoke() is { } camera) camera.ToolGesture = LifeVerse.Shared.Camera.CameraGesture.None;
             _b.Changed -= Refresh; _b.Said -= Hear; if (_links.Terrain != null) { _links.Terrain.Changed -= Refresh; _links.Terrain.SetActive(false); }
-            Ui.WindowLayer.UnregisterCallback<GeometryChangedEvent>(OnScreen); _b.Selecting = true; _b.Handles = true; _b.FacePick = false; _b.SetActive(false);
+            Ui.WindowLayer.UnregisterCallback<GeometryChangedEvent>(OnScreen); _b.Selecting = true; _b.Handles = true; _b.FacePick = false; _b.Placing = null; _b.Made = null; _b.SetActive(false);
             foreach (var child in _children.ToList()) child.Close(); _children.Clear();
         }
 
@@ -208,7 +208,7 @@ namespace LifeVerse.Unity.UI
             {
                 case BuildMode.Focus: return "Arraste no mundo para mover a câmera";
                 case BuildMode.Move: return "Clique num objeto para escolhê-lo";
-                case BuildMode.Create: return "Escolha uma forma: ela aparece à sua frente";
+                case BuildMode.Create: return "Clique onde criar: " + BuildCommands.LabelOf(_createType);
                 case BuildMode.Land: return _links.Terrain != null ? "Segure o botão para mudar o terreno" : "Terreno";
                 default: return _b.FacePick ? "Clique numa face" : _b.Mode == BuildEditor.GizmoMode.Rotate ? "Arraste uma alça para girar" : _b.Mode == BuildEditor.GizmoMode.Scale ? "Arraste uma alça para esticar" : "Arraste uma seta para mover";
             }

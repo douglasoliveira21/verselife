@@ -111,7 +111,7 @@ namespace LifeVerse.Unity.UI
         {
             var view = _view; this.Then(_c.Api.ApiAsync(method, path, body == null ? null : body as string ?? JsonSerializer.Serialize(body, Options)), r =>
             {
-                if (r.Status >= 200 && r.Status < 300) { if (done != null) _c.Notices.Show(done, NoticeKind.Good); if (view == _view) { then?.Invoke(); if (done != null) Say(done, false); } return; }   // the message stays after the page is read again
+                if (r.Status >= 200 && r.Status < 300) { if (ApiContext.MayChangeOwnGroup(method, path)) _c.OwnGroupChanged?.Invoke(); if (done != null) _c.Notices.Show(done, NoticeKind.Good); if (view == _view) { then?.Invoke(); if (done != null) Say(done, false); } return; }   // the message stays after the page is read again
                 var words = explain?.Invoke(r.Status, r.Body) ?? UiTasks.Explain(r.Status, r.Body);
                 if (view != _view) { _c.Notices.Show(words, NoticeKind.Bad); return; }
                 if (r.Status == 409 && r.Body.Contains("\"stale\"")) { Show(Section); Say("Outra pessoa mudou isto agora há pouco. A página foi lida de novo; confira e salve outra vez.", true); }   // read again, then keep the warning on screen

@@ -10,12 +10,12 @@ using UnityEngine.Networking;
 
 namespace LifeVerse.Unity.Audio
 {
-    /// <summary>The recordings that come with the game (sneakers on concrete, a keyboard, the login theme). They are copied from assets/audio into StreamingAssets when the player is built and read from there once.</summary>
+    /// <summary>The recordings that come with the game (sneakers on concrete and a keyboard; the login theme is played by the game itself, from its resources). They are copied from assets/audio into StreamingAssets when the player is built and read from there once.</summary>
     public static class SoundLibrary
     {
-        public const string Footsteps = "footsteps", Typing = "typing", Login = "login";
+        public const string Footsteps = "footsteps", Typing = "typing";
         private static readonly Dictionary<string, AudioClip> Clips = new Dictionary<string, AudioClip>();
-        private static readonly Dictionary<string, string> Files = new Dictionary<string, string> { [Footsteps] = "footsteps_concrete.mp3", [Typing] = "keyboard_typing.mp3", [Login] = "login_theme.mp3" };
+        private static readonly Dictionary<string, string> Files = new Dictionary<string, string> { [Footsteps] = "footsteps_concrete.mp3", [Typing] = "keyboard_typing.mp3" };
         public static string Folder => Path.Combine(Application.streamingAssetsPath, "audio");
         public static AudioClip Get(string name) => Clips.TryGetValue(name, out var clip) ? clip : null;
         public static bool Has(string name) => Get(name) != null;

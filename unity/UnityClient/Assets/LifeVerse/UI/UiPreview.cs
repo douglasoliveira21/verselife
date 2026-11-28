@@ -96,6 +96,12 @@ namespace LifeVerse.Unity.UI
             UiKit.IconOnly(hud.BottomBar.Q<Button>("btn-chat"), true); Expect(UiKit.IconOf(hud.BottomBar.Q<Button>("btn-chat")) == "chat" && hud.BottomBar.Q<Button>("btn-chat").text == "Chat", "o botão tem ícone e continua dizendo o nome"); UiKit.IconOnly(hud.BottomBar.Q<Button>("btn-chat"), false); _checks++;
             // the settings window changes things for real
             ((SettingsWindow)window).Show("Interface"); yield return Shot("settings-interface");
+            // the thumb of a scroll bar runs from one end of the bar to the other
+            {
+                var scrolled = new FloatingWindow(ui, "scroll-check", "Rolagem", 300f, 300f, new Vector2(700, 150)); var view = new ScrollView(); view.style.flexGrow = 1; view.style.minHeight = 0; for (var i = 0; i < 40; i++) view.Add(UiKit.Text("linha " + i)); scrolled.Body.style.flexGrow = 1; scrolled.Body.style.minHeight = 0; scrolled.Body.Add(view); scrolled.Open(); yield return null; yield return null; yield return null;
+                var bar = view.verticalScroller; var thumb = bar.Q<VisualElement>("unity-dragger"); Expect(thumb != null && bar.worldBound.height > 50f, "a barra de rolagem aparece"); Expect(Mathf.Abs(thumb.worldBound.yMin - bar.worldBound.yMin) < 2f, "no começo o trilho está no topo: " + thumb.worldBound + " em " + bar.worldBound);
+                bar.value = bar.highValue; yield return null; yield return null; Expect(Mathf.Abs(thumb.worldBound.yMax - bar.worldBound.yMax) < 2f, "no fim o trilho está embaixo: " + thumb.worldBound + " em " + bar.worldBound); yield return Shot("scroll-bar"); scrolled.Close(); _checks++;
+            }
             window = hud.WindowOf("settings"); window.Close(); Expect(hud.WindowOf("settings") == null, "fechar a janela a tira"); _checks++;
             hud.Toggle("help", () => Hud.HelpWindow(ui)); Expect(hud.WindowOf("help") == null, "o botão de novo fecha a janela aberta"); _checks++;
             // the build tool and its terrain, as they open before any island answers

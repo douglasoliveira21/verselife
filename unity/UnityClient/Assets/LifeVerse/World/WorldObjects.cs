@@ -173,6 +173,47 @@ namespace LifeVerse.Unity.World
             return faceId >= 0;
         }
 
+        /// <summary>The nearest surface of any object a ray meets (Unity space): the point and the side it came from. A mesh that cannot be read counts as its box.</summary>
+        public bool PickSurface(Ray ray, float maxDistance, out Vector3 point, out Vector3 normal)
+        {
+            point = default; normal = Vector3.up; var best = maxDistance; var found = false;
+            foreach (var entry in _objects.Values)
+            {
+                if (entry.Object == null || entry.Culled || !entry.Object.activeInHierarchy) continue;
+                foreach (var renderer in entry.Renderers)
+                {
+                    if (renderer == null || !renderer.enabled || !renderer.bounds.IntersectRay(ray, out var near) || near > best) continue;
+                    var mesh = renderer is SkinnedMeshRenderer skinned ? skinned.sharedMesh : renderer.GetComponent<MeshFilter>() is { } filter ? filter.sharedMesh : null;
+                    if (mesh == null) continue;
+                    if (!mesh.isReadable)
+                    {
+                        if (near <= 0f) continue; var at = ray.GetPoint(near); var box = renderer.bounds; var d = at - box.center; var e = box.extents;
+                        var x = Mathf.Abs(d.x / Mathf.Max(e.x, 1e-4f)); var y = Mathf.Abs(d.y / Mathf.Max(e.y, 1e-4f)); var z = Mathf.Abs(d.z / Mathf.Max(e.z, 1e-4f));
+                        best = near; point = at; normal = x >= y && x >= z ? new Vector3(Mathf.Sign(d.x), 0f, 0f) : y >= z ? new Vector3(0f, Mathf.Sign(d.y), 0f) : new Vector3(0f, 0f, Mathf.Sign(d.z)); found = true; continue;
+                    }
+                    // in the mesh's own space the ray keeps its parameter, so the distance found is the one of the world
+                    var toLocal = renderer.transform.worldToLocalMatrix; var origin = toLocal.MultiplyPoint3x4(ray.origin); var direction = toLocal.MultiplyVector(ray.direction); var vertices = mesh.vertices;
+                    for (var sub = 0; sub < mesh.subMeshCount; sub++)
+                    {
+                        if (mesh.GetTopology(sub) != MeshTopology.Triangles) continue; var triangles = mesh.GetTriangles(sub);
+                        for (var i = 0; i + 2 < triangles.Length; i += 3)
+                        {
+                            if (!Hit(origin, direction, vertices[triangles[i]], vertices[triangles[i + 1]], vertices[triangles[i + 2]], out var t) || t >= best) continue;
+                            var side = toLocal.transpose.MultiplyVector(Vector3.Cross(vertices[triangles[i + 1]] - vertices[triangles[i]], vertices[triangles[i + 2]] - vertices[triangles[i]])).normalized;
+                            best = t; point = ray.GetPoint(t); normal = Vector3.Dot(side, ray.direction) > 0f ? -side : side; found = true;
+                        }
+                    }
+                }
+            }
+            return found;
+        }
+
+        private static bool Hit(Vector3 origin, Vector3 direction, Vector3 a, Vector3 b, Vector3 c, out float t)
+        {
+            t = 0f; var e1 = b - a; var e2 = c - a; var p = Vector3.Cross(direction, e2); var det = Vector3.Dot(e1, p); if (Mathf.Abs(det) < 1e-9f) return false;
+            var inv = 1f / det; var s = origin - a; var u = Vector3.Dot(s, p) * inv; if (u < 0f || u > 1f) return false; var q = Vector3.Cross(s, e1); var v = Vector3.Dot(direction, q) * inv; if (v < 0f || u + v > 1f) return false; t = Vector3.Dot(e2, q) * inv; return t > 0f;
+        }
+
         /// <summary>Draws an object again from the state the island last confirmed (a preview was refused).</summary>
         public void Refresh(Guid id) { if (_objects.TryGetValue(id, out var entry) && entry.State != null) Upsert(entry.State); }
 

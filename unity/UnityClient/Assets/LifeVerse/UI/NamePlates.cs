@@ -7,13 +7,13 @@ namespace LifeVerse.Unity.UI
 {
     /// <summary>
     /// The name plates over the avatars, in the Varanda design: a paper pill with the person's face (its ring is the status: green online, grey away,
-    /// red busy), the name, and the waves of the voice while the person speaks. The plate follows the head on screen; when and whether a name shows is the avatar's own rule (distance, facing,
+    /// red busy), the name, the group the person shows over it, and the waves of the voice while the person speaks. The plate follows the head on screen; when and whether a name shows is the avatar's own rule (distance, facing,
     /// the "show names" options), so this only draws.
     /// </summary>
     public sealed class NamePlates
     {
         private sealed class Plate { public VisualElement Root; public VisualElement Dot; public Label Name, Title; public Icon Waves; }
-        /// <summary>"Mostrar títulos": the group title under the name.</summary>
+        /// <summary>"Mostrar títulos": the group and cargo title over the name.</summary>
         public static bool ShowTitles = true;
         public int TitlesShown { get; private set; }
         private readonly UiRoot _ui; private readonly Dictionary<int, Plate> _plates = new Dictionary<int, Plate>();
@@ -31,8 +31,8 @@ namespace LifeVerse.Unity.UI
             p.Dot = Faces.Make("", "lv-face-tiny"); p.Dot.style.borderTopWidth = p.Dot.style.borderBottomWidth = p.Dot.style.borderLeftWidth = p.Dot.style.borderRightWidth = 2; p.Root.Add(p.Dot);
             p.Name = new Label { pickingMode = PickingMode.Ignore }; p.Name.AddToClassList("lv-plate-name"); p.Root.Add(p.Name);
             p.Waves = new Icon("waves", 16) { name = "waves" }; p.Waves.style.marginLeft = 6; p.Root.Add(p.Waves);
-            p.Title = new Label { pickingMode = PickingMode.Ignore, name = "plate-title" }; p.Title.AddToClassList("lv-small"); p.Title.style.position = Position.Absolute; p.Title.style.top = Length.Percent(100); p.Title.style.left = 0; p.Title.style.right = 0;
-            p.Title.style.unityTextAlign = TextAnchor.UpperCenter; p.Title.style.color = new Color(.85f, .9f, .95f); p.Title.style.unityTextOutlineColor = Color.black; p.Title.style.unityTextOutlineWidth = .5f; p.Title.style.whiteSpace = WhiteSpace.NoWrap; p.Root.Add(p.Title);
+            p.Title = new Label { pickingMode = PickingMode.Ignore, name = "plate-title" }; p.Title.AddToClassList("lv-plate-title"); p.Title.style.position = Position.Absolute; p.Title.style.bottom = Length.Percent(100); p.Title.style.left = Length.Percent(50); p.Title.style.translate = new Translate(Length.Percent(-50), 0);   // as wide as its words, centred over the name
+            p.Title.style.unityTextAlign = TextAnchor.MiddleCenter; p.Title.style.whiteSpace = WhiteSpace.NoWrap; p.Root.Add(p.Title);
             _ui.HudLayer.Add(p.Root); p.Root.SendToBack(); return p;
         }
 

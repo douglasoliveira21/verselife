@@ -24,6 +24,16 @@ namespace LifeVerse.Unity.UI
         /// <summary>An event of the live channel (type, data and the raw JSON), for windows that update themselves (group chat, private messages, the wallet).</summary>
         public event Action<string, JsonElement, string> Live;
         public void RaiseLive(string type, JsonElement data, string json) => Live?.Invoke(type, data, json);
+        /// <summary>Something changed that may change the group the person shows over their name (null outside the game).</summary>
+        public Action OwnGroupChanged;
+
+        /// <summary>Whether a change sent to the platform may change the group shown over the name: wearing one or none, entering or leaving, cargos and titles. What is only written in a group does not.</summary>
+        public static bool MayChangeOwnGroup(string method, string path)
+        {
+            if (method == "GET" || path == null || !path.StartsWith("/api/v1/groups", StringComparison.Ordinal)) return false;
+            foreach (var other in new[] { "/chat", "/announcements", "/events", "/proposals", "/treasury", "/notifications", "/lands" }) if (path.Contains(other)) return false;
+            return true;
+        }
 
         /// <summary>Listens to the live channel only while <paramref name="host"/> is on screen (a closed window stops listening).</summary>
         public void FollowWhileShown(VisualElement host, Action<string, JsonElement> handler)

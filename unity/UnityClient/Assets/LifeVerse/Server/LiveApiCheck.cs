@@ -446,6 +446,7 @@ namespace LifeVerse.Unity.Server
             Check(bp.Status.Contains("Voto dado"), "o voto de B: " + bp.Status); bp.Close();
             hub.Show("meus"); yield return Until(() => hub.Actions.ContainsKey("Usar como ativo: " + name), "o grupo em Meus grupos"); hub.Press("Usar como ativo: " + name); yield return Until(() => hub.Status.Length > 0, "usar como ativo");
             yield return Call(_a, "GET", "/api/v1/groups/active", null, b => body = b); Check(body.Contains(name), "o grupo ativo na API: " + hub.Status + " " + Snip(body));
+            yield return Call(_a, "GET", "/api/v1/users/me/avatar", null, b => body = b); var worn = LifeVerse.Unity.Avatar.AvatarAppearance.Parse(body).GroupLabel; Check(worn.Length > 0, "o avatar traz a linha do grupo ativo para ficar sobre o nome: \"" + worn + "\"");
             hub.Show("descobrir"); yield return Until(() => hub.Loads >= 1 && hub.Actions.ContainsKey("Buscar"), "descobrir grupos"); Check(hub.Status.Length == 0, "descobrir grupos sem erro: " + hub.Status);
             gp.Close(); hub.Close(); theirs.Close();
         }

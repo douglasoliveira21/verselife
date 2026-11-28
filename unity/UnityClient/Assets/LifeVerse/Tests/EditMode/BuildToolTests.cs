@@ -89,6 +89,14 @@ namespace LifeVerse.Unity.Tests.EditMode
         }
 
         [Test]
+        public void ANewObjectRestsOnWhatWasClicked()
+        {
+            Near(new Vector3(2f, 5.5f, 3f), BuildEditor.RestingOn(new Vector3(2f, 5f, 3f), Vector3.up, Vector3.one));
+            Near(new Vector3(-1f, 5f, 3f), BuildEditor.RestingOn(new Vector3(1f, 5f, 3f), Vector3.left, new Vector3(4f, 1f, 1f)));
+            var slope = new Vector3(0f, 1f, 1f).normalized; Near(slope * (slope.y * 1f), BuildEditor.RestingOn(Vector3.zero, slope, new Vector3(1f, 2f, 0f)));
+        }
+
+        [Test]
         public void ColoursGoThroughHueSaturationAndLight()
         {
             foreach (var colour in new[] { Color.red, Color.green, Color.blue, Color.white, Color.black, new Color(.71f, .28f, .18f), new Color(.2f, .9f, .6f), new Color(.5f, .5f, .5f) })

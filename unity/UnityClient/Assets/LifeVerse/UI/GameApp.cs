@@ -76,14 +76,14 @@ namespace LifeVerse.Unity.UI
             Context = new ApiContext { Ui = Ui, Api = _api, Notices = Notices, CurrentIsland = () => _island, EnterIsland = id => Teleport(id), TravelTo = (id, x, z) => Teleport(id, x, z) };
             Hud.Map.RegisterCallback<WheelEvent>(e => { if (Store == null) return; ZoomMap(e.delta.y > 0 ? 1.15f : 1f / 1.15f); e.StopPropagation(); });
             Hud.Map.ZoomAsked = ZoomMap; Hud.Map.CloseAsked = () => SetMinimap(false);
-            Subtitles = new Captions(); Hud.Chat.Load = LoadConversation; Hud.Chat.SendConversation = SendConversation; Context.OpenConversation = OpenConversation; Context.Live += OnLiveMessage;
+            Subtitles = new Captions(); Hud.Chat.Load = LoadConversation; Hud.Chat.SendConversation = SendConversation; Context.OpenConversation = OpenConversation; Context.Live += OnLiveMessage; Context.OwnGroupChanged = RefreshOwnGroupLabel;
             RegisterWindows(); Hud.Chat.Send = text => Client != null && Client.SendChat(text);
             Hud.Chat.IsMine = peer => Client != null && peer == Client.SelfPeerId;
             Hud.Chat.TypingChanged += typing => { if (Player != null) Player.Typing = typing; };
             Hud.Perf.Extra = () => (Store != null && Store.Bool("metrics.cpu_gpu") ? SettingsEffects.BusyNow() + "\n" : "") + (Store != null && Store.Bool("network.ping") ? Network.Describe() + "\n" : "") + (Store != null && Store.Bool("metrics.memory") ? "memória " + (UnityEngine.Profiling.Profiler.GetTotalAllocatedMemoryLong() / 1048576L) + " MB   " : "") + (Client == null ? "" : "pessoas " + (PeopleViews?.Count ?? 0) + "   objetos " + Client.Objects.Count + " (" + Client.Objects.CulledCount + " fora do alcance)   mensagens do mundo " + Client.Snapshots);
             if (SavedLogin.Load(SavedLoginPath) is { } saved) Login.FillSaved(saved.Login, saved.Password);
             SettingsEffects.Resources(Store); if (Store.Bool("advanced.verify_files")) VerifyFiles();
-            ApplyAudio(); StartCoroutine(StartSounds()); StartCoroutine(LoadIslands()); StartCoroutine(WatchServers()); Login.MusicToggled += () => { Settings.LoginMusicMuted = !Settings.LoginMusicMuted; Login.SetMusic(Settings.LoginMusicMuted); Settings.Save(SettingsPath); };
+            ApplyAudio(); StartCoroutine(SoundLibrary.LoadAll()); StartCoroutine(LoadIslands()); StartCoroutine(WatchServers()); Login.MusicToggled += () => { Settings.LoginMusicMuted = !Settings.LoginMusicMuted; Login.SetMusic(Settings.LoginMusicMuted); Settings.Save(SettingsPath); };
             Sync = new AccountSync(Settings, (m, p, b) => _api.ApiAsync(m, p, b), () => _api.UserId, () => Settings.Save(SettingsPath), Store); UpdateInfo = new UpdateCheck(Application.version); Ui.Root.Then(_api.ApiAsync("GET", UpdateCheck.Route), r => { UpdateInfo.Apply(r.Status, r.Body); ShowUpdate(); });
         }
 
@@ -170,6 +170,8 @@ namespace LifeVerse.Unity.UI
 
         private void OnLiveMessage(string type, System.Text.Json.JsonElement data, string json)
         {
+            // someone else changed what one is in a group: the line over the name may have changed
+            if (Current == Phase.Playing && type is "group_kicked" or "group_banned" or "group_dissolved" or "group_role_changed" or "group_leader_changed" or "group_request_decided") RefreshOwnGroupLabel();
             if (Current != Phase.Playing || (type != "message" && type != "group_message")) return;
             var group = type == "group_message"; if (!Guid.TryParse(ApiContext.Field(data, group ? "groupId" : "from"), out var id) || (Guid.TryParse(ApiContext.Field(data, "from"), out var sender) && sender == _api.UserId)) return;   // what one wrote oneself opens nothing
             var name = ApiContext.Field(data, group ? "groupName" : "fromName"); if (name.Length == 0 && !group) name = ApiContext.Field(data, "fromUsername");
@@ -266,7 +268,7 @@ namespace LifeVerse.Unity.UI
             Hud.Register("Gestos", "gestures", () => { OpenRadial(new Vector2(Screen.width / 2f, Screen.height / 2f) / Mathf.Max(.01f, Ui.Panel.scale)); return null; }); Hud.Register("Foto", "photo", () => { TakePhoto(); return null; });
             Hud.Register("Mini-mapa", "minimap", () => { SetMinimap(!MinimapShown); return null; });
             Hud.Register("Mover", "move", MovePanel); Hud.Register("Câmera", "camera", CameraPanel);
-            Hud.SearchAsked = SearchFor; Hud.AddressPressed = () => Hud.Toggle("map", MapWindow); Hud.IslandPressed = () => { if (_island != Guid.Empty) new IslandInfoWindow(Context, _island).Open(); }; Hud.ParcelPressed = () => OpenParcelHere();
+            Hud.SearchAsked = SearchFor; Hud.AddressPressed = () => OpenIslandManagement(); Hud.IslandPressed = () => { if (_island != Guid.Empty) new IslandInfoWindow(Context, _island).Open(); }; Hud.ParcelPressed = () => OpenParcelHere();
             Hud.Reordered += (id, onto) => { Settings.ToolbarOrder = ToolbarLayout.Place(ToolbarLayout.Order(Hud.ToolbarDefaults, Settings.ToolbarOrder), id, onto); if (!Settings.ToolbarCustomized) { Settings.ToolbarHidden = new List<string>(Hud.DefaultHidden); Settings.ToolbarCustomized = true; } Settings.Save(SettingsPath); ApplyInterface(); };
             Hud.SetDefaultOrder("chat", "voice", "gestures", "people", "map", "build", "inventory", "photo", "move", "camera", "minimap", "search", "wallet", "notifications");
             Hud.BuyCoinsPressed = () => Hud.Toggle("wallet", () => new WalletHubWindow(Context));
@@ -318,6 +320,18 @@ namespace LifeVerse.Unity.UI
 
         private void TellIslandOfAppearance() { if (Client != null && Client.Authenticated) Client.RefreshAppearance(); }
 
+        /// <summary>The group the person shows may have changed: when the line the platform gives is another one, it goes over their name and the island is told, so the others see it too.</summary>
+        public void RefreshOwnGroupLabel()
+        {
+            if (Current != Phase.Playing || Client == null) return;
+            Ui.Root.Then(Api.ApiAsync("GET", "/api/v1/users/me/avatar"), r =>
+            {
+                if (r.Status != 200 || Client == null) return; var view = PeopleViews?.ViewOf(Client.SelfPeerId); if (view == null) return;
+                if (AvatarAppearance.Parse(r.Body).GroupLabel == view.Appearance.GroupLabel) return;
+                PeopleViews.ApplyAppearance(Client.SelfPeerId, r.Body); TellIslandOfAppearance();
+            });
+        }
+
         /// <summary>The person put on, took off or moved a worn object (the platform has accepted it): it shows on their screen and body, and the others on the island see it.</summary>
         public void OwnAttachmentsChanged() { RefreshOwnAttachments(); TellIslandOfAppearance(); }
 
@@ -333,7 +347,7 @@ namespace LifeVerse.Unity.UI
             holder.Then(Api.ApiAsync("GET", "/api/v1/users/me/avatar"), r =>
             {
                 holder.Close(); var draft = r.Status == 200 ? CharacterDraft.FromResponse(r.Body) : CharacterDraft.Starter(Login.User.value.Trim());
-                var window = new CharacterWindow(Context, draft); window.Saved += () => { var view = PeopleViews?.ViewOf(Client.SelfPeerId); view?.ApplyAppearance(AvatarAppearance.Parse(draft.ToAppearanceJson())); TellIslandOfAppearance(); }; window.Open();
+                var window = new CharacterWindow(Context, draft); window.Saved += () => { var view = PeopleViews?.ViewOf(Client.SelfPeerId); if (view != null) { var saved = AvatarAppearance.Parse(draft.ToAppearanceJson()); saved.GroupLabel = view.Appearance.GroupLabel; view.ApplyAppearance(saved); } TellIslandOfAppearance(); }; window.Open();
             });
             return holder;
         }
@@ -362,6 +376,15 @@ namespace LifeVerse.Unity.UI
 
         /// <summary>The script editor needs to know which object: until the building tools pick one with the mouse, the person types its identifier.</summary>
         private Vector3? Here() => Player != null ? Player.GamePosition : (Vector3?)null;
+
+        private IslandManagementWindow _islandWindow; private Guid _islandWindowFor;
+        /// <summary>The name of the island on the sign: its information and management (the platform decides what this person may change).</summary>
+        public IslandManagementWindow OpenIslandManagement()
+        {
+            if (_island == Guid.Empty) { Notices.Show("Entre numa ilha primeiro.", NoticeKind.Warn); return null; }
+            if (_islandWindow != null && _islandWindow.IsOpen) { if (_islandWindowFor == _island) { _islandWindow.Raise(); return _islandWindow; } _islandWindow.Close(); }
+            _islandWindow = new IslandManagementWindow(Context, _island); _islandWindowFor = _island; _islandWindow.Open(); return _islandWindow;
+        }
 
         /// <summary>Opens "Sobre este Terreno" for the parcel the person stands on (found in the island's land list).</summary>
         public FloatingWindow OpenParcelHere()
@@ -621,7 +644,6 @@ namespace LifeVerse.Unity.UI
             Voice.BlockedIn = off; if (VoiceButton != null) { VoiceButton.text = off != null ? "Sem voz" : "Voz"; VoiceButton.tooltip = off != null ? LifeVerse.Unity.Audio.VoiceChat.BlockedWords(off) : "Voz"; }
             if (off != null && !Voice.Off) Notices.Show(LifeVerse.Unity.Audio.VoiceChat.BlockedWords(off), NoticeKind.Info);
         }
-        public BusSource LoginTheme { get; private set; }
         private MicTest _micTest;
         private float _nextSplash, _footprintClock = 2f;
 
@@ -635,18 +657,6 @@ namespace LifeVerse.Unity.UI
             if (ParcelMusic != null) ParcelMusic.Enabled = Settings.ParcelMusic;
         }
 
-        /// <summary>Reads the recordings that come with the game and starts the login theme if the person is still at the login screen.</summary>
-        private IEnumerator StartSounds()
-        {
-            yield return SoundLibrary.LoadAll(); EnsureLoginTheme();
-        }
-
-        private void EnsureLoginTheme()
-        {
-            if (LoginTheme != null || !SoundLibrary.Has(SoundLibrary.Login)) return;
-            var host = new GameObject("LoginMusic"); host.transform.SetParent(transform, false); LoginTheme = BusSource.Make(host, Bus.Music, .6f, false, 30f, true); LoginTheme.Source.clip = SoundLibrary.Get(SoundLibrary.Login); LoginTheme.FadeSeconds = 1.5f; LoginTheme.Fade = 0f;
-            LoginTheme.FadeTarget = Current == Phase.Login ? 1f : 0f; LoginTheme.Source.Play();
-        }
         public BuildEditor Builder { get; private set; }
         public TerrainEditor TerrainTools { get; private set; }
         private BuildWindow _buildTool; private bool _chatFolded;
@@ -885,6 +895,7 @@ namespace LifeVerse.Unity.UI
         /// <summary>What a double click focuses on: the nearest person or object under the ray (the ground is not a target: a double click there still walks).</summary>
         public Vector3? PickFocus(Ray ray)
         {
+            if (Builder != null && Builder.Placing != null) return null;   // while creating, two quick clicks make two objects, they do not move the camera
             Vector3? best = null; void Keep(Vector3 point) { if (best == null || Vector3.Distance(ray.origin, point) < Vector3.Distance(ray.origin, best.Value)) best = point; }
             var person = AvatarPick.Pick(ray, People()); var view = person >= 0 ? PeopleViews?.ViewOf(person) : null; if (view != null) Keep(LifeVerse.Unity.World.GameSpace.ToUnity(view.GamePosition) + Vector3.up * 1.4f);
             if (Client?.Objects != null && Client.Objects.Pick(ray, 80f, out _, out var box)) Keep(box.center);
@@ -1203,7 +1214,7 @@ namespace LifeVerse.Unity.UI
 
         public void Show(Phase phase)
         {
-            Current = phase; Ui.ScreenLayer.Clear(); if (LoginTheme != null) LoginTheme.FadeTarget = phase == Phase.Login ? 1f : 0f;
+            Current = phase; Ui.ScreenLayer.Clear();
             if (phase == Phase.Login) { Ui.ScreenLayer.Add(Login); Hud.Hide(); }
             else if (phase == Phase.Loading) { Ui.ScreenLayer.Add(Loading); Hud.Hide(); }
             else Hud.Show();
