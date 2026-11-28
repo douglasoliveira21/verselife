@@ -51,13 +51,17 @@ namespace LifeVerse.Unity.World
             if (snapshot.Result.Ok && Client.Terrain != null) { Client.Terrain.Apply(TerrainMap.FromJson(snapshot.Result.TerrainJson)); if (Client.Ocean != null) Client.Ocean.SeaLevel = Client.Terrain.Map.SeaLevel; SnapshotApplied = true; }
             // the files near the arrival point come first (kept on disk by hash); the far ones keep coming after the entry
             Status = "loading_assets"; if (!_pruned) { _pruned = true; AssetPreloader.Prune(CacheFolder, AssetPreloader.LimitBytes); }
-            Preload = new AssetPreloader(CacheFolder, asset => api.GetAssetAsync(islandId, asset));
+            Preload = new AssetPreloader(CacheFolder, asset => api.GetAssetAsync(islandId, asset))
+            {
+                DownloadLevel = (asset, level) => api.GetAssetAsync(islandId, asset, default, level),
+                ReadManifest = () => api.ApiAsync("GET", AssetPreloader.ManifestPath(islandId, null, null)),
+            };
             var manifest = api.ApiAsync("GET", AssetPreloader.ManifestPath(islandId, arrival?.x, arrival?.y)); while (!manifest.IsCompleted) yield return null;
             var essentials = Preload.Essentials(manifest.Result.Status, manifest.Result.Body);
             while (!essentials.IsCompleted) { Detail = AssetPreloader.Describe(Preload.DoneBytes, Preload.TotalBytes); yield return null; }
             Detail = null; if (!essentials.Result) { Fail(Preload.LastError); yield break; }
             var preload = Preload; Client.AssetLoader = asset => preload.Load(asset);
-            if (Client.Objects != null) Client.Objects.AssetLoader = Client.AssetLoader;   // pictures and models come from the API on demand
+            if (Client.Objects != null) { Client.Objects.AssetLoader = Client.AssetLoader; Client.Objects.LevelsLoader = preload.LevelsOf; Client.Objects.LevelLoader = preload.LoadLevel; }   // pictures, models and their levels come from the API on demand
             if (objects.Result != null && Client.Objects != null) ObjectsLoaded = Client.Objects.Load(objects.Result);
             if (Client.Environment != null)
             {

@@ -108,6 +108,201 @@ namespace LifeVerse.Unity.Server
         private void Update() => _server?.Update(Time.deltaTime);
 
         /// <summary>With a graphics device and -lifeverse-doc-shots FOLDER: saves what is on screen to FOLDER/name.png (for the docs).</summary>
+        /// <summary>How much of a preview picture differs from its background (0 to 1): nothing drawn gives about zero.</summary>
+        private static float Drawn(RenderTexture picture)
+        {
+            if (picture == null) return 0f;
+            var before = RenderTexture.active; RenderTexture.active = picture; var copy = new Texture2D(picture.width, picture.height, TextureFormat.RGB24, false); copy.ReadPixels(new Rect(0, 0, picture.width, picture.height), 0, 0); copy.Apply(); RenderTexture.active = before;
+            var pixels = copy.GetPixels32(); UnityEngine.Object.Destroy(copy); var back = pixels[0]; var other = 0;
+            foreach (var p in pixels) if (Mathf.Abs(p.r - back.r) + Mathf.Abs(p.g - back.g) + Mathf.Abs(p.b - back.b) > 18) other++;
+            return other / (float)pixels.Length;
+        }
+
+        /// <summary>The share of a preview picture painted in the colours of the skeleton (cyan bones and yellow joints).</summary>
+        private static float Coloured(RenderTexture picture)
+        {
+            if (picture == null) return 0f;
+            var before = RenderTexture.active; RenderTexture.active = picture; var copy = new Texture2D(picture.width, picture.height, TextureFormat.RGB24, false); copy.ReadPixels(new Rect(0, 0, picture.width, picture.height), 0, 0); copy.Apply(); RenderTexture.active = before;
+            var pixels = copy.GetPixels32(); UnityEngine.Object.Destroy(copy); var found = 0;
+            foreach (var p in pixels) if (p.g > 150 && (p.r < p.g - 60 && p.b > 110 || p.r > 180 && p.b < p.g - 60)) found++;
+            return found / (float)pixels.Length;
+        }
+
+        /// <summary>The pairs of components of the upload window that cover each other (the controls whole, the words as wide as they are written).</summary>
+        private static string Collisions(LifeVerse.Unity.UI.ModelUploadWindow window)
+        {
+            var seen = new List<(string Name, Rect Area)>();
+            foreach (var pair in window.Canvas.Parts)
+            {
+                var element = pair.Value; if (element.resolvedStyle.display == UnityEngine.UIElements.DisplayStyle.None || element.name == "preview_panel" || element.ClassListContains("bt-line") || element.ClassListContains("up-frame") || element.name.EndsWith("_border", StringComparison.Ordinal)) continue;
+                var area = element.worldBound; if (element is UnityEngine.UIElements.Label label) { if (string.IsNullOrEmpty(label.text)) continue; if (!label.ClassListContains("up-lines")) area.width = Mathf.Min(area.width, label.MeasureTextSize(label.text, 0f, UnityEngine.UIElements.VisualElement.MeasureMode.Undefined, 0f, UnityEngine.UIElements.VisualElement.MeasureMode.Undefined).x * area.width / Mathf.Max(1f, label.layout.width)); }
+                // what is scrolled out of the tab page is not on the screen
+                for (var up = element.parent; up != null && up != window; up = up.parent) if (up is UnityEngine.UIElements.ScrollView scroll) { var view = scroll.contentViewport.worldBound; area = Rect.MinMaxRect(Mathf.Max(area.xMin, view.xMin), Mathf.Max(area.yMin, view.yMin), Mathf.Min(area.xMax, view.xMax), Mathf.Min(area.yMax, view.yMax)); }
+                if (area.width > 1f && area.height > 1f) seen.Add((pair.Key, area));
+            }
+            var found = new List<string>();
+            for (var i = 0; i < seen.Count; i++)
+                for (var j = i + 1; j < seen.Count; j++)
+                {
+                    var a = seen[i].Area; var b = seen[j].Area; var width = Mathf.Min(a.xMax, b.xMax) - Mathf.Max(a.xMin, b.xMin); var height = Mathf.Min(a.yMax, b.yMax) - Mathf.Max(a.yMin, b.yMin);
+                    if (width > 3f && height > 5f) found.Add(seen[i].Name + " × " + seen[j].Name + " (" + Mathf.RoundToInt(width) + "×" + Mathf.RoundToInt(height) + ")");
+                }
+            return string.Join("; ", found.Take(12));
+        }
+
+        /// <summary>A model with stored levels in the world: the level the distance asks for is downloaded and drawn, and coming back brings the finer ones.</summary>
+        private IEnumerator ModelLevelChecks(LifeVerse.Unity.UI.GameApp app)
+        {
+            var world = app.Client.Objects; var asset = Guid.NewGuid(); var args = Environment.GetCommandLineArgs(); var shots = Array.IndexOf(args, "-lifeverse-doc-shots");
+            byte[] Body_(params string[] bones) => LifeVerse.Shared.Avatar.HumanoidTemplate.Build(new TemplateOptions { BoxBones = bones });
+            var files = new[] { LifeVerse.Shared.Avatar.HumanoidTemplate.Build(), Body_("hips", "spine", "chest", "head", "upper_arm_l", "upper_arm_r", "upper_leg_l", "upper_leg_r"), Body_("hips", "chest", "head"), Body_("hips") };
+            var plainLoader = world.AssetLoader; var plainLevels = world.LevelsLoader; var plainLevel = world.LevelLoader; var plainCamera = world.Camera; var plainAt = LifeVerse.Unity.World.WorldObjects.LodAt;
+            var asked = new List<int>(); LifeVerse.Unity.World.WorldObjects.LodAt = .3f;
+            world.AssetLoader = id => id == asset ? System.Threading.Tasks.Task.FromResult(files[0]) : plainLoader(id);
+            world.LevelsLoader = id => System.Threading.Tasks.Task.FromResult<IReadOnlyList<int>>(id == asset ? new[] { 1, 2, 3 } : new int[0]);
+            world.LevelLoader = (id, level) => { asked.Add(level); return System.Threading.Tasks.Task.FromResult(files[level]); };
+            var state = LifeVerse.Unity.UI.BuildCommands.NewState("mesh", app.Builder.PlacePoint(0f)); state.Name = "Com níveis"; state.GeometryJson = "{\"assetId\":\"" + asset + "\"}"; state.ScaleX = state.ScaleY = state.ScaleZ = 2f; state.PositionY += 14f;   // up in the air, so nothing stands in front of it in the pictures
+            var made_ = Guid.Empty; Expect(app.Builder.CreateState(state, made => made_ = made.Id), "pedir o modelo com níveis"); yield return Until(() => made_ != Guid.Empty && world.ModelLoadedOf(made_), "o modelo com níveis chegar", 20f);
+            var eye = new GameObject("Level camera").AddComponent<Camera>(); eye.enabled = false; world.Camera = eye;
+            var at = LifeVerse.Unity.World.GameSpace.ToUnity(new Vector3(state.PositionX, state.PositionY, state.PositionZ)); var range = LifeVerse.Unity.World.WorldObjects.LimitRange(world.RangeOf(made_));
+            int Drawn_() { var total = 0; foreach (var skin in GameObject.FindObjectsByType<SkinnedMeshRenderer>(FindObjectsSortMode.None)) if (skin.enabled && skin.gameObject.activeInHierarchy && skin.bounds.SqrDistance(at) < 9f && skin.sharedMesh != null) total += (int)(skin.sharedMesh.GetIndexCount(0) / 3); return total; }
+            var triangles = new List<int>();
+            foreach (var (share, level) in new[] { (.15f, 0), (.42f, 1), (.65f, 2), (.9f, 3) })
+            {
+                eye.transform.position = at + new Vector3(0f, 0f, -share * range); eye.transform.LookAt(at); world.Cull(eye);
+                yield return Until(() => { world.Cull(eye); return world.LevelShownOf(made_) == level; }, "o nível " + level + " a " + (share * range).ToString("0") + " m", 15f);
+                triangles.Add(Drawn_());
+                if (shots >= 0 && shots + 1 < args.Length && SystemInfo.graphicsDeviceType != UnityEngine.Rendering.GraphicsDeviceType.Null)
+                {
+                    // seen from close by a second lens, while the one the world measures from stays where it chose the level
+                    var lens = new GameObject("Level picture").AddComponent<Camera>(); lens.transform.position = at + new Vector3(1.6f, .7f, -3.6f); lens.transform.LookAt(at); lens.fieldOfView = 38f;
+                    var picture = new RenderTexture(640, 480, 24, RenderTextureFormat.ARGB32); lens.targetTexture = picture;
+                    for (var i = 0; i < 40; i++) yield return null;
+                    var before = RenderTexture.active; RenderTexture.active = picture; var copy = new Texture2D(640, 480, TextureFormat.RGB24, false); copy.ReadPixels(new Rect(0, 0, 640, 480), 0, 0); copy.Apply(); RenderTexture.active = before;
+                    System.IO.Directory.CreateDirectory(args[shots + 1]); System.IO.File.WriteAllBytes(System.IO.Path.Combine(args[shots + 1], "world-level-" + level + ".png"), copy.EncodeToPNG());
+                    lens.targetTexture = null; UnityEngine.Object.Destroy(lens.gameObject); picture.Release(); UnityEngine.Object.Destroy(picture); UnityEngine.Object.Destroy(copy);
+                }
+            }
+            Expect(triangles[0] > triangles[1] && triangles[1] > triangles[2] && triangles[2] > triangles[3] && triangles[3] > 0, "cada nível desenha menos triângulos: " + string.Join(" > ", triangles));
+            Expect(asked.SequenceEqual(new[] { 1, 2, 3 }), "cada nível é pedido uma vez, quando a distância pede: " + string.Join(",", asked));
+            foreach (var (share, level) in new[] { (.75f, 3), (.6f, 2), (.1f, 0) }) { eye.transform.position = at + new Vector3(0f, 0f, -share * range); world.Cull(eye); Expect(world.LevelShownOf(made_) == level, "voltando a " + share + " do alcance: nível " + level + ", veio " + world.LevelShownOf(made_)); }
+            Expect(asked.Count == 3, "o que já veio não é pedido de novo"); _checks++;
+            app.Builder.Delete(new[] { made_ }, false); yield return Until(() => !world.Has(made_), "o modelo com níveis sair do mundo");
+            world.AssetLoader = plainLoader; world.LevelsLoader = plainLevels; world.LevelLoader = plainLevel; world.Camera = plainCamera; LifeVerse.Unity.World.WorldObjects.LodAt = plainAt; UnityEngine.Object.Destroy(eye.gameObject);
+        }
+
+        /// <summary>The model upload window: reading the three formats, refusals, the preview and its modes, the skeleton, the price, sending and placing.</summary>
+        private IEnumerator ModelUploadChecks(LifeVerse.Unity.UI.GameApp app, StubPlatformApi stub, string importFolder)
+        {
+            var seen = SystemInfo.graphicsDeviceType != UnityEngine.Rendering.GraphicsDeviceType.Null;
+            string File_(string name, byte[] bytes) { var path = System.IO.Path.Combine(importFolder, name); System.IO.File.WriteAllBytes(path, bytes); return path; }
+            string Text_(string name, string text) { var path = System.IO.Path.Combine(importFolder, name); System.IO.File.WriteAllText(path, text); return path; }
+            var window = new LifeVerse.Unity.UI.ModelUploadWindow(app.Context, app.Builder); window.Open();
+            Expect(window.Canvas.IsVisible("calculate_btn") && !window.Canvas.IsVisible("ok_btn") && !window.Canvas.Button("calculate_btn").enabledSelf && window.Blocker.Contains("nível alto"), "a janela abre sem poder calcular: " + window.Blocker);
+            var boxPath = File_("caixa.glb", TestAssets.Glb());
+            Expect(window.Load(boxPath) && window.Scene != null && window.Scene.Usable && window.Scene.Triangles > 0 && window.Scene.Size.x > .1f && window.TextOf("high_triangles") != "—" && window.TextOf("medium_triangles") == window.TextOf("high_triangles") && window.TextOf("high_status") == "OK", "um GLB é lido e os níveis mostram os triângulos reais: " + window.TextOf("high_triangles") + " " + window.TextOf("high_status") + " " + window.Blocker);
+            yield return Until(() => window.Showing.IsCompleted && window.Stage.Loaded, "o modelo aparecer na prévia: " + window.Stage.Problem, 15f);
+            yield return null; yield return null; yield return null;
+            if (seen) Expect(Drawn(window.Stage.Texture) > .02f, "a prévia desenha o modelo: " + Drawn(window.Stage.Texture));
+            Expect(window.worldBound.yMax <= app.Ui.Root.layout.height + 1f && window.worldBound.xMax <= app.Ui.Root.layout.width + 1f, "a janela cabe na tela: " + window.worldBound + " em " + app.Ui.Root.layout);
+            yield return Snap("ui-model-lod");
+            // the camera of the preview: it turns, comes closer, slides and goes back
+            var stage = window.Stage; var yawBefore = stage.Yaw; var far = stage.Distance; var aim = stage.Target; stage.Orbit(40f, 10f); stage.Zoom(-3); stage.Pan(.2f, .1f);
+            Expect(Mathf.Abs(Mathf.DeltaAngle(yawBefore, stage.Yaw) - 40f) < .1f && stage.Distance < far * .8f && (stage.Target - aim).magnitude > .05f, "a câmera gira, aproxima e desloca: " + stage.Yaw + " " + stage.Distance + " " + stage.Target);
+            stage.Centre(); Expect((stage.Target - aim).magnitude < 1e-4f && Mathf.Abs(Mathf.DeltaAngle(yawBefore, stage.Yaw) - 40f) < .1f, "centralizar volta ao meio sem mudar o ângulo"); stage.ResetCamera(); Expect(Mathf.Abs(stage.Yaw - yawBefore) < .1f && Mathf.Abs(stage.Distance - far) < .01f, "restaurar volta ao começo");
+            var overlays = window.Stage.Overlays; window.Canvas.Check("show_edges").value = true; Expect(window.Stage.Edges && window.Stage.Overlays == overlays + 1, "as arestas aparecem sobre o modelo"); yield return Snap("ui-model-edges"); window.Canvas.Check("show_edges").value = false;
+            window.ShowTab("Physics"); window.ChooseCollision(2); window.Canvas.Check("show_physics").value = true;
+            Expect(window.TextOf("physics_hulls") == "Cascos: 1" && window.Stage.MakeHull() != null && window.TextOf("physics_status_message_text").Contains("caixa") && LifeVerse.Unity.UI.ModelUploadWindow.CollisionShape == "convex" && !window.Canvas.Button("Decompose").enabledSelf, "o casco convexo é calculado e a aba diz o que a ilha faz: " + window.TextOf("physics_triangles") + " / " + window.TextOf("physics_status_message_text"));
+            yield return Snap("ui-model-physics"); window.ChooseCollision(0); window.Canvas.Check("show_physics").value = false;
+            window.ShowTab("Upload options"); window.Canvas.Spinner("import_scale").Input.value = "2"; Expect(Mathf.Abs(window.FinalSize.x - window.Scene.Size.x * 2f) < 1e-3f && window.TextOf("import_dimensions").Contains("×"), "a escala muda as medidas finais: " + window.TextOf("import_dimensions"));
+            window.Canvas.Spinner("import_scale").Input.value = "500"; Expect(window.Blocker.Contains("64") && !window.Canvas.Button("calculate_btn").enabledSelf, "fora de 0,1 a 64 m não se calcula: " + window.Blocker); window.Canvas.Spinner("import_scale").Input.value = "1";
+            yield return Snap("ui-model-options");
+            window.ToggleMaterials(); Expect(window.Materials != null && window.Materials.IsOpen && window.Materials.Shown == window.Scene.Materials.Count, "o painel de materiais mostra os do arquivo: " + (window.Materials != null ? window.Materials.Shown : -1)); yield return Snap("ui-model-materials"); window.ToggleMaterials();
+
+            var triangleBin = new byte[12 + 36]; var positions = new float[] { 0, 0, 0, 1, 0, 0, 0, 1, 0 }; Buffer.BlockCopy(positions, 0, triangleBin, 0, 36); Buffer.BlockCopy(new ushort[] { 0, 1, 2 }, 0, triangleBin, 36, 6); File_("tri.bin", triangleBin);
+            var gltfPath = Text_("tri.gltf", "{\"asset\":{\"version\":\"2.0\"},\"scene\":0,\"scenes\":[{\"nodes\":[0]}],\"nodes\":[{\"mesh\":0}],\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0},\"indices\":1}]}],\"buffers\":[{\"uri\":\"tri.bin\",\"byteLength\":48}],\"bufferViews\":[{\"buffer\":0,\"byteOffset\":0,\"byteLength\":36},{\"buffer\":0,\"byteOffset\":36,\"byteLength\":6}],\"accessors\":[{\"bufferView\":0,\"componentType\":5126,\"count\":3,\"type\":\"VEC3\",\"min\":[0,0,0],\"max\":[1,1,0]},{\"bufferView\":1,\"componentType\":5123,\"count\":3,\"type\":\"SCALAR\"}]}");
+            Expect(window.Load(gltfPath) && window.Scene.Triangles == 1 && window.Glb != null && window.Glb[0] == 'g' && Mathf.Abs(window.Scene.Size.x - 1f) < .01f, "um glTF com os dados ao lado vira um GLB só: " + window.StatusText);
+            // a lighter level from another file, compared but not sent
+            window.ShowTab("Level of Detail");
+            Expect(window.LoadLevel(1, boxPath) && window.Levels[1].Scene != null && !window.Levels[1].Above && window.TextOf("medium_status") == "Erro" && window.TextOf("lod_status_message_text").Contains("Médio"), "um nível que não combina com o alto é apontado: " + window.TextOf("lod_status_message_text")); window.ChooseSource(1, 1); Expect(window.Levels[1].Above && window.TextOf("medium_status") == "OK", "\"usar o de cima\" volta a valer");
+            window.Canvas.Check("gen_normals").value = true; Expect(window.Scene != null && window.Scene.Parts[0].Normals.Length == window.Scene.Parts[0].Positions.Length && window.Scene.Parts[0].Normals.Length > 0, "as normais são calculadas de novo"); window.Canvas.Check("gen_normals").value = false;
+            Expect(!window.Load(Text_("sumiu.gltf", "{\"asset\":{\"version\":\"2.0\"},\"buffers\":[{\"uri\":\"nao-existe.bin\",\"byteLength\":4}]}")) && window.StatusText.Contains("não encontrado"), "um arquivo que o glTF cita e não está ao lado é recusado: " + window.StatusText);
+            Expect(!window.Load(Text_("fora.gltf", "{\"asset\":{\"version\":\"2.0\"},\"buffers\":[{\"uri\":\"../segredo.bin\",\"byteLength\":4}]}")) && window.StatusText.Contains("fora da pasta"), "um glTF não lê arquivo de fora da pasta escolhida: " + window.StatusText);
+            var daePath = Text_("tri.dae", "<?xml version=\"1.0\"?><COLLADA xmlns=\"http://www.collada.org/2005/11/COLLADASchema\" version=\"1.4.1\"><asset><unit meter=\"1\"/><up_axis>Y_UP</up_axis></asset><library_geometries><geometry id=\"g\"><mesh><source id=\"p\"><float_array id=\"pa\" count=\"9\">0 0 0 2 0 0 0 3 0</float_array><technique_common><accessor source=\"#pa\" count=\"3\" stride=\"3\"><param name=\"X\" type=\"float\"/><param name=\"Y\" type=\"float\"/><param name=\"Z\" type=\"float\"/></accessor></technique_common></source><vertices id=\"v\"><input semantic=\"POSITION\" source=\"#p\"/></vertices><triangles count=\"1\"><input semantic=\"VERTEX\" source=\"#v\" offset=\"0\"/><p>0 1 2</p></triangles></mesh></geometry></library_geometries><library_visual_scenes><visual_scene id=\"s\"><node id=\"n\"><instance_geometry url=\"#g\"/></node></visual_scene></library_visual_scenes><scene><instance_visual_scene url=\"#s\"/></scene></COLLADA>");
+            Expect(window.Load(daePath) && window.Scene.Triangles == 1 && Mathf.Abs(window.Scene.Size.y - 3f) < .05f, "um COLLADA é convertido para GLB: " + window.StatusText);
+            Expect(!window.Load(Text_("ruim.dae", "<html>não sou um modelo</html>")) && window.StatusText.Contains("COLLADA"), "o que não é COLLADA é recusado: " + window.StatusText);
+            Expect(!window.Load(Text_("a.txt", "x")) && window.StatusText.Contains(".glb"), "só se aceitam os três tipos");
+
+            // a model with pictures: the materials panel, another picture in the place of one, and sending without them
+            Expect(window.Load(File_("quadro.glb", TestAssets.TexturedGlb(TestAssets.Png(new Color32(230, 120, 40, 255), 64), TestAssets.Png(new Color32(20, 20, 60, 255), 32)))) && window.Scene.Images.Count == 2 && window.Scene.Materials[0].Maps.Count == 2, "um modelo com imagens: " + window.StatusText);
+            window.ShowTab("Upload options"); window.ToggleMaterials(); yield return Until(() => window.Showing.IsCompleted && window.Stage.Loaded, "o quadro na prévia", 15f); yield return null; yield return null; yield return Snap("ui-model-textured");
+            var swap = File_("verde.png", TestAssets.Png(new Color32(30, 200, 90, 255), 16)); Expect(window.Replace(0, swap) && window.Scene.Images[window.Scene.Materials[0].Maps[0].Image].Width == 16, "uma imagem é trocada numa cópia: " + window.StatusText);
+            Expect(!window.Replace(0, Text_("falsa.png", "não é imagem")) && window.StatusText.Contains("PNG"), "o que não é imagem não entra: " + window.StatusText);
+            window.RemovePicture(1); Expect(window.Scene.Images.Count == 1 && window.Scene.Materials[0].Maps.Count == 1, "uma imagem é tirada do envio: " + window.Scene.Images.Count);
+            window.Canvas.Check("upload_textures").value = false; Expect(window.Scene.Images.Count == 0 && window.Scene.Triangles == 2 && window.Materials.Shown == 1, "sem texturas o modelo vai sem imagens: " + window.Scene.Images.Count); yield return Until(() => window.Showing.IsCompleted, "a prévia sem imagens", 15f); yield return Snap("ui-model-no-textures");
+            window.Canvas.Check("upload_textures").value = true; Expect(window.Scene.Images.Count == 1, "e voltam quando marcadas"); window.ToggleMaterials();
+
+            // a rigged body: its joints, the checks of the platform, the skeleton, the weights and a pose of the game
+            Expect(window.Load(File_("corpo.glb", LifeVerse.Shared.Avatar.HumanoidTemplate.Build())) && window.Scene.Rigged && window.RigOk && window.Canvas.Check("upload_skin").enabledSelf, "um corpo com esqueleto passa nas conferências: " + string.Join(" ", window.RigIssues.Where(i => i.IsError).Select(i => i.Message)) + string.Join(" ", window.Scene != null ? window.Scene.Errors.Select(i => i.Message) : new string[0]));
+            window.ShowTab("Overrides"); Expect(window.TextOf("conflicts_description").Contains("juntas") && window.TextOf("pos_overrides_descr").Contains("pode ser enviado"), "as juntas são listadas: " + window.TextOf("conflicts_description") + " / " + window.TextOf("pos_overrides_descr"));
+            yield return Until(() => window.Showing.IsCompleted && window.Stage.Loaded, "o corpo na prévia", 15f);
+            var plain = seen ? Coloured(window.Stage.Texture) : 0f; window.Canvas.Check("show_joint_positions").value = true; yield return null; yield return null; yield return null; if (seen) Expect(Coloured(window.Stage.Texture) > plain + .0005f, "o esqueleto aparece por cima do modelo: " + plain + " -> " + Coloured(window.Stage.Texture)); yield return Snap("ui-model-rig"); window.Canvas.Check("show_joint_positions").value = false;
+            window.ChooseJoint(window.Scene.Joints.FindIndex(j => j.Standard == "upper_arm_l")); window.Canvas.Check("show_skin_weight").value = true; yield return null; yield return null; yield return Snap("ui-model-weights"); window.Canvas.Check("show_skin_weight").value = false;
+            window.ChoosePose("Walk"); yield return Until(() => window.Showing.IsCompleted, "a pose", 15f); Expect(window.Stage.PoseName == "Walk" && !window.Canvas.Check("show_edges").enabledSelf, "o modelo anda com a animação do jogo: " + window.Stage.PoseName + " " + window.StatusText); yield return Snap("ui-model-pose"); window.ChoosePose(""); yield return Until(() => window.Showing.IsCompleted, "voltar à pose do arquivo", 15f);
+            window.Canvas.Check("upload_skin").value = true; Expect(window.Destination == "avatar-model" && window.Blocker.Length == 0, "com pesos de pele o envio vai para o avatar: " + window.Destination + " " + window.Blocker); window.Canvas.Check("upload_skin").value = false;
+
+            // at the size of a 1080p screen, and with the interface a quarter larger, nothing is on top of anything and the whole window is in sight
+            var scaled = app.Ui.Panel.scale; var pixels = scaled * app.Ui.Root.layout.width; var place = new Vector2(window.resolvedStyle.left, window.resolvedStyle.top);
+            foreach (var (units, photo) in new[] { (new Vector2(1920f, 1080f), "1080"), (new Vector2(1536f, 864f), "864"), (new Vector2(1280f, 720f), "720") })
+            {
+                app.Ui.Panel.scale = pixels / units.x; yield return null; yield return null; window.style.left = 249f; window.style.top = 87f; window.style.height = 906f; yield return null; window.FitToScreen(); yield return null; yield return null;
+                foreach (var tab in LifeVerse.Unity.UI.ModelUploadWindow.Tabs)
+                {
+                    window.ShowTab(tab); yield return null; yield return null; var collisions = Collisions(window); Expect(collisions.Length == 0, "nada se sobrepõe na aba " + tab + " em " + photo + ": " + collisions);
+                }
+                var inside = window.worldBound; var root = app.Ui.Root.layout; Expect(inside.xMin >= -1f && inside.yMin >= -1f && inside.xMax <= root.width + 1f && inside.yMax <= root.height + 1f, "a janela inteira aparece em " + photo + ": " + inside + " em " + root);
+                window.ShowTab("Overrides"); yield return Snap("ui-model-rig-" + photo); window.ShowTab("Level of Detail"); yield return Snap("ui-model-lod-" + photo);
+            }
+            app.Ui.Panel.scale = scaled; yield return null; yield return null; window.style.left = place.x; window.style.top = place.y; window.FitToScreen(); yield return null;
+
+            // a platform that keeps the lighter levels: they are priced with the model and go in the same request
+            var heavy2 = File_("alto.glb", LifeVerse.Shared.Avatar.HumanoidTemplate.Build()); var light = File_("leve.glb", LifeVerse.Shared.Avatar.HumanoidTemplate.Build(new TemplateOptions { BoxBones = new[] { "hips", "head" } }));
+            stub.Routes["GET /api/v1/uploads/capabilities"] = "{\"prices\":{\"modelBase\":0},\"levels\":[\"medium\",\"low\",\"lowest\"],\"canPay\":true}";
+            stub.Routes["POST /api/v1/uploads/quotes"] = "{\"quoteId\":\"com.niveis\",\"price\":0,\"balance\":0,\"expiresAt\":\"2030-01-01T00:00:00Z\",\"warnings\":[],\"authorized\":true}";
+            stub.Routes["POST /api/v1/uploads"] = "{\"uploadId\":\"" + Guid.NewGuid() + "\",\"status\":\"done\",\"price\":0,\"charged\":0,\"assetId\":\"" + Guid.NewGuid() + "\",\"itemId\":\"" + Guid.NewGuid() + "\",\"result\":{\"levels\":[\"lod_low\"]}}";
+            window.Close(); window = new LifeVerse.Unity.UI.ModelUploadWindow(app.Context, app.Builder); window.Open();
+            window.ShowTab("Level of Detail"); Expect(window.Load(heavy2) && window.LoadLevel(1, boxPath) && window.Blocker.Contains("Médio") && !window.Canvas.Button("calculate_btn").enabledSelf, "um nível que não combina trava o envio quando a plataforma guarda níveis: " + window.Blocker);
+            Expect(window.LoadLevel(2, light), "carregar o nível baixo"); window.ChooseSource(1, 1); Expect(window.Blocker.Length == 0 && window.Calculate(), "pedir o preço com um nível: " + window.Blocker); yield return Until(() => !window.Busy, "a cotação com níveis", 15f);
+            Expect(window.Quoted && window.LevelsToSend().Count == 1 && window.LevelsToSend()[0].Level == "low" && stub.ReceivedAny(b => b.Route == "POST /api/v1/uploads/quotes" && b.Body.Contains("\"level\":\"low\"")), "o nível entra na cotação: " + window.StatusText + " " + window.Blocker);
+            Expect(window.TextOf("lod_status_message_text").Contains("vão junto"), "a aba diz que os níveis vão: " + window.TextOf("lod_status_message_text")); yield return Snap("ui-model-levels");
+            Expect(window.Upload(), "enviar com o nível"); yield return Until(() => !window.Busy, "o envio com níveis", 20f);
+            Expect(window.Sent != null && window.StatusText.Contains("1 nível") && stub.ReceivedAny(b => b.Route == "POST /api/v1/uploads" && b.Body.Contains("name=lodLow") && b.Body.Contains("alto-low.glb") && b.Body.Contains("com.niveis")), "o arquivo do nível vai no mesmo envio: " + window.StatusText);
+            stub.Routes.Remove("GET /api/v1/uploads/capabilities"); window.Close(); window = new LifeVerse.Unity.UI.ModelUploadWindow(app.Context, app.Builder); window.Open();
+            Expect(window.Load(heavy2) && window.LoadLevel(2, light) && window.Calculate(), "pedir o preço a uma plataforma que não diz guardar níveis"); yield return Until(() => !window.Busy, "a cotação sem níveis", 15f);
+            Expect(window.Quoted && window.LevelsToSend().Count == 0 && window.StatusText.Contains("não serão enviados"), "o jogo avisa que os níveis não vão: " + window.StatusText);
+
+            // the price is asked first; any change asks again; sending and placing
+            var modelAsset = Guid.NewGuid();
+            stub.Routes["POST /api/v1/uploads/quotes"] = "{\"quoteId\":\"cotacao.assinada\",\"price\":0,\"balance\":0,\"expiresAt\":\"2030-01-01T00:00:00Z\",\"warnings\":[],\"authorized\":true}";
+            stub.Routes["POST /api/v1/uploads"] = "{\"uploadId\":\"" + Guid.NewGuid() + "\",\"status\":\"done\",\"price\":0,\"charged\":0,\"assetId\":\"" + modelAsset + "\",\"itemId\":\"" + Guid.NewGuid() + "\"}";
+            window.ShowTab("Level of Detail"); Expect(window.Load(daePath) && window.Calculate(), "pedir o preço: " + window.Blocker); yield return Until(() => !window.Busy, "a cotação chegar", 15f);
+            Expect(window.Quoted && window.Canvas.IsVisible("ok_btn") && !window.Canvas.IsVisible("calculate_btn") && window.TextOf("upload_fee").Contains("grátis") && !stub.ReceivedAny(b => b.Route == "POST /api/v1/uploads" && b.Body.Contains("cotacao.assinada")), "o preço aparece, Enviar toma o lugar de Calcular e nada foi enviado ainda: " + window.TextOf("upload_fee") + " " + window.StatusText);
+            window.Canvas.Text("description_form").value = "Triângulo da casa"; Expect(!window.Quoted && window.Canvas.IsVisible("calculate_btn") && window.TextOf("upload_fee").Contains("—"), "mudar o nome pede o preço de novo");
+            window.Calculate(); yield return Until(() => !window.Busy, "a cotação de novo", 15f); yield return Snap("ui-model-cost");
+            Expect(window.Upload(), "enviar"); yield return Until(() => !window.Busy, "o envio terminar", 20f);
+            Expect(window.Sent != null && window.Sent.AssetId == modelAsset && stub.ReceivedAny(b => b.Route == "POST /api/v1/uploads" && b.Body.Contains("cotacao.assinada") && b.Body.Contains(".glb") && b.Body.Contains("models") && b.Body.Contains("Triângulo da casa")), "o modelo sobe como GLB, com a cotação e o nome: " + window.StatusText);
+            Expect(window.Canvas.Button("ok_btn").text == "Colocar na ilha", "depois de enviado, o botão coloca na ilha: " + window.Canvas.Button("ok_btn").text);
+            var objectsBefore = app.Client.Objects.Count; Expect(window.Place(), "pedir à ilha para colocar"); yield return Until(() => app.Client.Objects.Count == objectsBefore + 1, "a ilha colocar o modelo");
+            var placed = app.Client.Objects.Ids.Select(i => app.Client.Objects.StateOf(i)).First(o => o.PrimitiveType == "mesh" && o.GeometryJson.Contains(modelAsset.ToString())); Expect(Mathf.Abs(placed.ScaleX - 3f) < .01f && placed.PhysicsJson.Contains("triangle") && placed.Name == "Triângulo da casa", "o objeto é um modelo, do tamanho e com a colisão escolhidos: " + placed.GeometryJson + " " + placed.PhysicsJson + " " + placed.ScaleX);
+            var heavy = LifeVerse.Unity.Models.ModelInspector.Inspect(System.Text.Encoding.UTF8.GetBytes("x")); Expect(!heavy.Valid && heavy.Error.Contains("glTF") && LifeVerse.Shared.Building.ModelLimits.Check(400000, 1, 1, 1, 1000) != null && LifeVerse.Shared.Building.ModelLimits.Check(10, 1, 1, 1, 1000) == null, "bytes que não são um modelo e modelos grandes demais são recusados");
+            // shorter than designed, the preview gives the room and the buttons stay in sight
+            window.Resize(new Vector2(1421f, 700f)); window.Relayout(1421f, 700f); yield return null; yield return null;
+            var calculate = window.Canvas.Part(window.Canvas.IsVisible("ok_btn") ? "ok_btn" : "calculate_btn"); Expect(calculate.worldBound.yMax <= window.worldBound.yMax && window.Canvas.Part("preview_panel").resolvedStyle.height < 420f, "numa janela baixa a prévia encolhe e os botões continuam à vista: " + calculate.worldBound + " " + window.worldBound);
+            yield return Snap("ui-model-short");
+            var preview = window.Stage.Root; window.Close(); yield return null; yield return null; Expect(preview == null && !window.Stage.Alive, "fechar a janela destrói a prévia");
+            app.Builder.Delete(new[] { placed.Id }, false); yield return Until(() => !app.Client.Objects.Has(placed.Id), "o modelo de teste sair do mundo");
+        }
+
         private IEnumerator Snap(string name)
         {
             var args = Environment.GetCommandLineArgs(); var at = Array.IndexOf(args, "-lifeverse-doc-shots"); if (at < 0 || at + 1 >= args.Length || SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null) yield break;
@@ -943,25 +1138,10 @@ namespace LifeVerse.Unity.Server
             UnityEngine.InputSystem.InputSystem.settings.editorInputBehaviorInPlayMode = oldEditorInput;
 #endif
 
-            // importing a 3D model: a GLB as it is, a glTF gathered with its data, a COLLADA converted, the limits, the preview, and placing it
+            // importing a 3D model in the window of the viewer: a GLB as it is, a glTF gathered with its data, a COLLADA converted, the real preview, the price, sending and placing
             var importFolder = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "lv-model-" + Guid.NewGuid().ToString("N")); System.IO.Directory.CreateDirectory(importFolder);
-            var modelWindow = new LifeVerse.Unity.UI.ModelImportWindow(app.Context, app.Builder); modelWindow.Open(); var boxPath = System.IO.Path.Combine(importFolder, "caixa.glb"); System.IO.File.WriteAllBytes(boxPath, TestAssets.Glb()); modelWindow.Load(boxPath);
-            Expect(modelWindow.Report != null && modelWindow.Report.Valid && modelWindow.Report.Triangles > 0 && modelWindow.Report.Size.x > .1f && modelWindow.CanPlace, "um GLB é lido e mostra as medidas e os triângulos: " + modelWindow.SizeText + " " + modelWindow.TrianglesText); yield return Until(() => modelWindow.Preview.Loaded || modelWindow.Preview.Problem.Length > 0, "o modelo aparecer girando na janela", 15f); Expect(modelWindow.Preview.Loaded, "o modelo é desenhado: " + modelWindow.Preview.Problem);
-            var triangleBin = new byte[12 + 36]; var positions = new float[] { 0, 0, 0, 1, 0, 0, 0, 1, 0 }; Buffer.BlockCopy(positions, 0, triangleBin, 0, 36); Buffer.BlockCopy(new ushort[] { 0, 1, 2 }, 0, triangleBin, 36, 6); System.IO.File.WriteAllBytes(System.IO.Path.Combine(importFolder, "tri.bin"), triangleBin);
-            var gltfPath = System.IO.Path.Combine(importFolder, "tri.gltf"); System.IO.File.WriteAllText(gltfPath, "{\"asset\":{\"version\":\"2.0\"},\"scene\":0,\"scenes\":[{\"nodes\":[0]}],\"nodes\":[{\"mesh\":0}],\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0},\"indices\":1}]}],\"buffers\":[{\"uri\":\"tri.bin\",\"byteLength\":48}],\"bufferViews\":[{\"buffer\":0,\"byteOffset\":0,\"byteLength\":36},{\"buffer\":0,\"byteOffset\":36,\"byteLength\":6}],\"accessors\":[{\"bufferView\":0,\"componentType\":5126,\"count\":3,\"type\":\"VEC3\",\"min\":[0,0,0],\"max\":[1,1,0]},{\"bufferView\":1,\"componentType\":5123,\"count\":3,\"type\":\"SCALAR\"}]}");
-            modelWindow.Load(gltfPath); Expect(modelWindow.Report != null && modelWindow.Report.Valid && modelWindow.Report.Triangles == 1 && modelWindow.Glb != null && modelWindow.Glb[0] == 'g' && Mathf.Abs(modelWindow.Report.Size.x - 1f) < .01f, "um glTF com os dados ao lado vira um GLB só: " + modelWindow.ProblemText);
-            System.IO.File.WriteAllText(System.IO.Path.Combine(importFolder, "sumiu.gltf"), "{\"asset\":{\"version\":\"2.0\"},\"buffers\":[{\"uri\":\"nao-existe.bin\",\"byteLength\":4}]}"); modelWindow.Load(System.IO.Path.Combine(importFolder, "sumiu.gltf")); Expect(modelWindow.Report == null && modelWindow.ProblemText.Contains("não encontrado") && !modelWindow.CanPlace, "um arquivo que o glTF cita e não está ao lado é recusado: " + modelWindow.ProblemText);
-            System.IO.File.WriteAllText(System.IO.Path.Combine(importFolder, "fora.gltf"), "{\"asset\":{\"version\":\"2.0\"},\"buffers\":[{\"uri\":\"../segredo.bin\",\"byteLength\":4}]}"); modelWindow.Load(System.IO.Path.Combine(importFolder, "fora.gltf")); Expect(modelWindow.Report == null && modelWindow.ProblemText.Contains("fora da pasta"), "um glTF não lê arquivo de fora da pasta escolhida: " + modelWindow.ProblemText);
-            var daePath = System.IO.Path.Combine(importFolder, "tri.dae"); System.IO.File.WriteAllText(daePath, "<?xml version=\"1.0\"?><COLLADA xmlns=\"http://www.collada.org/2005/11/COLLADASchema\" version=\"1.4.1\"><asset><unit meter=\"1\"/><up_axis>Y_UP</up_axis></asset><library_geometries><geometry id=\"g\"><mesh><source id=\"p\"><float_array id=\"pa\" count=\"9\">0 0 0 2 0 0 0 3 0</float_array><technique_common><accessor source=\"#pa\" count=\"3\" stride=\"3\"><param name=\"X\" type=\"float\"/><param name=\"Y\" type=\"float\"/><param name=\"Z\" type=\"float\"/></accessor></technique_common></source><vertices id=\"v\"><input semantic=\"POSITION\" source=\"#p\"/></vertices><triangles count=\"1\"><input semantic=\"VERTEX\" source=\"#v\" offset=\"0\"/><p>0 1 2</p></triangles></mesh></geometry></library_geometries><library_visual_scenes><visual_scene id=\"s\"><node id=\"n\"><instance_geometry url=\"#g\"/></node></visual_scene></library_visual_scenes><scene><instance_visual_scene url=\"#s\"/></scene></COLLADA>");
-            modelWindow.Load(daePath); Expect(modelWindow.Report != null && modelWindow.Report.Valid && modelWindow.Report.Triangles == 1 && Mathf.Abs(modelWindow.Report.Size.y - 3f) < .05f, "um COLLADA é convertido para GLB: " + modelWindow.ProblemText + " " + modelWindow.SizeText);
-            yield return null; yield return null; Expect(modelWindow.worldBound.yMax <= app.Ui.Root.layout.height + 1f && UnityEngine.UIElements.UQueryExtensions.Q<UnityEngine.UIElements.ScrollView>(modelWindow, "model-contents") != null, "a janela de importar cabe na tela: " + modelWindow.worldBound + " em " + app.Ui.Root.layout.height); modelWindow.Load(boxPath); yield return Until(() => modelWindow.Preview.Loaded, "a previa da caixa", 15f); yield return Snap("ui-model-import"); modelWindow.Load(daePath); _checks++;
-            System.IO.File.WriteAllText(System.IO.Path.Combine(importFolder, "ruim.dae"), "<html>não sou um modelo</html>"); modelWindow.Load(System.IO.Path.Combine(importFolder, "ruim.dae")); Expect(modelWindow.Report == null && modelWindow.ProblemText.Contains("COLLADA"), "o que não é COLLADA é recusado: " + modelWindow.ProblemText);
-            System.IO.File.WriteAllText(System.IO.Path.Combine(importFolder, "a.txt"), "x"); modelWindow.Load(System.IO.Path.Combine(importFolder, "a.txt")); Expect(modelWindow.Report == null && modelWindow.ProblemText.Contains(".glb"), "só se aceitam os três tipos");
-            var heavy = LifeVerse.Unity.Models.ModelInspector.Inspect(System.Text.Encoding.UTF8.GetBytes("x")); Expect(!heavy.Valid && heavy.Error.Contains("glTF"), "bytes que não são um modelo são recusados");
-            Expect(LifeVerse.Shared.Building.ModelLimits.Check(400000, 1, 1, 1, 1000) != null && LifeVerse.Shared.Building.ModelLimits.Check(10, 1, 1, 1, 1000) == null && LifeVerse.Unity.UI.ModelImportWindow.SizeProblem("0", out _) != null && LifeVerse.Unity.UI.ModelImportWindow.SizeProblem("2,5", out var meters) == null && Mathf.Abs(meters - 2.5f) < 1e-4f, "o limite de triângulos e o tamanho no mundo são conferidos antes de enviar");
-            var modelAsset = Guid.NewGuid(); stub.Routes["POST /api/v1/assets/upload"] = "{\"id\":\"" + modelAsset + "\",\"name\":\"tri\"}"; modelWindow.Load(daePath); modelWindow.WorldSizeField.value = "3"; var objectsBeforeModel = app.Client.Objects.Count; modelWindow.Place();
-            yield return Until(() => stub.ReceivedAny(b => b.Route == "POST /api/v1/assets/upload" && b.Body.Contains("models") && b.Body.Contains(".glb")), "o modelo subir como GLB, na categoria de modelos"); yield return Until(() => app.Client.Objects.Count == objectsBeforeModel + 1, "a ilha colocar o modelo");
-            var placed = app.Client.Objects.Ids.Select(i => app.Client.Objects.StateOf(i)).First(o => o.PrimitiveType == "mesh" && o.GeometryJson.Contains(modelAsset.ToString())); Expect(placed.GeometryJson.Contains(modelAsset.ToString()) && Mathf.Abs(placed.ScaleX - 3f) < .01f && placed.PhysicsJson.Contains("triangle"), "o objeto é um modelo, do tamanho pedido e com colisão exata: " + placed.GeometryJson + " " + placed.PhysicsJson);
+            yield return ModelUploadChecks(app, stub, importFolder);
+            yield return ModelLevelChecks(app);
             // the animation of an imported model, chosen in the Recursos tab: the island keeps it and the world plays it
             var movingAsset = Guid.NewGuid(); var movingGlb = TestAssets.AnimatedGlb(); var plainLoader = app.Client.Objects.AssetLoader; app.Client.Objects.AssetLoader = id => System.Threading.Tasks.Task.FromResult(id == movingAsset ? movingGlb : plainLoader != null ? plainLoader(id).Result : null);
             var movingState = LifeVerse.Unity.UI.BuildCommands.NewState("mesh", app.Builder.PlacePoint(0f)); movingState.Name = "Cata-vento"; movingState.GeometryJson = "{\"assetId\":\"" + movingAsset + "\"}"; movingState.ScaleX = movingState.ScaleY = movingState.ScaleZ = 2f;
@@ -977,7 +1157,7 @@ namespace LifeVerse.Unity.Server
             motion.AnimationSpeed.Input.value = "2"; yield return Until(() => app.Builder.InFlight == 0 && Material().Contains("\"speed\":2"), "a velocidade: " + Material()); motion.AnimationLoop.value = false; yield return Until(() => app.Builder.InFlight == 0 && Material().Contains("\"loop\":false"), "sem repetir: " + Material());
             motion.AnimationOn.value = false; yield return Until(() => app.Builder.InFlight == 0 && !Material().Contains("animation") && app.Client.Objects.ClipPlayingOf(movingId) == "", "desligar para o clipe: " + Material()); _checks++;
             app.Builder.Delete(new[] { movingId }, false); yield return Until(() => !app.Client.Objects.Has(movingId), "o modelo animado sair do mundo"); motion.Close(); app.Client.Objects.AssetLoader = plainLoader;
-            app.Builder.Delete(new[] { placed.Id }, false); yield return Until(() => !app.Client.Objects.Has(placed.Id), "o modelo de teste sair do mundo"); app.Builder.Clear(); yield return Until(() => app.Builder.Waiting == 0, "os comandos esvaziarem"); modelWindow.Close(); System.IO.Directory.Delete(importFolder, true); _checks++;
+            app.Builder.Clear(); yield return Until(() => app.Builder.Waiting == 0, "os comandos esvaziarem"); System.IO.Directory.Delete(importFolder, true); _checks++;
             // build mode: create, select, exact values, move, undo, the gizmo's drag, materials, copy, delete, and a lock held by someone else
             app.Store.Set("build.snap", "true"); app.ApplySettingsToWorld(); app.Builder.Grid = .25f;   // these checks use snapping on a grid of 0.25 (Configurações › Construção snaps; its step goes by 0.1)
             var chatFolded = app.Hud.Chat.Minimized; app.ToggleBuild(); Expect(app.Builder.Active && app.BuildPanel != null && app.BuildPanel.IsOpen, "B abre o modo de construção e o painel"); var objectsBefore = app.Client.Objects.Count; 

@@ -102,13 +102,19 @@ namespace LifeVerse.Unity.World
         /// <summary>Any call that carries one file as multipart form data (an upload, a new version of an asset).</summary>
         /// <param name="sent">Told how many bytes of the file have been handed to the connection (from the thread that sends).</param>
         /// <param name="fields">Other fields of the form.</param>
-        public async Task<(int Status, string Body)> FileCallAsync(HttpMethod method, string path, string fileName, byte[] bytes, string category, CancellationToken ct = default, Action<long> sent = null, IReadOnlyDictionary<string, string> fields = null)
+        /// <param name="others">Other files of the same call (the levels of detail of a model); <paramref name="sent"/> then counts them after the first, in order.</param>
+        public async Task<(int Status, string Body)> FileCallAsync(HttpMethod method, string path, string fileName, byte[] bytes, string category, CancellationToken ct = default, Action<long> sent = null, IReadOnlyDictionary<string, string> fields = null, IReadOnlyList<UploadFile> others = null)
         {
             try
             {
                 HttpContent Make()
                 {
-                    var form = new MultipartFormDataContent(); HttpContent file = sent == null ? new ByteArrayContent(bytes) : new ProgressContent(bytes, sent, ct); file.Headers.ContentType = new MediaTypeHeaderValue(MimeOf(fileName)); form.Add(file, "file", System.IO.Path.GetFileName(fileName));
+                    var form = new MultipartFormDataContent(); long before = 0;
+                    void Add(string field, string name, byte[] data)
+                    {
+                        var start = before; HttpContent file = sent == null ? new ByteArrayContent(data) : new ProgressContent(data, count => sent(start + count), ct); file.Headers.ContentType = new MediaTypeHeaderValue(MimeOf(name)); form.Add(file, field, System.IO.Path.GetFileName(name)); before += data.Length;
+                    }
+                    Add("file", fileName, bytes); if (others != null) foreach (var other in others) Add(other.Field, other.FileName, other.Bytes);
                     if (!string.IsNullOrEmpty(category)) form.Add(new StringContent(category), "category"); if (fields != null) foreach (var field in fields) form.Add(new StringContent(field.Value), field.Key); return form;
                 }
                 using var response = await SendContentAsync(_files, method, _baseUrl + path, Make, ct).ConfigureAwait(false);
@@ -249,9 +255,11 @@ namespace LifeVerse.Unity.World
         }
 
         /// <summary>The bytes of an asset (a texture, a model): from the island's own endpoint first, then from the person's own files, as the Godot client does. Null when neither has it.</summary>
-        public async Task<byte[]> GetAssetAsync(Guid islandId, Guid assetId, CancellationToken ct = default)
+        /// <param name="level">A lighter level of a model ("medium", "low" or "lowest") instead of its own file.</param>
+        public async Task<byte[]> GetAssetAsync(Guid islandId, Guid assetId, CancellationToken ct = default, string level = null)
         {
-            foreach (var url in new[] { $"{_baseUrl}/api/v1/worlds/islands/{islandId}/assets/{assetId}/file", $"{_baseUrl}/api/v1/assets/{assetId}/download" })
+            var asked = level == null ? "" : "?level=" + Uri.EscapeDataString(level);
+            foreach (var url in new[] { $"{_baseUrl}/api/v1/worlds/islands/{islandId}/assets/{assetId}/file{asked}", $"{_baseUrl}/api/v1/assets/{assetId}/download{asked}" })
             {
                 try
                 {

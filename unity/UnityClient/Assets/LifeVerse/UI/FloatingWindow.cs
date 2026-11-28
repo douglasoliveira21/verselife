@@ -62,7 +62,7 @@ namespace LifeVerse.Unity.UI
         {
             ("attachment", "pin"), ("avatar", "avatar"), ("build-texture", "texture"), ("build", "hammer"), ("camera", "camera"), ("character", "user"), ("discovery", "calendar"), ("file-picker", "folder-open"), ("gallery", "image"),
             ("global-search", "search"), ("search", "search"), ("group", "people"), ("help", "help"), ("icons", "grid"), ("inventory", "bag"), ("object-contents", "bag"), ("island", "settings"), ("land-management", "grid"), ("listing-offer", "coin"),
-            ("lost-objects", "trash"), ("lua", "code"), ("script", "code"), ("map-marks", "pin"), ("market", "bag"), ("marriage", "star"), ("model-import", "download"), ("more", "dots"), ("move", "run"), ("my-properties", "home"),
+            ("lost-objects", "trash"), ("lua", "code"), ("script", "code"), ("map-marks", "pin"), ("market", "bag"), ("marriage", "star"), ("model-materials", "texture"), ("model-upload", "download"), ("more", "dots"), ("move", "run"), ("my-properties", "home"),
             ("notification", "bell"), ("offers", "download"), ("parcel", "pin"), ("payment", "coin"), ("people", "people"), ("person", "user"), ("profile", "user"), ("purchase", "coin"), ("real-estate", "home"), ("settings", "settings"),
             ("social", "chat-dots"), ("teleport", "globe"), ("terrain", "mountain"), ("texture", "texture"), ("toolbar", "layers"), ("wallet", "coin"), ("world-map", "globe"),
         };

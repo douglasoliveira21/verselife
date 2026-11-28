@@ -129,6 +129,8 @@ namespace LifeVerse.Unity.UI
         private readonly Dictionary<string, string> _why = new Dictionary<string, string>();
 
         public BuildCanvas(string sheet) { Sheet = BuildLayout.Sheet(sheet); }
+        /// <summary>A canvas over a sheet of another window drawn the same way (the upload windows).</summary>
+        public BuildCanvas(BuildSheet sheet) { Sheet = sheet; }
 
         public VisualElement Part(string name) => Parts.TryGetValue(name, out var element) ? element : null;
         public Button Button(string name) => Part(name) as Button;

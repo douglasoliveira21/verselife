@@ -64,7 +64,7 @@ namespace LifeVerse.Unity.Tests.EditMode
             public int Calls;
             private Task<(int, string)> Called() { Calls++; return Task.FromResult((201, "{}")); }
             public Task<(int Status, string Body)> QuoteAsync(string json, CancellationToken ct) => Called();
-            public Task<(int Status, string Body)> SendAsync(string fileName, byte[] bytes, string category, IReadOnlyDictionary<string, string> fields, Action<long> sent, CancellationToken ct) => Called();
+            public Task<(int Status, string Body)> SendAsync(string fileName, byte[] bytes, string category, IReadOnlyDictionary<string, string> fields, IReadOnlyList<UploadFile> others, Action<long> sent, CancellationToken ct) => Called();
             public Task<(int Status, string Body)> SendDirectAsync(string fileName, byte[] bytes, string category, Action<long> sent, CancellationToken ct) => Called();
         }
 

@@ -1,0 +1,35 @@
+/* The pieces of the upload windows beyond Theme.uss and BuildTool.uss. Every colour comes from the theme's variables, so it follows day, night and high contrast. */
+.up-window.lv-window { overflow: visible; }
+.up-window > .lv-window-body { padding: 0; margin: 0; }
+.up-middle > .unity-scroll-view__content-viewport { margin: 0; }
+.up-frame { border-width: 1px; border-color: var(--lv-line); border-radius: 10px; }
+.up-lines { white-space: pre-wrap; -unity-text-align: upper-left; }
+
+.lv-root .lv-btn.up-tab { width: 168px; height: 29px; margin: 0 3px 0 0; padding: 0 4px; min-height: 0; border-radius: 8px; font-size: 13px; }
+.up-tabs { flex-direction: row; }
+.up-tab-line { background-color: var(--lv-line); }
+
+.up-preview { border-width: 2px; border-color: var(--lv-line); border-radius: 12px; overflow: hidden; background-color: #1A262E; }
+.up-view { width: 100%; height: 100%; }
+.up-view:focus { border-width: 2px; border-color: var(--lv-sun); }
+.up-tools { position: absolute; left: 6px; right: 6px; top: 6px; flex-direction: row; flex-wrap: wrap; justify-content: flex-end; align-items: center; }
+.lv-root .lv-btn.up-tool { width: 30px; height: 28px; margin: 0 0 3px 3px; padding: 0; min-height: 0; border-radius: 8px; align-items: center; justify-content: center; }
+.lv-root .up-pose { width: 150px; height: 28px; margin: 0 0 3px 6px; }
+
+.up-list { background-color: var(--lv-raised); border-width: 1px; border-color: var(--lv-line); border-radius: 8px; padding: 2px; }
+.lv-root .unity-button.up-row { margin: 0; padding: 0 8px; min-height: 22px; border-width: 0; border-radius: 6px; background-color: rgba(0, 0, 0, 0); font-size: 13px; color: var(--lv-ink); -unity-text-align: middle-left; flex-shrink: 0; }
+.lv-root .unity-button.up-row:hover { background-color: var(--lv-sand); }
+.lv-root .unity-button.up-row-on { background-color: var(--lv-sand-strong); }
+.lv-root .unity-button.up-row-soft { color: var(--lv-soft); }
+.up-issue { font-size: 13px; color: var(--lv-ink); white-space: normal; margin: 0 0 2px 0; padding: 0 4px; flex-shrink: 0; }
+
+.up-mark { align-items: center; justify-content: center; color: var(--lv-soft); }
+.up-good { color: var(--lv-sea-text); }
+.up-bad, .up-issue.up-bad, .bt-text.up-bad { color: var(--lv-bad); }
+.up-strong { -unity-font: resource("LifeVerse/UI/Fonts/NunitoSans-ExtraBold"); }
+
+.up-card { border-bottom-width: 1px; border-color: var(--lv-line); padding: 6px 0 8px 0; flex-shrink: 0; }
+.up-card-head { flex-direction: row; align-items: center; flex-shrink: 0; margin-bottom: 3px; }
+.up-swatch { width: 44px; height: 44px; margin-right: 8px; flex-shrink: 0; border-radius: 8px; border-width: 1px; border-color: var(--lv-line); }
+.up-thumb { width: 38px; height: 38px; margin-right: 8px; flex-shrink: 0; border-radius: 6px; border-width: 1px; border-color: var(--lv-line); -unity-background-scale-mode: scale-and-crop; }
+.lv-root .lv-btn.up-small { height: 26px; min-height: 0; margin: 0 6px 0 0; padding: 0 10px; font-size: 12px; border-radius: 8px; }

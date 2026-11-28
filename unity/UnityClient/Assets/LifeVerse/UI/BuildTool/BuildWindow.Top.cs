@@ -69,7 +69,7 @@ namespace LifeVerse.Unity.UI
             foreach (var name in new[] { "ToolTetrahedron", "ToolHemiCylinder", "ToolHemiCone" }) _ui.Unavailable(name, "esta forma precisa ser criada na API e no servidor de ilha.");
             OnCheck("checkbox sticky", v => _keepTool = v); if (_ui.Check("checkbox sticky") is { } sticky) sticky.tooltip = "Continuar criando depois de cada objeto (senão, passa a editar o que nasceu)"; _b.Made = ShapeMade;
             foreach (var name in new[] { "checkbox copy selection", "checkbox copy centers", "checkbox copy rotates" }) _ui.Unavailable(name, "criar copiando a seleção chega com o editor 3D. Para copiar agora: menu ⋯ › Copiar a seleção (Ctrl+D).");
-            _import = Extra("build-import", "Importar modelo…", new Rect(14, 226, 160, 29), () => new ModelImportWindow(_c, _b).Open());
+            _import = Extra("build-import", "Importar modelo…", new Rect(14, 226, 160, 29), () => new ModelUploadWindow(_c, _b).Open());
             _package = Extra("build-place", "Do inventário…", new Rect(182, 226, 150, 29), PickPackage);
 
             // the first-use tutorial, beside the window

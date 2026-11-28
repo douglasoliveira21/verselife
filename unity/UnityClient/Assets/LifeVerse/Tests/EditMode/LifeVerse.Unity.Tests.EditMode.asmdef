@@ -13,6 +13,7 @@
         "glTFast",
         "Unity.InputSystem",
         "LifeVerse.Unity.UI",
+        "LifeVerse.Unity.Server",
         "Unity.RenderPipelines.HighDefinition.Runtime",
         "Unity.RenderPipelines.Core.Runtime"
     ],

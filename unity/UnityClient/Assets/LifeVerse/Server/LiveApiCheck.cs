@@ -98,6 +98,8 @@ namespace LifeVerse.Unity.Server
             yield return Step("groups: create, invite, chat, requests", Groups());
             yield return Step("files: upload, inventory, rights, versions", Files());
             yield return Step("files by quote: price, confirmation, record, repeated request", UploadByQuote());
+            yield return Step("models from the upload window: a model, an avatar body and a garment, by quote", ModelsByQuote());
+            yield return Step("models with levels of detail: kept, listed by the island, downloaded by a visitor", ModelLevelsByIsland());
             yield return Step("inventory (full): folders, move, rename, bin, restore, space, check, pack", InventoryFull());
             yield return Step("economy: wallet, market, orders, stores, rental plans", Economy());
             yield return Step("offers: give an item, accept it", Offers());
@@ -258,6 +260,49 @@ namespace LifeVerse.Unity.Server
             var repeated = new LifeVerse.Unity.World.UploadJob("cotada.png", "textures", job.ClientKey); var second = repeated.RunAsync(() => new System.IO.MemoryStream(bytes), LifeVerse.Unity.World.UploadJob.Through(_a), yes); yield return Wait(second, 60f);
             Check(second.Result && repeated.AssetId == job.AssetId && repeated.Charged == job.Charged, "o mesmo pedido repetido devolve o primeiro resultado: " + repeated.Status + " " + repeated.Problem);
             string items = null; yield return Call(_a, "GET", "/api/v1/inventory/items?view=all&page=1&pageSize=50", null, b => items = b); Check(Json.Rows(items).Count(r => r.Id("assetId") == job.AssetId) == 1, "um item só, mesmo com o pedido repetido: " + Snip(items));
+        }
+
+        /// <summary>What the model upload window sends: a model with its measured numbers to the inventory, and with its skin a body and a garment to the avatar, by the same priced way.</summary>
+        private IEnumerator ModelsByQuote()
+        {
+            Func<LifeVerse.Unity.World.UploadQuoteInfo, System.Threading.CancellationToken, System.Threading.Tasks.Task<bool>> yes = (q, c) => System.Threading.Tasks.Task.FromResult(true);
+            var glb = TestAssets.TexturedGlb(TestAssets.Png(Unique(90, 60, 200), 16), TestAssets.Png(Unique(10, 10, 10), 8));
+            var scene = LifeVerse.Unity.Models.ModelScene.Read(glb); var file = LifeVerse.Unity.Models.GlbFile.Open(glb); Check(file.RecomputeNormals(60f, out var why), "as normais do modelo são calculadas: " + why); var sent = file.Write();
+            var job = new LifeVerse.Unity.World.UploadJob("quadro.glb", "models") { Name = "Quadro cotado", Triangles = scene.Triangles, Textures = scene.Images.Count };
+            var first = job.RunAsync(() => new System.IO.MemoryStream(sent), LifeVerse.Unity.World.UploadJob.Through(_a), yes); yield return Wait(first, 60f);
+            Check(first.Result && job.AssetId != Guid.Empty, "o modelo ajustado na janela é aceito pela plataforma: " + job.Status + " " + job.Problem);
+            foreach (var (path, category, name, bytes, list) in new[]
+            {
+                ("avatar-model", "models", "Corpo cotado", HumanoidTemplate.Build(new TemplateOptions { Scale = 1.03f }), "/api/v1/users/me/avatar/models"),
+                ("avatar-wearable", "clothing", "Blusa cotada", WearableTemplate.Clothing("top", WearableTemplate.ShirtBones), "/api/v1/users/me/avatar/wearables"),
+            })
+            {
+                var worn = new LifeVerse.Unity.World.UploadJob(name + ".glb", category) { Path = path, Name = name }; var run = worn.RunAsync(() => new System.IO.MemoryStream(bytes), LifeVerse.Unity.World.UploadJob.Through(_a), yes); yield return Wait(run, 60f);
+                Check(run.Result, path + " vai pelo fluxo com cotação: " + worn.Status + " " + worn.Problem);
+                string raw = null; yield return Call(_a, "GET", list, null, b => raw = b); Check(raw != null && raw.Contains(name), path + " aparece no avatar: " + Snip(raw));
+            }
+        }
+
+        /// <summary>A model with lighter levels: they are kept with it, and whoever visits an island that shows it gets the level they ask for.</summary>
+        private IEnumerator ModelLevelsByIsland()
+        {
+            Func<LifeVerse.Unity.World.UploadQuoteInfo, System.Threading.CancellationToken, System.Threading.Tasks.Task<bool>> yes = (q, c) => System.Threading.Tasks.Task.FromResult(true);
+            var scale = 1.07f + (float)new System.Random().NextDouble() * .05f;
+            byte[] Body_(string[] bones) => HumanoidTemplate.Build(new TemplateOptions { Scale = scale, BoxBones = bones });
+            var high = HumanoidTemplate.Build(new TemplateOptions { Scale = scale }); var medium = Body_(new[] { "hips", "spine", "head" }); var lowest = Body_(new[] { "hips" });
+            var job = new LifeVerse.Unity.World.UploadJob("corpo-niveis.glb", "models") { Name = "Corpo com níveis", Levels = new[] { ("medium", medium), ("lowest", lowest) } };
+            var run = job.RunAsync(() => new System.IO.MemoryStream(high), LifeVerse.Unity.World.UploadJob.Through(_a), yes); yield return Wait(run, 60f);
+            Check(run.Result && job.KeptLevels != null && job.KeptLevels.SequenceEqual(new[] { "lod_medium", "lod_lowest" }), "o modelo e os níveis são guardados: " + job.Status + " " + job.Problem);
+            var own = _a.GetBytesAsync("/api/v1/assets/" + job.AssetId + "/download?level=lowest"); yield return Wait(own); Check(own.Result.Status == 200 && own.Result.Bytes.SequenceEqual(lowest), "o dono baixa um nível: " + own.Result.Status);
+            var gone = _a.GetBytesAsync("/api/v1/assets/" + job.AssetId + "/download?level=low"); yield return Wait(gone); Check(gone.Result.Status == 404, "um nível que não existe não vem: " + gone.Result.Status);
+            var theirs = _b.GetBytesAsync("/api/v1/assets/" + job.AssetId + "/download?level=lowest"); yield return Wait(theirs); Check(theirs.Result.Status == 403, "outra pessoa não baixa direto: " + theirs.Result.Status);
+            string placed = null; yield return Call(_a, "POST", "/api/v1/worlds/islands/" + _island + "/objects", JsonSerializer.Serialize(new { primitiveType = "mesh", positionX = 4f, positionY = 1f, positionZ = 4f, rotationX = 0f, rotationY = 0f, rotationZ = 0f, scaleX = 2f, scaleY = 2f, scaleZ = 2f, materialJson = "{}", physicsJson = "{}", geometryJson = JsonSerializer.Serialize(new { assetId = job.AssetId }), name = "Corpo com níveis" }), b => placed = b);
+            var island = _island; var folder = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "lv-live-levels-" + Guid.NewGuid().ToString("N"));
+            var preload = new LifeVerse.Unity.World.AssetPreloader(folder, asset => _b.GetAssetAsync(island, asset)) { DownloadLevel = (asset, level) => _b.GetAssetAsync(island, asset, default, level), ReadManifest = () => _b.ApiAsync("GET", LifeVerse.Unity.World.AssetPreloader.ManifestPath(island, null, null)) };
+            var levels = preload.LevelsOf(job.AssetId); yield return Wait(levels); Check(levels.Result != null && levels.Result.SequenceEqual(new[] { 1, 3 }), "a lista da ilha diz os níveis a quem visita: " + (levels.Result == null ? "nada" : string.Join(",", levels.Result)));
+            var level_ = preload.LoadLevel(job.AssetId, 3); yield return Wait(level_); Check(level_.Result != null && level_.Result.SequenceEqual(lowest) && preload.Refused == 0, "quem visita baixa o nível, conferido pelo hash");
+            yield return Call(_a, "DELETE", "/api/v1/worlds/islands/" + _island + "/objects/" + Json.One(placed).Id(), null, null);
+            if (System.IO.Directory.Exists(folder)) System.IO.Directory.Delete(folder, true);
         }
 
         private IEnumerator InventoryFull()

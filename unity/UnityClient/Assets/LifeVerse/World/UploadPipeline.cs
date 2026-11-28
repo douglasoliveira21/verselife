@@ -82,13 +82,20 @@ namespace LifeVerse.Unity.World
         public bool AlreadyYours;
     }
 
+    /// <summary>A file of a form besides the one being sent: the name of its field, the name of the file and its bytes.</summary>
+    public sealed class UploadFile
+    {
+        public readonly string Field, FileName; public readonly byte[] Bytes;
+        public UploadFile(string field, string fileName, byte[] bytes) { Field = field; FileName = fileName; Bytes = bytes; }
+    }
+
     /// <summary>The routes of the platform an upload goes by.</summary>
     public interface IUploadPlatform
     {
         /// <summary>Asks the price. Status 404 means a platform that has no quotes yet.</summary>
         Task<(int Status, string Body)> QuoteAsync(string json, CancellationToken ct);
-        /// <summary>Sends the file by the route that takes a quote, with the extra fields of the form.</summary>
-        Task<(int Status, string Body)> SendAsync(string fileName, byte[] bytes, string category, IReadOnlyDictionary<string, string> fields, Action<long> sent, CancellationToken ct);
+        /// <summary>Sends the file by the route that takes a quote, with the extra fields of the form and the files that go with it.</summary>
+        Task<(int Status, string Body)> SendAsync(string fileName, byte[] bytes, string category, IReadOnlyDictionary<string, string> fields, IReadOnlyList<UploadFile> others, Action<long> sent, CancellationToken ct);
         /// <summary>Sends the file by the route there was before quotes.</summary>
         Task<(int Status, string Body)> SendDirectAsync(string fileName, byte[] bytes, string category, Action<long> sent, CancellationToken ct);
     }
@@ -111,6 +118,12 @@ namespace LifeVerse.Unity.World
         public string Name { get; set; } = "";
         public string Description { get; set; } = "";
         public Guid? FolderId { get; set; }
+        /// <summary>Which way into the platform the file goes: "asset" (the inventory), "avatar-model" or "avatar-wearable".</summary>
+        public string Path { get; set; } = "asset";
+        /// <summary>The lighter levels of detail of a model that go with it: the word of each ("medium", "low", "lowest") and its bytes.</summary>
+        public IReadOnlyList<(string Level, byte[] Bytes)> Levels { get; set; } = Array.Empty<(string, byte[])>();
+        /// <summary>The levels the platform said it kept (their roles), or null when its answer did not say.</summary>
+        public IReadOnlyList<string> KeptLevels { get; private set; }
         /// <summary>What the window of a model measured, for the quote.</summary>
         public int Triangles { get; set; }
         public int Textures { get; set; }
@@ -142,10 +155,20 @@ namespace LifeVerse.Unity.World
         private void Skip(params UploadStage[] stages) { foreach (var stage in stages) _states[(int)stage] = UploadState.Skipped; Changed?.Invoke(); }
         private bool Stop(UploadStage stage, UploadState state, string why) { StoppedAt = stage; Problem = why; Fraction = null; foreach (var other in OfTheServer) if (_states[(int)other] == UploadState.Running) _states[(int)other] = UploadState.Waiting; Set(stage, state); return false; }
 
+        private byte[] _ready; private bool _direct, _sending;
+        /// <summary>The file was read, found right and its price asked: it can be sent.</summary>
+        public bool Prepared => _ready != null;
+        /// <summary>The platform has no quotes: there is no price to show before sending.</summary>
+        public bool WithoutQuotes => Prepared && _direct;
+
         /// <param name="open">Opens the file to be read.</param>
         /// <param name="confirm">Asks the person to accept a price; without it nothing that costs money is sent.</param>
         /// <returns>Whether the file is in the inventory.</returns>
         public async Task<bool> RunAsync(Func<Stream> open, IUploadPlatform platform, Func<UploadQuoteInfo, CancellationToken, Task<bool>> confirm = null, CancellationToken ct = default)
+            => await PrepareAsync(open, platform, ct).ConfigureAwait(false) && await SendAsync(platform, confirm, ct).ConfigureAwait(false);
+
+        /// <summary>The first half: reads the file, checks it and asks its price. Nothing is sent.</summary>
+        public async Task<bool> PrepareAsync(Func<Stream> open, IUploadPlatform platform, CancellationToken ct = default)
         {
             if (this[UploadStage.Inspection] != UploadState.Waiting) throw new InvalidOperationException("A job runs once: make another to try again.");
             var stage = UploadStage.Inspection;
@@ -171,6 +194,13 @@ namespace LifeVerse.Unity.World
 
                 stage = UploadStage.Validation; Set(stage, UploadState.Running);
                 if (UploadRules.Problem(FileName, Category, bytes) is { } why) return Stop(stage, UploadState.Failed, why);
+                foreach (var (level, data) in Levels)
+                {
+                    if (Path != "asset" || LifeVerse.Shared.Building.ModelLevels.IndexOf(level) < 0) return Stop(stage, UploadState.Failed, "Este envio não leva níveis de detalhe.");
+                    if (UploadRules.Problem(level + ".glb", Category, data) is { } wrong) return Stop(stage, UploadState.Failed, "Nível de detalhe: " + wrong);
+                    Total += data.Length;
+                }
+                if (Total > UploadRules.MaxModel && Levels.Count > 0) return Stop(stage, UploadState.Failed, "O modelo e os níveis somam mais de 100 MB, o limite da plataforma.");
                 Set(stage, UploadState.Done);
                 // looking at it, choosing and converting belong to the window of each kind
                 Skip(UploadStage.Preview, UploadStage.Configuration, UploadStage.Processing);
@@ -178,7 +208,7 @@ namespace LifeVerse.Unity.World
 
                 stage = UploadStage.Quote; Set(stage, UploadState.Running);
                 var (asked, answer) = await platform.QuoteAsync(QuoteRequest(bytes), ct).ConfigureAwait(false); ct.ThrowIfCancellationRequested();
-                var direct = asked == 404;   // a platform from before quotes: there is no price there
+                var direct = asked == 404 && Path == "asset";   // a platform from before quotes: there is no price there
                 if (!direct)
                 {
                     Status = asked;
@@ -188,7 +218,19 @@ namespace LifeVerse.Unity.World
                     Set(stage, UploadState.Done);
                 }
                 else Skip(UploadStage.Quote);
+                _ready = bytes; _direct = direct; return true;
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { return Stop(stage, UploadState.Cancelled, "Envio cancelado."); }
+            catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException) { return Stop(stage, UploadState.Failed, "Não foi possível ler o arquivo."); }
+        }
 
+        /// <summary>The second half: has the price confirmed (when there is one), sends the file and reads what the platform made of it.</summary>
+        public async Task<bool> SendAsync(IUploadPlatform platform, Func<UploadQuoteInfo, CancellationToken, Task<bool>> confirm = null, CancellationToken ct = default)
+        {
+            if (_ready == null || _sending) throw new InvalidOperationException("Prepare the job first, and send it once.");
+            _sending = true; var bytes = _ready; var direct = _direct; var stage = UploadStage.Confirmation;
+            try
+            {
                 // the price may be one the platform only knows with the file in hand: it then answers with a new quote, which is confirmed again, once
                 for (var round = 0; ; round++)
                 {
@@ -210,7 +252,7 @@ namespace LifeVerse.Unity.World
                     };
                     var (status, body) = direct
                         ? await platform.SendDirectAsync(FileName, bytes, Category, told, ct).ConfigureAwait(false)
-                        : await platform.SendAsync(FileName, bytes, Category, Fields(), told, ct).ConfigureAwait(false);
+                        : await platform.SendAsync(FileName, bytes, Category, Fields(), LevelFiles(), told, ct).ConfigureAwait(false);
                     Status = status; ct.ThrowIfCancellationRequested();
 
                     if (status == 402 && !direct && round == 0 && ReadNewPrice(body)) continue;
@@ -240,19 +282,25 @@ namespace LifeVerse.Unity.World
             }
         }
 
+        private IReadOnlyList<UploadFile> LevelFiles() => Levels.Select(l => new UploadFile(LifeVerse.Shared.Building.ModelLevels.Field(LifeVerse.Shared.Building.ModelLevels.IndexOf(l.Level)), System.IO.Path.GetFileNameWithoutExtension(FileName) + "-" + l.Level + ".glb", l.Bytes)).ToList();
+
+        private static string Sha(byte[] bytes) { using var sha = SHA256.Create(); return string.Concat(sha.ComputeHash(bytes).Select(x => x.ToString("x2"))); }
+
         private string QuoteRequest(byte[] bytes)
         {
             var (width, height) = UploadRules.PictureSize(bytes);
-            return JsonSerializer.Serialize(new Dictionary<string, object>
+            var request = new Dictionary<string, object>
             {
-                ["path"] = "asset", ["category"] = Category, ["fileName"] = Path.GetFileName(FileName), ["size"] = (long)bytes.Length, ["sha256"] = Hash,
+                ["path"] = Path, ["category"] = Category, ["fileName"] = System.IO.Path.GetFileName(FileName), ["size"] = (long)bytes.Length, ["sha256"] = Hash,
                 ["metrics"] = new Dictionary<string, object> { ["width"] = width, ["height"] = height, ["triangles"] = Triangles, ["textures"] = Textures },
-            });
+            };
+            if (Levels.Count > 0) request["levels"] = Levels.Select(l => new Dictionary<string, object> { ["level"] = l.Level, ["sha256"] = Sha(l.Bytes), ["size"] = (long)l.Bytes.Length }).ToList();
+            return JsonSerializer.Serialize(request);
         }
 
         private IReadOnlyDictionary<string, string> Fields()
         {
-            var fields = new Dictionary<string, string> { ["path"] = "asset", ["clientKey"] = ClientKey };
+            var fields = new Dictionary<string, string> { ["path"] = Path, ["clientKey"] = ClientKey };
             if (Quote != null && Quote.Token.Length > 0) fields["quoteId"] = Quote.Token;
             if (Name.Length > 0) fields["name"] = Name; if (Description.Length > 0) fields["description"] = Description; if (FolderId is { } folder) fields["folderId"] = folder.ToString();
             return fields;
@@ -291,10 +339,15 @@ namespace LifeVerse.Unity.World
             try
             {
                 using var document = JsonDocument.Parse(body); var root = document.RootElement;
-                if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("assetId", out var id) || !Guid.TryParse(id.GetString(), out var asset)) return false;
-                AssetId = asset; Charged = Number(root, "charged");
+                if (root.ValueKind != JsonValueKind.Object) return false;
+                var named = root.TryGetProperty("assetId", out var id) && id.ValueKind == JsonValueKind.String && Guid.TryParse(id.GetString(), out _);
+                // an avatar model or garment is filed on the avatar: the platform says it is done, and names an asset only for some
+                if (named) AssetId = Guid.Parse(id.GetString()); else if (Path == "asset" || Text(root, "status") != "done") return false;
+                Charged = Number(root, "charged");
                 bool Marked(JsonElement e) => e.ValueKind == JsonValueKind.Object && e.TryGetProperty("reused", out var reused) && reused.ValueKind == JsonValueKind.True;
-                Reused = Marked(root) || root.TryGetProperty("result", out var result) && Marked(result); return true;
+                Reused = Marked(root) || root.TryGetProperty("result", out var result) && Marked(result);
+                if (root.TryGetProperty("result", out var made) && made.ValueKind == JsonValueKind.Object && made.TryGetProperty("levels", out var kept) && kept.ValueKind == JsonValueKind.Array) KeptLevels = kept.EnumerateArray().Select(x => x.ToString()).ToList();
+                return true;
             }
             catch (Exception exception) when (exception is JsonException || exception is InvalidOperationException) { return false; }
         }
@@ -336,7 +389,7 @@ namespace LifeVerse.Unity.World
             private readonly IslandEntryClient _api;
             public Platform(IslandEntryClient api) => _api = api;
             public Task<(int Status, string Body)> QuoteAsync(string json, CancellationToken ct) => _api.ApiAsync("POST", "/api/v1/uploads/quotes", json, ct);
-            public Task<(int Status, string Body)> SendAsync(string fileName, byte[] bytes, string category, IReadOnlyDictionary<string, string> fields, Action<long> sent, CancellationToken ct) => _api.FileCallAsync(HttpMethod.Post, "/api/v1/uploads", fileName, bytes, category, ct, sent, fields);
+            public Task<(int Status, string Body)> SendAsync(string fileName, byte[] bytes, string category, IReadOnlyDictionary<string, string> fields, IReadOnlyList<UploadFile> others, Action<long> sent, CancellationToken ct) => _api.FileCallAsync(HttpMethod.Post, "/api/v1/uploads", fileName, bytes, category, ct, sent, fields, others);
             public Task<(int Status, string Body)> SendDirectAsync(string fileName, byte[] bytes, string category, Action<long> sent, CancellationToken ct) => _api.FileCallAsync(HttpMethod.Post, "/api/v1/assets/upload", fileName, bytes, category, ct, sent);
         }
     }

@@ -51,6 +51,28 @@ namespace LifeVerse.Unity.Server
             using var file = new System.IO.MemoryStream(); using var output = new System.IO.BinaryWriter(file); output.Write(0x46546C67u); output.Write(2u); output.Write((uint)(12 + 8 + json.Length + rest.Length)); output.Write((uint)json.Length); output.Write(0x4E4F534Au); output.Write(json); output.Write(rest); return file.ToArray();
         }
 
+        /// <summary>A square of two by two metres standing up, with a material "Tinta" that has a colour picture and an emissive one.</summary>
+        public static byte[] TexturedGlb(byte[] colour, byte[] glow)
+        {
+            using var bin = new MemoryStream(); using var writer = new BinaryWriter(bin);
+            foreach (var value in new float[] { -1, 0, 0, 1, 0, 0, 1, 2, 0, -1, 2, 0 }) writer.Write(value);
+            foreach (var value in new float[] { 0, 1, 1, 1, 1, 0, 0, 0 }) writer.Write(value);
+            foreach (var value in new ushort[] { 0, 1, 2, 0, 2, 3 }) writer.Write(value);
+            var first = (int)bin.Length; writer.Write(colour); while (bin.Length % 4 != 0) writer.Write((byte)0); var second = (int)bin.Length; writer.Write(glow); while (bin.Length % 4 != 0) writer.Write((byte)0);
+            var binary = bin.ToArray();
+            var json = "{\"asset\":{\"version\":\"2.0\"},\"scene\":0,\"scenes\":[{\"nodes\":[0]}],\"nodes\":[{\"mesh\":0,\"name\":\"quadro\"}],\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0,\"TEXCOORD_0\":1},\"indices\":2,\"material\":0}]}],"
+                + "\"materials\":[{\"name\":\"Tinta\",\"doubleSided\":true,\"pbrMetallicRoughness\":{\"baseColorTexture\":{\"index\":0},\"metallicFactor\":0},\"emissiveTexture\":{\"index\":1},\"emissiveFactor\":[0.2,0.2,0.2]}],"
+                + "\"textures\":[{\"source\":0},{\"source\":1}],\"images\":[{\"name\":\"cor\",\"bufferView\":3,\"mimeType\":\"image/png\"},{\"name\":\"brilho\",\"bufferView\":4,\"mimeType\":\"image/png\"}],"
+                + "\"accessors\":[{\"bufferView\":0,\"componentType\":5126,\"count\":4,\"type\":\"VEC3\",\"min\":[-1,0,0],\"max\":[1,2,0]},{\"bufferView\":1,\"componentType\":5126,\"count\":4,\"type\":\"VEC2\"},{\"bufferView\":2,\"componentType\":5123,\"count\":6,\"type\":\"SCALAR\"}],"
+                + "\"bufferViews\":[{\"buffer\":0,\"byteOffset\":0,\"byteLength\":48},{\"buffer\":0,\"byteOffset\":48,\"byteLength\":32},{\"buffer\":0,\"byteOffset\":80,\"byteLength\":12},{\"buffer\":0,\"byteOffset\":" + first + ",\"byteLength\":" + colour.Length + "},{\"buffer\":0,\"byteOffset\":" + second + ",\"byteLength\":" + glow.Length + "}],\"buffers\":[{\"byteLength\":" + binary.Length + "}]}";
+            var text = Encoding.UTF8.GetBytes(json); var jsonBytes = new byte[(text.Length + 3) / 4 * 4]; Array.Copy(text, jsonBytes, text.Length); for (var i = text.Length; i < jsonBytes.Length; i++) jsonBytes[i] = 0x20;
+            using var file = new MemoryStream(); using var output = new BinaryWriter(file);
+            output.Write(0x46546C67u); output.Write(2u); output.Write((uint)(12 + 8 + jsonBytes.Length + 8 + binary.Length));
+            output.Write((uint)jsonBytes.Length); output.Write(0x4E4F534Au); output.Write(jsonBytes);
+            output.Write((uint)binary.Length); output.Write(0x004E4942u); output.Write(binary);
+            return file.ToArray();
+        }
+
         /// <summary>The same box with one clip, "Spin": two seconds turning a quarter about the vertical.</summary>
         public static byte[] AnimatedGlb() => Glb(true);
 

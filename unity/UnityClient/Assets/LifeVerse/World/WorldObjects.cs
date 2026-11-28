@@ -54,6 +54,7 @@ namespace LifeVerse.Unity.World
         {
             public GameObject Object; public WorldObjectState State; public string ShapeKey = "", MaterialKey = ""; public int Generation;
             public Renderer[] Renderers = Array.Empty<Renderer>(); public float Range = MaxRange; public bool Culled; public GameObject Proxy, Model, Lamp, Probe; public string ClipPlaying = ""; public List<(MeshFilter Filter, Mesh Full, Mesh Low)> Lods; public bool LowShown; public UnityEngine.Video.VideoPlayer Video; public RenderTexture VideoTarget; public Material[] MediaMaterials;
+            public LevelState Levels;
         }
 
         private readonly Dictionary<Guid, Entry> _objects = new Dictionary<Guid, Entry>();
@@ -85,7 +86,7 @@ namespace LifeVerse.Unity.World
             {
                 var entry = pair.Value; if (entry.Object == null || entry.Culled || !entry.Object.activeInHierarchy) continue;
                 var any = false; var box = default(UnityEngine.Bounds);
-                foreach (var renderer in entry.Renderers) { if (renderer == null || !renderer.enabled) continue; if (!any) { box = renderer.bounds; any = true; } else box.Encapsulate(renderer.bounds); }
+                foreach (var renderer in entry.Renderers) { if (renderer == null || !renderer.enabled || !renderer.gameObject.activeInHierarchy) continue; if (!any) { box = renderer.bounds; any = true; } else box.Encapsulate(renderer.bounds); }
                 if (!any || !box.IntersectRay(ray, out var distance) || distance > best) continue;
                 best = distance; id = pair.Key; bounds = box;
             }
@@ -182,7 +183,7 @@ namespace LifeVerse.Unity.World
                 if (entry.Object == null || entry.Culled || !entry.Object.activeInHierarchy) continue;
                 foreach (var renderer in entry.Renderers)
                 {
-                    if (renderer == null || !renderer.enabled || !renderer.bounds.IntersectRay(ray, out var near) || near > best) continue;
+                    if (renderer == null || !renderer.enabled || !renderer.gameObject.activeInHierarchy || !renderer.bounds.IntersectRay(ray, out var near) || near > best) continue;
                     var mesh = renderer is SkinnedMeshRenderer skinned ? skinned.sharedMesh : renderer.GetComponent<MeshFilter>() is { } filter ? filter.sharedMesh : null;
                     if (mesh == null) continue;
                     if (!mesh.isReadable)
@@ -255,7 +256,7 @@ namespace LifeVerse.Unity.World
         private void Build(Entry entry, WorldObjectState state, string type)
         {
             var go = entry.Object; var filter = go.GetComponent<MeshFilter>(); var renderer = go.GetComponent<MeshRenderer>();
-            if (entry.Model != null) { Destroy(entry.Model); entry.Model = null; } if (entry.Proxy != null) { Destroy(entry.Proxy); entry.Proxy = null; }
+            DropLevels(entry); if (entry.Model != null) { Destroy(entry.Model); entry.Model = null; } if (entry.Proxy != null) { Destroy(entry.Proxy); entry.Proxy = null; }
             renderer.enabled = true;
             if (type == "mesh") { BuildModel(entry, state, filter, renderer); }
             else if (type == "tree" || type == "grass") { filter.sharedMesh = NatureMesh(type); renderer.sharedMaterials = NatureMaterials(type, state); }
@@ -638,7 +639,9 @@ namespace LifeVerse.Unity.World
         private void ApplyAnimation(Entry entry)
         {
             if (entry.Model == null || entry.State == null) return;
-            entry.ClipPlaying = ModelAnimations.Apply(entry.Model, ModelAnimations.Settings(entry.State.MaterialJson), DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0);
+            var settings = ModelAnimations.Settings(entry.State.MaterialJson); var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0;
+            entry.ClipPlaying = ModelAnimations.Apply(entry.Model, settings, now);
+            if (entry.Levels != null && entry.Levels.Shown > 0 && entry.Levels.Models[entry.Levels.Shown] != null) ModelAnimations.Apply(entry.Levels.Models[entry.Levels.Shown], settings, now);
         }
 
         /// <summary>The clips of an object's model, and the one that plays now (for the editor and the tests).</summary>
@@ -667,17 +670,10 @@ namespace LifeVerse.Unity.World
                 var bytes = await AssetLoader(asset);
                 if (entry.Object == null || entry.Generation != generation) return;
                 if (bytes == null) { if (renderer != null) renderer.sharedMaterials[0].SetColor("_BaseColor", new Color(.9f, .3f, .3f, .4f)); return; }
-                var gltf = new GLTFast.GltfImport();
-                var loaded = await gltf.LoadGltfBinary(bytes, new Uri("file:///model.glb"));
-                if (!loaded || entry.Object == null || entry.Generation != generation) { if (!loaded && renderer != null) renderer.sharedMaterials[0].SetColor("_BaseColor", new Color(.9f, .3f, .3f, .4f)); return; }
-                // a glTF is right-handed and glTFast mirrors x to get to Unity; the game space flips z instead: turning the import half a turn about the vertical gives exactly that
-                // measured away from the object (identity, far from anything) so its scale and rotation do not enter the bounds; parented afterwards
-                var holder = new GameObject("Model"); holder.transform.position = new Vector3(0f, -10000f, 0f);
-                var content = new GameObject("Content"); content.transform.SetParent(holder.transform, false); content.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
-                var ok = await gltf.InstantiateMainSceneAsync(content.transform);
-                if (!ok || entry.Generation != generation) { Destroy(holder); return; }
-                var renderers = content.GetComponentsInChildren<Renderer>(true);
-                if (renderers.Length == 0) { Destroy(holder); return; }
+                var holder = await ImportModel(bytes);
+                if (entry.Object == null || entry.Generation != generation) { if (holder != null) Destroy(holder); return; }
+                if (holder == null) { if (renderer != null) renderer.sharedMaterials[0].SetColor("_BaseColor", new Color(.9f, .3f, .3f, .4f)); return; }
+                var renderers = holder.GetComponentsInChildren<Renderer>(true);
                 var bounds = renderers[0].bounds; foreach (var r in renderers) bounds.Encapsulate(r.bounds);
                 var longest = Mathf.Max(bounds.size.x, Mathf.Max(bounds.size.y, bounds.size.z)); var factor = longest > 1e-5f ? 1f / longest : 1f;
                 var centre = holder.transform.InverseTransformPoint(bounds.center);
@@ -685,8 +681,22 @@ namespace LifeVerse.Unity.World
                 holder.transform.localScale = Vector3.one * factor; holder.transform.localPosition = -centre * factor;
                 renderer.enabled = false; entry.Model = holder; ModelsLoaded++; ApplyAnimation(entry);
                 entry.Renderers = entry.Object.GetComponentsInChildren<Renderer>(true); entry.Lods = null; entry.LowShown = false;
+                entry.Levels = new LevelState { Asset = asset, Factor = factor, Centre = centre };
             }
             catch (Exception exception) { Debug.LogWarning("[LifeVerse] modelo " + asset + ": " + exception.Message); }
+        }
+
+        // reads a model into an object of its own, away from everything; null when it cannot be read or shows nothing
+        private async Task<GameObject> ImportModel(byte[] bytes)
+        {
+            var gltf = new GLTFast.GltfImport();
+            if (!await gltf.LoadGltfBinary(bytes, new Uri("file:///model.glb"))) return null;
+            // a glTF is right-handed and glTFast mirrors x to get to Unity; the game space flips z instead: turning the import half a turn about the vertical gives exactly that
+            // measured away from the object (identity, far from anything) so its scale and rotation do not enter the bounds; parented afterwards
+            var holder = new GameObject("Model"); holder.transform.position = new Vector3(0f, -10000f, 0f);
+            var content = new GameObject("Content"); content.transform.SetParent(holder.transform, false); content.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
+            if (!await gltf.InstantiateMainSceneAsync(content.transform) || content.GetComponentsInChildren<Renderer>(true).Length == 0) { Destroy(holder); return null; }
+            return holder;
         }
 
         // ---- range: objects too far to matter are not drawn ----
@@ -731,7 +741,7 @@ namespace LifeVerse.Unity.World
             foreach (var entry in _objects.Values)
             {
                 var any = false; var bounds = new UnityEngine.Bounds();
-                foreach (var r in entry.Renderers) { if (r == null || r is ParticleSystemRenderer) continue; if (!any) { bounds = r.bounds; any = true; } else bounds.Encapsulate(r.bounds); }
+                foreach (var r in entry.Renderers) { if (r == null || r is ParticleSystemRenderer || !r.gameObject.activeInHierarchy) continue; if (!any) { bounds = r.bounds; any = true; } else bounds.Encapsulate(r.bounds); }
                 if (!any || (bounds.size.x < minimum && bounds.size.z < minimum)) continue;
                 var low = GameSpace.ToGame(bounds.min); var high = GameSpace.ToGame(bounds.max);
                 into.Add(Rect.MinMaxRect(Mathf.Min(low.x, high.x), Mathf.Min(low.z, high.z), Mathf.Max(low.x, high.x), Mathf.Max(low.z, high.z)));
@@ -744,7 +754,8 @@ namespace LifeVerse.Unity.World
             foreach (var entry in _objects.Values)
             {
                 var distance = Vector3.Distance(origin, entry.Object.transform.position); var range = LimitRange(entry.Range);
-                SetLod(entry, entry.LowShown ? distance > range * LodAt * .9f : distance > range * LodAt);
+                // a model with stored levels is drawn with them; the others, with lighter copies made here
+                if (!ByStoredLevels(entry, distance / Mathf.Max(range, .01f))) SetLod(entry, entry.LowShown ? distance > range * LodAt * .9f : distance > range * LodAt);
                 var hide = entry.Culled ? distance > range * .9f : distance > range;
                 if (hide != entry.Culled) { entry.Culled = hide; foreach (var r in entry.Renderers) if (r != null) r.enabled = !hide && !(entry.Model != null && r == entry.Object.GetComponent<MeshRenderer>()); }
                 if (entry.Culled) culled++;

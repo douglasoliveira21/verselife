@@ -212,7 +212,7 @@ namespace LifeVerse.Unity.UI
 
         public static void Build(SettingsStore store, BuildEditor builder)
         {
-            ModelImportWindow.CollisionShape = store.Get("build.import_collision");
+            ModelUploadWindow.CollisionShape = store.Get("build.import_collision");
             if (builder == null) return; builder.LocalAxes = store.Get("build.space") == "local"; builder.SnapToGrid = store.Bool("build.snap"); builder.Grid = Mathf.Max(.05f, store.Float("build.move_step")); builder.RotateStep = Mathf.Max(1f, store.Float("build.rotate_step")); builder.ScaleStep = Mathf.Max(.01f, store.Float("build.scale_step"));
         }
 

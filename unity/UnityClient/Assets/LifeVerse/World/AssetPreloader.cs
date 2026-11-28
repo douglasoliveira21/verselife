@@ -14,7 +14,7 @@ namespace LifeVerse.Unity.World
     /// progress in bytes and the rest keep loading after it. Everything is kept by content hash: a file already on disk that still hashes right is not downloaded again, a damaged one is
     /// replaced, and a download with the wrong hash is refused and tried once more. Afterwards <see cref="Load"/> answers from the disk first, then from the API.
     /// </summary>
-    public sealed class AssetPreloader
+    public sealed partial class AssetPreloader
     {
         public const int Parallel = 3;
         public const long MaxCacheBytes = 512L * 1024 * 1024;
@@ -91,12 +91,12 @@ namespace LifeVerse.Unity.World
         /// <summary>Reads the list and loads what is near the arrival point. False only when an essential file could not be had; without a list (an older server) it answers true and nothing is preloaded.</summary>
         public async Task<bool> Essentials(int status, string manifest)
         {
-            _known.Clear(); DoneBytes = 0; TotalBytes = 0; LastError = null; Plan = null;
+            _known.Clear(); _levels.Clear(); _coming.Clear(); DoneBytes = 0; TotalBytes = 0; LastError = null; Plan = null;
             if (status == 404) return true;
             List<AssetEntry> entries;
             try { entries = status >= 200 && status < 300 ? ParseManifest(manifest) : null; } catch (JsonException) { entries = null; }
             if (entries == null) { LastError = "Não foi possível obter a lista de recursos da ilha."; return true; }   // the island can still be entered: the files load when an object needs them
-            foreach (var entry in entries) _known[entry.AssetId] = entry;
+            foreach (var entry in entries) _known[entry.AssetId] = entry; KeepLevels(manifest);
             Plan = AssetPlanner.Plan(entries); TotalBytes = Plan.EssentialBytes;
             return await Run(Plan.Essential, true);
         }

@@ -29,7 +29,7 @@ namespace LifeVerse.Unity.UI
             }
             Item("menu-save", "Guardar construção…", OpenSave, any);
             Item("menu-place", "Colocar do inventário…", PickPackage);
-            Item("menu-import", "Importar modelo…", () => new ModelImportWindow(_c, _b).Open());
+            Item("menu-import", "Importar modelo…", () => new ModelUploadWindow(_c, _b).Open());
             window.Body.Add(UiKit.Divider());
             Item("menu-copy", "Copiar a seleção (Ctrl+D)", () => _b.Duplicate(), any);
             Item("menu-undo", "Desfazer (Ctrl+Z)", () => { if (!_b.Undo()) Say("Nada para desfazer.", false); });

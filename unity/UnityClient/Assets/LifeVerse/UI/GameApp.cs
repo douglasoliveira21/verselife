@@ -67,7 +67,7 @@ namespace LifeVerse.Unity.UI
         public void Begin(string apiBase, UserSettings settings = null)
         {
             ApiBase = apiBase; Settings = settings ?? UserSettings.Load(SettingsPath); GraphicsQuality.Apply(Settings); Store = new SettingsStore(Settings); Store.Set("world.minimap_open", "false", false);   // as in the Godot client, the game always starts with the mini-map closed
-            Store.Changed += OnSettingChanged; if (Store.Bool("general.keep_on_top")) SettingsEffects.KeepOnTop(true); ModelImportWindow.CollisionChosen = shape => Store.Set("build.import_collision", shape, false);
+            Store.Changed += OnSettingChanged; if (Store.Bool("general.keep_on_top")) SettingsEffects.KeepOnTop(true); ModelUploadWindow.CollisionChosen = shape => Store.Set("build.import_collision", shape, false);
             Ui = UiRoot.Create(Settings); Notices = new NotificationCenter(Ui); Hud = new Hud(Ui, Notices);
             GameKeyboard.Guard(Ui.Root.panel.visualTree, () => Current == Phase.Playing);
             Login = new LoginView(Settings, "Versão " + Application.version + "  •  Unity"); Login.SignIn += OnSignIn; Login.Register += OnRegister; Ui.ScreenLayer.Add(Login);
