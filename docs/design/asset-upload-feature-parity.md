@@ -1,6 +1,6 @@
 # Importação e upload de assets: matriz de fidelidade funcional
 
-Fase 1 (pesquisa e auditoria), 28/11/2026. A fase não implementou nada nem alterou interface, API, banco ou armazenamento. Depois dela, no mesmo dia, o achado 1 foi corrigido e a infraestrutura de envio da Fase 3 foi feita, sem implantar (ver o [projeto](asset-upload-infrastructure.md)). As coordenadas estão em [asset-upload-coordinate-map.md](asset-upload-coordinate-map.md) e [.json](asset-upload-coordinate-map.json).
+Fase 1 (pesquisa e auditoria), 28/11/2026. A fase não implementou nada nem alterou interface, API, banco ou armazenamento. Depois dela, no mesmo dia, o achado 1 foi corrigido e a infraestrutura de envio da Fase 3 foi feita e implantada (ver o [projeto](asset-upload-infrastructure.md)). As coordenadas estão em [asset-upload-coordinate-map.md](asset-upload-coordinate-map.md) e [.json](asset-upload-coordinate-map.json). As linhas da janela de modelo foram atualizadas na Fase 4.
 
 ## Referência analisada
 
@@ -18,23 +18,23 @@ Fase 1 (pesquisa e auditoria), 28/11/2026. A fase não implementou nada nem alte
 
 ## Resumo
 
-144 linhas. As 4 implementadas são posteriores à Fase 1 e ainda não estão em produção; nenhuma está validada.
+144 linhas. Das 21 implementadas, 17 são da Fase 4 (28/11/2026) e estão só no código, sem implantação nem jogo gerado; as 4 anteriores são do servidor, implantado em 28/11/2026. Nenhuma passou pela fase de validação.
 
 | Área | Existente | Parcial | Ausente | Bloqueado | Extensão | Não aplicável | Implementado |
 |---|---|---|---|---|---|---|---|
 | 1. Menu de importação | 0 | 5 | 4 | 0 | 1 | 0 | 0 |
-| 2. Modelos 3D | 3 | 2 | 5 | 0 | 4 | 0 | 0 |
-| 3. Nível de detalhe | 0 | 2 | 5 | 3 | 1 | 0 | 0 |
+| 2. Modelos 3D | 3 | 1 | 1 | 0 | 4 | 0 | 5 |
+| 3. Nível de detalhe | 0 | 0 | 0 | 3 | 1 | 0 | 7 |
 | 4. Física | 0 | 4 | 1 | 3 | 0 | 0 | 0 |
-| 5. Opções, rigging, custo | 1 | 8 | 4 | 2 | 4 | 0 | 0 |
+| 5. Opções, rigging, custo | 1 | 5 | 3 | 1 | 4 | 0 | 5 |
 | 6. Animações | 0 | 9 | 7 | 0 | 5 | 0 | 0 |
 | 7. Imagens e texturas | 3 | 4 | 4 | 1 | 4 | 1 | 0 |
 | 8. Sons | 3 | 3 | 2 | 1 | 3 | 0 | 0 |
 | 9. Materiais e lote | 1 | 1 | 5 | 0 | 2 | 0 | 1 |
-| 10. Inventário, servidor, construção | 7 | 8 | 2 | 0 | 2 | 0 | 3 |
-| **Total** | **18** | **46** | **39** | **10** | **26** | **1** | **4** |
+| 10. Inventário, servidor, construção | 7 | 9 | 1 | 0 | 2 | 0 | 3 |
+| **Total** | **18** | **41** | **28** | **9** | **26** | **1** | **21** |
 
-O mais urgente agora é implantar a correção do achado 1 e conferir os dados de produção.
+Os dados de produção ainda não foram conferidos para o achado 1.
 
 ## 1. Menu de importação
 
@@ -55,69 +55,69 @@ O mais urgente agora é implantar a correção do achado 1 e conferir os dados d
 
 | Funcionalidade | Localização no Second Life | Comportamento original | Existe no LifeVerse | Implementação necessária | Dependências | Estado | Evidência |
 |---|---|---|---|---|---|---|---|
-| Janela Upload Model (5 abas + prévia) | `floater_model_preview.xml` (980 × 625, redimensionável) | Abas à esquerda, prévia à direita, pesos e preço embaixo | Parcial: janela simples de uma coluna | Janela nova conforme o mapa | Protótipo aprovado | Parcial | `U/UI/ModelImportWindow.cs:85` |
+| Janela Upload Model (5 abas + prévia) | `floater_model_preview.xml` (980 × 625, redimensionável) | Abas à esquerda, prévia à direita, pesos e preço embaixo | Sim | Comparar com o visualizador em tela | Protótipo aprovado | Implementado | `U/UI/Upload/ModelUploadWindow.cs` |
 | COLLADA `.dae` | `llfilepicker.cpp`; `lldaeloader.cpp` | Aceito | Sim: converte para glTF no cliente, com pele e animações; DTD e entidades externas recusados | Ligar à janela nova | — | Existente | `U/Models/ColladaConverter.cs:33` |
 | glTF / GLB | `llviewermenufile.cpp`; `llmodelpreview.cpp:795` | Aceitos | Sim: só arquivos autocontidos (o cliente empacota) | — | — | Existente | `U/Models/GltfUploadPackager.cs`, `B/Modules/Assets/AssetStorage.cs:41` |
 | FBX | — | Não aceito | Não | Biblioteca nativa | D5 | Extensão exclusiva do LifeVerse | busca vazia |
 | OBJ | — | Não aceito | Não | Leitor próprio em C# (sem dependência) | D8 | Extensão exclusiva do LifeVerse | busca vazia |
-| Prévia 3D real | `preview_panel` | Renderiza o modelo a cada mudança | Sim: câmera própria em RenderTexture, girando sozinha | Controle pelo mouse e modos de exibição | — | Parcial | `U/UI/ModelImportWindow.cs` |
-| Orbitar, aproximar, deslocar | `llfloatermodelpreview.cpp:887-948` | Arrastar orbita (com modificador desloca); roda aproxima | Não | Câmera de prévia controlável, reutilizável | — | Ausente | `U/UI/ModelImportWindow.cs` |
+| Prévia 3D real | `preview_panel` | Renderiza o modelo a cada mudança | Sim | — | — | Implementado | `U/UI/Upload/ModelStage.cs` |
+| Orbitar, aproximar, deslocar | `llfloatermodelpreview.cpp:887-948` | Arrastar orbita (com modificador desloca); roda aproxima | Sim, com mouse e teclado | Conferir com mouse de verdade | — | Implementado | `U/UI/Upload/ModelStage.cs` |
 | Centralizar e restaurar câmera | — (sem botão no XML) | — | Não | Botões discretos | D8 | Extensão exclusiva do LifeVerse | `S/floater_model_preview.xml` |
-| Mostrar arestas (wireframe) e texturas | `show_edges`, `show_textures` | Liga e desliga | Não | Material de arestas em HDRP; troca de materiais | Shader próprio | Ausente | busca vazia |
-| Mostrar física, pesos de pele, juntas | `show_physics`, `show_skin_weight`, `show_joint_positions`, `show_joint_overrides` | Sobrepostos ao modelo | Não | Desenho de cascos, cores por peso, esqueleto | Física e rigging | Ausente | busca vazia |
-| Afastar cascos | `physics_explode` (0–3) | Só com a física visível | Não | Deslocar cada casco do centro | Decomposição | Ausente | busca vazia |
-| Iluminação, grade e eixos | — | — | Não | Opções na prévia | D8 | Extensão exclusiva do LifeVerse | `S/floater_model_preview.xml` |
-| Escolher o LOD mostrado | `preview_lod_combo` | High a Lowest | Não | Junto dos LODs | LODs | Ausente | `U/UI/ModelImportWindow.cs` |
-| Prévia isolada do mundo e liberada ao fechar | janela própria | Recursos da janela | Sim para a prévia atual | Manter na janela nova | — | Existente | `U/UI/ModelImportWindow.cs` |
+| Mostrar arestas (wireframe) e texturas | `show_edges`, `show_textures` | Liga e desliga | Sim | — | Shader próprio | Implementado | `U/UI/Upload/ModelStage.cs` |
+| Mostrar física, pesos de pele, juntas | `show_physics`, `show_skin_weight`, `show_joint_positions`, `show_joint_overrides` | Sobrepostos ao modelo | Parcial: falta mostrar juntas trocadas | Depende das posições de juntas | Física e rigging | Parcial | `U/UI/Upload/ModelStage.cs` |
+| Afastar cascos | `physics_explode` (0–3) | Só com a física visível | Não: o controle aparece apagado | Deslocar cada casco do centro | Decomposição | Ausente | `U/UI/Upload/ModelUploadWindow.Model.cs` |
+| Iluminação, grade e eixos | — | — | Sim | — | D8 | Extensão exclusiva do LifeVerse | `U/UI/Upload/ModelStage.cs` |
+| Escolher o LOD mostrado | `preview_lod_combo` | High a Lowest | Sim | — | LODs | Implementado | `U/UI/Upload/ModelUploadWindow.Model.cs` |
+| Prévia isolada do mundo e liberada ao fechar | janela própria | Recursos da janela | Sim | — | — | Existente | `U/UI/Upload/ModelStage.cs` |
 
 ## 3. Nível de detalhe (LOD)
 
 | Funcionalidade | Localização no Second Life | Comportamento original | Existe no LifeVerse | Implementação necessária | Dependências | Estado | Evidência |
 |---|---|---|---|---|---|---|---|
-| Quatro níveis High, Medium, Low, Lowest | aba Level of Detail | Uma linha por nível | Não: um arquivo só; versão distante gerada em jogo | Quatro malhas no asset e no formato guardado | API e banco | Ausente | `U/World/WorldObjects.cs:714` |
-| Carregar arquivo por nível | `lod_file_*`, `lod_browse_*` | Cada nível aceita um arquivo | Não | Envio de várias malhas | Formato do asset (D4) | Ausente | busca vazia |
+| Quatro níveis High, Medium, Low, Lowest | aba Level of Detail | Uma linha por nível | Sim: guardados com a versão do modelo | Implantar | API e banco | Implementado | `B/Modules/Assets/AssetLevels.cs`, `shared/Building/ModelLevels.cs` |
+| Carregar arquivo por nível | `lod_file_*`, `lod_browse_*` | Cada nível aceita um arquivo | Sim | Implantar | Formato do asset (D4) | Implementado | `U/UI/Upload/ModelUploadWindow.Send.cs`, `B/Modules/Assets/Uploads/UploadStores.cs` |
 | Gerar: automático, preciso, solto | `lod_source_*` (meshoptimizer, `llmodelpreview.cpp:46`) | Três modos de simplificação | Parcial: agrupamento de vértices, só a partir de 3.000 triângulos, sem pesos de pele | Simplificador por colapso de arestas, com atributos | D3 | Bloqueado | `U/World/MeshSimplifier.cs:11-22` |
-| Usar o nível de cima | "Use LoD above" | Disponível menos no High | Não | Referência entre níveis | LODs | Ausente | busca vazia |
+| Usar o nível de cima | "Use LoD above" | Disponível menos no High | Sim, na janela | Guardar com os níveis | LODs | Implementado | `U/UI/Upload/ModelUploadWindow.Model.cs` |
 | Limite por triângulos ou por erro | `lod_mode_*`, `lod_triangle_limit_*`, `lod_error_threshold_*` | Passo 10; erro até 100 | Não | Alimentar o simplificador | D3 | Bloqueado | `S/floater_model_preview.xml` |
-| Recalcular normais e ângulo | `gen_normals`, `crease_angle` | 0–180, padrão 75 | Não | Geração de normais por ângulo em C# | — | Ausente | busca vazia |
-| Tabela por nível (triângulos, vértices, estado) | `*_triangles`, `*_vertices`, `*_status` | Atualiza após cada geração | Parcial: totais do modelo | Por nível | LODs | Parcial | `U/Models/ModelInspector.cs` |
+| Recalcular normais e ângulo | `gen_normals`, `crease_angle` | 0–180, padrão 75 | Sim, na cópia enviada | — | — | Implementado | `U/Models/GlbFile.cs` |
+| Tabela por nível (triângulos, vértices, estado) | `*_triangles`, `*_vertices`, `*_status` | Atualiza após cada geração | Sim | — | LODs | Implementado | `U/UI/Upload/ModelUploadWindow.Model.cs` |
 | Colunas de submeshes e materiais por nível | — | Não mostra | Não | Colunas extras | D8 | Extensão exclusiva do LifeVerse | `S/floater_model_preview.xml` |
 | Pesos de pele em níveis gerados | `llmodelpreview.cpp:2131` | Copia os pesos do ponto mais próximo | Não | Preservar ou transferir pesos | D3 | Bloqueado | `U/World/MeshSimplifier.cs` |
-| Conferir materiais entre níveis | `lod_status_message_text` | Erro quando os níveis não batem | Não | Validação local e no servidor | LODs | Ausente | busca vazia |
-| LOD em jogo | motor do visualizador | Escolhe pela distância e tamanho | Parcial: troca de malha distante própria, sem `LODGroup` | Usar os quatro níveis em jogo | LODs, distribuição | Parcial | `U/World/WorldObjects.cs:714` |
+| Conferir materiais entre níveis | `lod_status_message_text` | Erro quando os níveis não batem | Sim: na janela e no servidor, pela mesma regra | Implantar | LODs | Implementado | `shared/Building/ModelLevels.cs` |
+| LOD em jogo | motor do visualizador | Escolhe pela distância e tamanho | Sim: o nível guardado pela distância; sem níveis, a malha leve feita em jogo | O Alto ainda é sempre baixado | LODs, distribuição | Implementado | `U/World/WorldObjects.Levels.cs` |
 
 ## 4. Física
 
 | Funcionalidade | Localização no Second Life | Comportamento original | Existe no LifeVerse | Implementação necessária | Dependências | Estado | Evidência |
 |---|---|---|---|---|---|---|---|
-| Origem da forma física (LOD, arquivo, caixa) | passo 1, `physics_lod_combo` | Um nível, arquivo próprio ou Bounding Box | Parcial: triângulos, convexa, caixa ou nenhuma, sobre a malha visual | Escolher nível ou arquivo próprio | LODs, D4 | Parcial | `U/UI/ModelImportWindow.cs` |
+| Origem da forma física (LOD, arquivo, caixa) | passo 1, `physics_lod_combo` | Um nível, arquivo próprio ou Bounding Box | Parcial: malha, caixa, convexa ou nenhuma, sobre a malha visual | Nível menor ou arquivo próprio; colisão de malha no mundo | LODs, D4 | Parcial | `U/UI/Upload/ModelUploadWindow.Model.cs` |
 | Analisar (decomposição convexa) | passo 2, `Analyze`/`Decompose` | Biblioteca externa; parâmetros lidos dela em execução (`llfloatermodelpreview.cpp:1153-1175`) | Não: só um casco único | Biblioteca de decomposição | D2 | Bloqueado | busca vazia |
 | Parâmetros (modo, resolução, cascos, vértices, tolerância) | painéis `havok` / `vhacd` | Conforme a biblioteca | Não | Expor os da biblioteca escolhida | D2 | Bloqueado | `S/floater_model_preview.xml` |
 | Simplificar cascos | passo 3 | Método, passadas, escala de detalhe ou reter | Não | Depois da decomposição | D2, D3 | Bloqueado | `S/floater_model_preview.xml` |
 | Cancelar análise ou simplificação | `*_cancel` | Botão troca de lugar | Não | Trabalho em segundo plano cancelável | D2 | Ausente | busca vazia |
-| Resultados (triângulos, vértices, cascos) e avisos | `physics_*` | Atualizados ao fim | Parcial | Contagens por casco | D2 | Parcial | `U/UI/ModelImportWindow.cs` |
-| Dimensões, complexidade e peso físico na aba | pesos no rodapé | Peso vem do servidor | Parcial: dimensões no mundo | Peso calculado no servidor | D1 | Parcial | `U/UI/ModelImportWindow.cs` |
+| Resultados (triângulos, vértices, cascos) e avisos | `physics_*` | Atualizados ao fim | Parcial | Contagens por casco | D2 | Parcial | `U/UI/Upload/ModelUploadWindow.cs` |
+| Dimensões, complexidade e peso físico na aba | pesos no rodapé | Peso vem do servidor | Parcial: triângulos, vértices e cascos do colisor; sem peso | Peso calculado no servidor | D1 | Parcial | `U/UI/Upload/ModelUploadWindow.Model.cs` |
 | Servidor não confia na física do cliente | servidor da grade | Recalcula | Parcial: o servidor valida a estrutura do glTF; a ilha Unity monta o colisor | Validar limites de casco no servidor e na ilha | D4 | Parcial | `B/Modules/Assets/GltfStructure.cs`, `B/Modules/Assets/GltfLimits.cs:19-22` |
 
 ## 5. Opções de envio, rigging, materiais do modelo e custo
 
 | Funcionalidade | Localização no Second Life | Comportamento original | Existe no LifeVerse | Implementação necessária | Dependências | Estado | Evidência |
 |---|---|---|---|---|---|---|---|
-| Escala (0,01–64) e dimensões finais | aba Upload options | Não altera o arquivo | Parcial: mostra o tamanho; escala é feita depois, no objeto | Escala de importação guardada no asset | Formato (D4) | Parcial | `U/UI/ModelImportWindow.cs` |
-| Incluir texturas | `upload_textures` | Opcional, muda o preço | Parcial: sempre embutidas | Opção | Cotação | Parcial | `U/Models/GltfUploadPackager.cs` |
+| Escala (0,01–64) e dimensões finais | aba Upload options | Não altera o arquivo | Parcial: escala e medidas na janela, aplicadas ao colocar na ilha | Escala de importação guardada no asset | Formato (D4) | Parcial | `U/UI/Upload/ModelUploadWindow.Send.cs` |
+| Incluir texturas | `upload_textures` | Opcional, muda o preço | Sim | — | Cotação | Implementado | `U/Models/GlbFile.cs` |
 | Eixo e unidade do arquivo | `lldaeloader.cpp:1217-1227` | Normaliza ao ler | Sim para COLLADA (eixo para cima e unidade) | Testes de conversão por formato | — | Existente | `U/Models/ColladaConverter.cs` |
-| Pesos de pele | `upload_skin` | Só com esqueleto | Parcial: corpos e roupas `.glb` no estúdio do avatar; a janela de modelo não vincula nada ao avatar | Unificar na janela de modelo | Avatar | Parcial | `shared/Avatar/WearableValidator.cs:54-59` |
+| Pesos de pele | `upload_skin` | Só com esqueleto | Sim: envia como corpo ou roupa do avatar | — | Avatar | Implementado | `U/UI/Upload/ModelUploadWindow.Send.cs`, `shared/Avatar/WearableValidator.cs` |
 | Posições de juntas, travar escala, Z offset | aba Overrides | −3 a 3 | Não | Substituições de juntas no avatar | Avatar, D4 | Ausente | busca vazia |
-| Ossos desconhecidos e juntas demais | `llmodelloader.cpp:468-499` | Erros próprios; bloqueiam o rig | Parcial: validadores de corpo e roupa (até 128 juntas) | Mostrar na janela, junta por junta | Avatar | Parcial | `shared/Avatar/AvatarModelValidator.cs:109-114` |
-| Pesos inválidos, não normalizados, vértices sem influência | `lldaeloader.cpp:1663` | Normaliza ao ler | Parcial: não confirmei cada caso | Testar cada caso no validador compartilhado | — | Parcial | `shared/Avatar/WearableValidator.cs` |
-| Lista de juntas e conflitos | `joints_list`, `pos_overrides_list` | Por junta | Não | Aba Overrides | Avatar | Ausente | busca vazia |
-| Vestir no avatar de teste, com poses | prévia usa um avatar | Modelo no corpo | Parcial: vestir depois de enviar | Prévia antes do envio | Avatar | Parcial | `U/Avatar/AvatarWardrobe.cs` |
+| Ossos desconhecidos e juntas demais | `llmodelloader.cpp:468-499` | Erros próprios; bloqueiam o rig | Sim: junta por junta, com as verificações do servidor | — | Avatar | Implementado | `U/UI/Upload/ModelUploadWindow.Model.cs`, `shared/Avatar/AvatarModelValidator.cs` |
+| Pesos inválidos, não normalizados, vértices sem influência | `lldaeloader.cpp:1663` | Normaliza ao ler | Parcial: o cliente aponta cada caso; no servidor não confirmei todos | Testar cada caso no validador compartilhado | — | Parcial | `U/Models/ModelScene.cs` |
+| Lista de juntas e conflitos | `joints_list`, `pos_overrides_list` | Por junta | Sim | — | Avatar | Implementado | `U/UI/Upload/ModelUploadWindow.Model.cs` |
+| Vestir no avatar de teste, com poses | prévia usa um avatar | Modelo no corpo | Sim: como corpo ou vestido no corpo do jogo | — | Avatar | Implementado | `U/UI/Upload/ModelStage.cs`, `U/Avatar/AvatarWardrobe.cs` |
 | Mapear esqueleto externo | — (só nomes e apelidos aceitos) | Sem tela de mapeamento | Parcial: reconhece nomes Blender, Mixamo e padrão | Tela de mapeamento de ossos | D8 | Extensão exclusiva do LifeVerse | `shared/Avatar/HumanoidTemplate.cs` |
 | Roupas, sapatos, cabelo, acessórios, corpos | Mesh com pele; itens vestíveis | Uploader único | Sim, em tabelas próprias do avatar, fora do inventário geral | Decidir se viram assets do inventário | D4 | Parcial | `B/Data/LifeVerseDbContext.cs:264-271` |
 | Lista de materiais com miniatura, dimensões e estado | — (só materiais por face, até 8) | Não há lista na janela | Parcial: contagem | Lista | D8 | Extensão exclusiva do LifeVerse | `S/llprimitive` (limite de 8 faces) |
-| Substituir textura ou usar do inventário antes do envio | — | Troca-se depois, na construção | Não | Opcional | D8 | Extensão exclusiva do LifeVerse | `S/floater_model_preview.xml` |
+| Substituir textura ou usar do inventário antes do envio | — | Troca-se depois, na construção | Parcial: troca ou tira antes do envio; do inventário não | Materiais como itens | D8 | Extensão exclusiva do LifeVerse | `U/UI/Upload/ModelMaterialsWindow.cs` |
 | Limites por modelo | 8 faces; 65.535 vértices por face | Divide faces grandes | Sim, outros: 300 mil triângulos, 64 materiais, 32 texturas, 5.000 nós, 100 MB | Tornar configuráveis | D6 | Parcial | `B/Modules/Assets/GltfLimits.cs:19-22` |
-| Calcular peso e preço | `calculate_btn`; capacidade `NewFileAgentInventory` (`llmeshrepository.cpp:2600`) | Servidor devolve preço e pesos; só então libera o envio | Não | Endpoint de cotação | D1, D4 | Bloqueado | busca vazia |
+| Calcular peso e preço | `calculate_btn`; capacidade `NewFileAgentInventory` (`llmeshrepository.cpp:2600`) | Servidor devolve preço e pesos; só então libera o envio | Parcial: preço sim, pesos não | Fórmula dos pesos | D1, D4 | Parcial | `U/UI/Upload/ModelUploadWindow.Send.cs`, `B/Modules/Assets/Uploads/UploadEndpoints.cs` |
 | Download, física, servidor, impacto no terreno e detalhamento | `llfloatermodelpreview.cpp:1938-1951` | Pesos e preço por parte | Não | Fórmula configurável pelo administrador | D1 | Bloqueado | busca vazia |
 | Identificador, validade, restrições e avisos da cotação | a interface não mostra prazo | — | Sim: cotação assinada com id, validade, restrições, avisos e autorização | Mostrar na janela | Janelas | Extensão exclusiva do LifeVerse | `B/Modules/Assets/Uploads/UploadQuotes.cs` |
 | Aba Registro | `log_text`, `verbose_logging` | Mensagens da leitura | Não | Registro por importação | — | Ausente | busca vazia |
@@ -225,7 +225,7 @@ O mais urgente agora é implantar a correção do achado 1 e conferir os dados d
 | Moderação antes de disponibilizar | denúncia posterior | — | Parcial: marca "pending" mas o asset já fica pronto | Decidir a regra | D8 | Parcial | `B/Modules/Assets/AssetEndpoints.cs:36` |
 | Download sob demanda, cache, prioridade, hash | visualizador | Por distância | Sim: manifesto com hash e distância, cache de 512 MB, fila | Incluir LODs e tipos novos | — | Existente | `B/Modules/Assets/AssetManifest.cs:22`, `U/World/AssetPreloader.cs:20`, `U/World/DownloadThrottle.cs` |
 | Acesso só ao que está em uso na ilha | região | — | Sim | — | — | Existente | `B/Modules/Assets/MeshAssets.cs:72` |
-| Carregamento progressivo e por LOD | malha por nível | Baixa o nível necessário | Não | Um arquivo por nível | LODs, D4 | Ausente | `U/World/AssetPreloader.cs` |
+| Carregamento progressivo e por LOD | malha por nível | Baixa o nível necessário | Parcial: o nível é baixado quando a distância pede | Começar pelo nível distante, sem baixar o Alto | LODs, D4 | Parcial | `U/World/AssetPreloader.Levels.cs` |
 | Posicionar do inventário, mover, girar, escalar, vincular, faces, colisão, conteúdo, scripts, recolher | construção | — | Sim, no editor refeito | Preservar LODs, rig e física dos modelos novos | — | Existente | `U/UI/BuildEditor.cs:358`, `U/UI/BuildTool/BuildWindow.Content.cs:68-81`, `B/Modules/Assets/AssetEndpoints.cs:51` |
 | Arrastar do inventário para o mundo | arrastar e soltar | Cria no ponto solto | Não: "Colocar do inventário…" | Arrastar e soltar | Inventário na mesma tela | Ausente | `U/UI/BuildTool/BuildWindow.Actions.cs:31` |
 | Responsividade e escala | escala de interface | — | Sim no sistema atual (janelas e escala); as janelas novas ainda não existem | Fotos nas sete resoluções (Fase 2) | Protótipos | Parcial | `U/UI/UiRoot.cs`, `U/UI/FloatingWindow.cs` |

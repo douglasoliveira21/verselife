@@ -123,12 +123,12 @@ As rotas novas de privacidade, bloqueados e sessões foram no mesmo deploy.
 
 **Envio de arquivos (resolvido em 27/11/2026):** a API apontava para nomes que não existem (`Name does not resolve`). Funcionou com `ObjectStorage__Endpoint=http://verselife_minio_minio:9000` (o nome interno do serviço; a 9001 é a do painel web) e a correção de `S3ObjectStore.cs` do commit `3f13a5e` (o MinIO recusa `_` no `Host`, segundo relatos); o dono confirmou depois de ajustar. Se voltar a falhar, `getent hosts <nome>` no console do app da API diz se o nome existe.
 
-### 1.0.1 Arquivo repetido entre contas (corrigido em 28/11/2026, falta implantar)
+### 1.0.1 Arquivo repetido entre contas e infraestrutura de envio (implantados em 28/11/2026)
 
-Enviar (ou descompactar) um arquivo igual ao de outra conta dava um item do asset **dela**, com todos os direitos. Corrigido na árvore de trabalho (`backend/Modules/Assets/AssetReuse.cs`), sem migração de banco: só o arquivo da própria pessoa, da mesma categoria e na versão atual, é reaproveitado. **Produção continua com o defeito até a API ser reimplantada.**
+Enviar (ou descompactar) um arquivo igual ao de outra conta dava um item do asset **dela**, com todos os direitos. Corrigido (`backend/Modules/Assets/AssetReuse.cs`): só o arquivo da própria pessoa, da mesma categoria e na versão atual, é reaproveitado. **O dono implantou a API em 28/11/2026**, junto com a Fase 3 de envio; conferido de fora às 19:50 UTC: `/health` `Healthy`, as rotas novas de envio respondem 401 sem sessão e a lista de ilhas Unity responde.
 
-- **O mesmo deploy leva a Fase 3 de envio** (item 5.5) e **cria a tabela `inventory.uploads` sozinho** ao subir a API.
-- **Depois do deploy:** rodar `scripts/diagnostics/items-from-shared-uploads.sql` no banco de produção (só leitura) para ver se alguém recebeu item assim. O que fazer com as linhas encontradas é decisão do dono; nada é apagado sozinho.
+- **Falta conferir lá:** um envio de foto pelo jogo, com uma conta.
+- **Falta rodar** `scripts/diagnostics/items-from-shared-uploads.sql` no banco de produção (só leitura) para ver se alguém recebeu item assim. O que fazer com as linhas encontradas é decisão do dono; nada é apagado sozinho.
 
 ### 1.1 Ilhas Unity (no ar desde 27/11/2026)
 
@@ -239,7 +239,7 @@ A organização continua a de um mundo como o Second Life, com tamanho das janel
 
 ## 5.2. Importação de modelos (conferida em 28/11/2026)
 
-Entrada no jogo: **Construir (B) → modo Criar (o cubo) → Importar modelo** (ou o menu **⋯**) (GLB, glTF com arquivos ao lado e DAE); a animação de um modelo colocado fica em **Construir → Recursos**. Corrigidos em 28/11/2026: texturas de DAE (procura por nome, TGA e BMP), controle de animação e a janela de importar. Falta:
+Entrada no jogo: **Construir (B) → modo Criar (o cubo) → Importar modelo** (ou o menu **⋯**) (GLB, glTF com arquivos ao lado e DAE); a animação de um modelo colocado fica em **Construir → Recursos**. Corrigidos em 28/11/2026: texturas de DAE (procura por nome, TGA e BMP), controle de animação e a janela de importar. Falta: A janela foi trocada pela da Fase 4 de upload (item 5.5).
 
 - **Arquivos reais:** testar exportações do Blender, do SketchUp e de outros programas; os testes usam modelos pequenos feitos para eles.
 - **Um modelo animado numa ilha de produção**, para ver que o servidor grava o começo da animação e todos veem o mesmo ponto.
@@ -278,17 +278,21 @@ Falta:
 - **Capturas do visualizador atual em tamanho real**, para conferir as posições.
 - **Fases 6 e 7** (multiplayer e persistência; validação final com o relatório pedido).
 
-## 5.5. Importação e upload de assets como no Second Life (Fases 1 a 3 feitas em 28/11/2026)
+## 5.5. Importação e upload de assets como no Second Life (Fases 1 a 3 e a primeira rodada da 4, em 28/11/2026)
 
 Pesquisa e auditoria, sem mudar o jogo: [mapa de coordenadas](../design/asset-upload-coordinate-map.md) (360 componentes em 9 janelas, com [JSON](../design/asset-upload-coordinate-map.json)) e [matriz de fidelidade](../design/asset-upload-feature-parity.md) (144 funcionalidades, achados, bibliotecas candidatas e as decisões D1–D10).
 
-- **Arquivo repetido entre contas:** reproduzido e corrigido em 28/11/2026; falta implantar (item 1.0.1).
+- **Arquivo repetido entre contas:** reproduzido, corrigido e implantado em 28/11/2026 (item 1.0.1).
 - O envio não tem limite de frequência, e nada preenche as miniaturas.
 - **Fase 2 aprovada em 28/11/2026:** [22 capturas, comparativos e outras resoluções](../design/asset-upload/README.md): organização, menu, as nove extensões e telas baixas. As janelas de produção não mudaram; entram com cada tipo. Faltam capturas do visualizador em tamanho real para os comparativos.
-- **Fase 3 feita (P1–P6 aprovados), falta implantar:** [projeto e o que foi feito](../design/asset-upload-infrastructure.md). Tabela nova, cotação, cobrança, histórico e limite no servidor; no cliente, o fluxo com cotação e progresso (sem tela ligada) e o fim do limite de 30 segundos para arquivos. Todos os preços em zero.
+- **Fase 3 feita (P1–P6 aprovados) e implantada:** [projeto e o que foi feito](../design/asset-upload-infrastructure.md). Tabela nova, cotação, cobrança, histórico e limite no servidor; no cliente, o fluxo com cotação e progresso e o fim do limite de 30 segundos para arquivos. Todos os preços em zero.
 - **Falta da Fase 3:** limites de arquivo configuráveis, leitura do arquivo para disco, tela de preços, rótulo da cobrança na carteira, limpeza de órfãos. `GET /api/v1/inventory/items` ignora `assetId`.
 - **Não definir preço antes das janelas novas:** o jogo atual não sabe confirmar um valor e teria os envios recusados.
-- **Próxima:** Fase 4 (malha), depois animações, imagens e materiais, sons, multiplayer e validação. A biblioteca de níveis de detalhe (meshoptimizer) está aprovada e **não instalada**.
+- **Fase 4 (commitada no `main` em 28/11/2026; falta enviar, implantar e gerar o instalador):** [a janela de modelo nova e as fotos](../design/asset-upload/fase-4/README.md) e os [níveis de detalhe guardados](../design/asset-upload-lod-format.md) (opção B aprovada: banco, API, envio e uso no mundo). **O próximo deploy da API cria a tabela `inventory.asset_version_parts` sozinho.**
+- **Falta da Fase 4, esperando decisão:** simplificador para gerar níveis (o meshoptimizer aprovado não pôde ser montado: sem compilador C++ e com o Controle de Aplicativo Inteligente ligado); biblioteca de cascos (CoACD ou V-HACD, teste isolado); fórmula dos pesos; posições de juntas.
+- **Níveis, o que não foi feito:** o arquivo do Alto é sempre baixado; níveis carregados ficam na memória com o objeto; pacotes e versões novas não levam níveis.
+- **Colisão de modelo importado não funciona como o nome diz:** com "Malha exata" (o padrão) o jogo não colide com o modelo e as pessoas o atravessam; com "Convexa" a ilha usa a caixa. O Godot criava a colisão exata no cliente; o Unity não cria (`shared/Networking/ObstacleField.cs`). A dica da opção "Colisão de modelos importados" nas Configurações ainda promete entrar em casas.
+- **Depois:** o resto da Fase 4, animações, imagens e materiais, sons, multiplayer e validação.
 - Preços, limites, bibliotecas e mudanças de API, banco e armazenamento dependem de aprovação.
 
 ## 6. Build, distribuição e CI

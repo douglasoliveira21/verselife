@@ -1,6 +1,6 @@
 # Importação de assets: projeto da infraestrutura (Fase 3)
 
-28/11/2026. **P1 a P6 aprovados pelo dono em 28/11/2026 e implementados na árvore de trabalho. Nada foi implantado:** a produção continua como antes. A seção 9 diz o que foi feito e o que ficou de fora.
+28/11/2026. **P1 a P6 aprovados pelo dono, implementados e implantados por ele em 28/11/2026** (conferido de fora às 19:50 UTC). A seção 9 diz o que foi feito e o que ficou de fora.
 
 > **Atenção ao deploy:** a API aplica as migrações sozinha ao subir (`backend/Program.cs`, `MigrateAsync`). Implantar uma versão com migração **muda o banco de produção** naquele momento.
 
@@ -164,7 +164,9 @@ Os limites de arquivo continuam os de hoje (modelo 100 MB e 300 mil triângulos,
 
 **Não verificado:** produção, a migração sobre um banco com dados de produção, o jogo gerado e envios pela internet.
 
-## 10. Antes de implantar
+## 10. Implantação
+
+Feita em 28/11/2026. Os itens 1 e 2 se cumpriram; o 3 continua valendo e o 4 ainda não foi rodado.
 
 1. Commit e push; o deploy **cria a tabela sozinho** ao subir.
 2. Os preços ficam zerados enquanto não houver `Economy__Uploads__*` no ambiente: o jogo atual continua funcionando como hoje.
