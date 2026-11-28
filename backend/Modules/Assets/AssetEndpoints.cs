@@ -1,3 +1,4 @@
+using LifeVerse.Api.Modules.Assets.Uploads;
 using LifeVerse.Api.Modules.Inventory;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Cryptography;
@@ -18,9 +19,10 @@ public static class AssetEndpoints
 {
     public static IEndpointRouteBuilder MapAssetEndpoints(this IEndpointRouteBuilder endpoints)
     {
+        endpoints.MapUploadEndpoints();
         endpoints.MapMeshAssetEndpoints();
         endpoints.MapInventoryOrganizerEndpoints();
-        var assets = endpoints.MapGroup("/api/v1/assets").WithTags("Assets").RequireAuthorization(); assets.MapPost("/upload", UploadAsync).DisableAntiforgery(); assets.MapGet("/{assetId:guid}/download", DownloadAsync); assets.MapPost("/{assetId:guid}/permissions", GrantPermissionAsync);
+        var assets = endpoints.MapGroup("/api/v1/assets").WithTags("Assets").RequireAuthorization(); assets.MapPost("/upload", UploadAsync).DisableAntiforgery().RequireRateLimiting("upload"); assets.MapGet("/{assetId:guid}/download", DownloadAsync); assets.MapPost("/{assetId:guid}/permissions", GrantPermissionAsync);
         var inventory = endpoints.MapGroup("/api/v1/inventory").WithTags("Inventory").RequireAuthorization().AddEndpointFilter(InventoryEndpoints.StaleToConflict); inventory.MapPatch("/items/{itemId:guid}", UpdateItemAsync); inventory.MapPost("/items/{itemId:guid}/favorite", FavoriteAsync); inventory.MapDelete("/items/{itemId:guid}/favorite", UnfavoriteAsync); inventory.MapDelete("/items/{itemId:guid}", DeleteItemAsync); inventory.MapPost("/items/{itemId:guid}/restore", RestoreItemAsync); inventory.MapPost("/items/{itemId:guid}/copy", CopyItemAsync); inventory.MapPost("/items/{itemId:guid}/place", PlaceAsync); inventory.MapPost("/items/{itemId:guid}/equip", EquipAsync);
         return endpoints;
     }
@@ -32,8 +34,13 @@ public static class AssetEndpoints
         if (file.Length == 0) return Results.BadRequest(new { error = "empty_file", detail = "Empty files are not accepted." });
         if (file.Length > 100 * 1024 * 1024) return Results.BadRequest(new { error = "file_too_large", detail = "The file exceeds the 100 MB limit." });
         if (!allowedCategories.Contains(category)) return Results.BadRequest(new { error = "invalid_category", detail = "The upload category is not supported." });
-        await using var input = file.OpenReadStream(); using var memory = new MemoryStream(); await input.CopyToAsync(memory, ct); var bytes = memory.ToArray(); var inspection = await AssetValidator.InspectAsync(file.FileName, file.ContentType, bytes, ct, category); if (!inspection.Valid) return Results.ValidationProblem(new Dictionary<string, string[]> { ["file"] = [inspection.Error!] }); category = inspection.Category ?? category; if (!await InventoryStorage.FitsAsync(db, owner, bytes.Length, InventoryStorage.QuotaOf(context.RequestServices.GetService<IConfiguration>()), ct)) return Results.Json(new { error = "storage_full" }, statusCode: StatusCodes.Status409Conflict); var hash = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant(); var mine = await AssetReuse.OwnAsync(db, owner, hash, category, ct); if (mine is not null) { var nowDuplicate = clock.GetUtcNow(); db.InventoryItems.Add(new InventoryItem { Id = Guid.NewGuid(), OwnerUserId = owner, AssetId = mine.Id, DisplayName = mine.Name, CreatedAt = nowDuplicate, UpdatedAt = nowDuplicate }); await db.SaveChangesAsync(ct); return Results.Ok(new { assetId = mine.Id, reused = true, hash }); }
-        var now = clock.GetUtcNow(); var name = Path.GetFileNameWithoutExtension(file.FileName); if (string.IsNullOrWhiteSpace(name)) name = "asset"; name = new string(name.Where(ch => char.IsLetterOrDigit(ch) || ch is ' ' or '-' or '_').ToArray()).Trim(); if (name.Length == 0) name = "asset"; var asset = new Asset { Id = Guid.NewGuid(), OwnerUserId = owner, CreatorUserId = owner, Name = name[..Math.Min(name.Length, 160)], Category = category, Description = string.Empty, LicenseJson = "{\"source\":\"user-upload\",\"moderation\":\"pending\"}", Status = "ready", CreatedAt = now, UpdatedAt = now }; var key = await storage.PutAsync(owner, hash, bytes, ct); var version = new AssetVersion { Id = Guid.NewGuid(), AssetId = asset.Id, Version = 1, ContentHash = hash, StorageKey = key, MimeType = inspection.MimeType, ByteSize = bytes.Length, Width = inspection.Width, Height = inspection.Height, DurationSeconds = inspection.DurationSeconds, ValidationJson = inspection.MetadataJson, CreatedAt = now }; db.Assets.Add(asset); db.AssetVersions.Add(version); db.InventoryItems.Add(new InventoryItem { Id = Guid.NewGuid(), OwnerUserId = owner, AssetId = asset.Id, DisplayName = asset.Name, CreatedAt = now, UpdatedAt = now }); await db.SaveChangesAsync(ct); return Results.Created($"/api/v1/assets/{asset.Id}", new { assetId = asset.Id, version = 1, hash, category, mimeType = inspection.MimeType, width = inspection.Width, height = inspection.Height, metadata = inspection.MetadataJson });
+        await using var input = file.OpenReadStream(); using var memory = new MemoryStream(); await input.CopyToAsync(memory, ct);
+        var configuration = context.RequestServices.GetService<IConfiguration>(); var now = clock.GetUtcNow(); var upload = new UploadInput(owner, UploadPaths.Asset, category, file.FileName, memory.ToArray());
+        if (await UploadService.PriceGateAsync(db, UploadPrices.From(configuration), upload, ct) is { } priced) return Results.Json(priced.Body, statusCode: priced.Status);
+        var stored = await UploadStores.AssetAsync(db, storage, upload, now, InventoryStorage.QuotaOf(configuration), ct);
+        await UploadService.RememberAsync(db, upload, stored.Ok, stored.Error, stored.AssetId, stored.ItemId, now);
+        if (stored.Error == "invalid_file") return Results.ValidationProblem(new Dictionary<string, string[]> { ["file"] = [stored.Detail] });
+        return stored.Status == StatusCodes.Status201Created ? Results.Created($"/api/v1/assets/{stored.AssetId}", stored.Body) : Results.Json(stored.Body, statusCode: stored.Status);
     }
 
 

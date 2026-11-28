@@ -31,11 +31,11 @@ public static class PaymentHolds
     }
 
     /// <summary>Phase two, inside the caller's unit of work: pays the receivers out of the hold and closes it. The caller saves.</summary>
-    public static async Task<LedgerTransaction> SettleAsync(LifeVerseDbContext db, PaymentHold hold, string key, string type, IReadOnlyList<(Guid? Receiver, long Amount)> parts, object metadata, DateTimeOffset now, CancellationToken ct)
+    public static async Task<LedgerTransaction> SettleAsync(LifeVerseDbContext db, PaymentHold hold, string key, string type, IReadOnlyList<(Guid? Receiver, long Amount)> parts, object metadata, DateTimeOffset now, CancellationToken ct, string? platformAccount = null)
     {
         if (parts.Sum(p => p.Amount) != hold.Amount) throw new InvalidOperationException("The parts must add up to what was reserved.");
         hold.Status = "settled"; hold.ClosedAt = now;
-        return await LandCommerce.LedgerAsync(db, key, type, hold.PayerUserId, hold.PayerUserId, parts, metadata, now, ct, HoldAccount);
+        return await LandCommerce.LedgerAsync(db, key, type, hold.PayerUserId, hold.PayerUserId, parts, metadata, now, ct, HoldAccount, platformAccount);
     }
 
     /// <summary>Gives the money back to the payer and closes the hold. Safe to call twice: only a hold still open is released. Returns whether it was.</summary>

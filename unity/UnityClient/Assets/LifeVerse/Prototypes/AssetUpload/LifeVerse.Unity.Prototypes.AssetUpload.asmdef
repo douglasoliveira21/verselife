@@ -1,0 +1,26 @@
+{
+    "name": "LifeVerse.Unity.Prototypes.AssetUpload",
+    "rootNamespace": "LifeVerse.Unity.Prototypes.AssetUpload",
+    "references": [
+        "LifeVerse.Unity.Core",
+        "LifeVerse.Unity.World",
+        "LifeVerse.Unity.Avatar",
+        "LifeVerse.Unity.Audio",
+        "LifeVerse.Unity.UI",
+        "LifeVerse.Unity.Prototypes.BuildEditor",
+        "glTFast",
+        "Unity.RenderPipelines.HighDefinition.Runtime",
+        "Unity.RenderPipelines.Core.Runtime"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": false,
+    "defineConstraints": [
+        "UNITY_EDITOR"
+    ],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

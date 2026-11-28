@@ -1,11 +1,17 @@
 """Computes where every widget of the Second Life build tool ends up, from the XUI files, with the layout rules of llview.cpp
 (LLView::applyXUILayout), llfloater.cpp (header stretch) and lltabcontainer.cpp (tab panels). Read only: the downloaded files are data.
-Run: python -I slmap.py <viewer-src> <out.json>"""
+Run: python -I slmap.py <viewer-src> <out.json>    (upload_map.py imports it for the upload windows)"""
 import io, json, os, re, sys
 import xml.etree.ElementTree as ET
 
-SRC, OUT = sys.argv[1], sys.argv[2]
-XUI = os.path.join(SRC, 'indra', 'newview', 'skins', 'default', 'xui', 'en')
+XUI = None                                  # set by configure()
+
+
+def configure(src):
+    global XUI
+    XUI = os.path.join(src, 'indra', 'newview', 'skins', 'default', 'xui', 'en')
+
+
 VPAD, MIN_H = 4, 10                       # llview.cpp
 HEADER, BORDER, OVERLAP = 25, 1, 1        # widgets/floater.xml header_height; LLPANEL_BORDER_WIDTH (assumed 1); settings.xml UITabCntrButtonPanelOverlap
 DEFAULT_H = {'button': 23, 'combo_box': 23, 'flyout_button': 23, 'menu_button': 23}   # widgets/button.xml, combo_box.xml
@@ -58,6 +64,8 @@ def place(e, parent_w, parent_h, last, topleft=True):
         else:
             y = new_bottom - height
         x = fix_x(left) if left is not None and left_delta is None else lx + (left_delta or 0)
+        if right is not None and left is None and left_delta is None and left_pad is None:
+            x = (fix_x(right) if right != 0 else parent_w) - width      # anchored to the right edge
         return x, y, width, height, notes + ['leiaute antigo (origem embaixo)']
     if bottom_delta is not None:
         new_bottom = last_bottom + bottom_delta
@@ -110,6 +118,8 @@ def describe(e):
     text = (e.text or '').strip()
     if text:
         info['text'] = ' '.join(text.split())
+    if e.tag == 'text' and e.get('value') is not None:
+        info['value'] = e.get('value').strip()
     info['visible'] = e.get('visible', 'true') != 'false'
     info['enabled'] = e.get('enabled', 'true') != 'false'
     calls = []
@@ -130,6 +140,7 @@ def describe(e):
 def walk(e, rect, origin, path, tab, source, line_index, seen, out, topleft=True):
     """rect = (x, y, w, h) of e inside its parent; origin = absolute position of e's content inside the window."""
     last = (0, -(rect[3] or 0), rect[2] or 0, rect[3] or 0)      # the "previous widget" of a first child sits just above the parent
+    last_in_stack = None
     for c in children_of(e):
         name = c.get('name') or c.tag
         loaded, csource, clines, cseen = c, source, line_index, seen
@@ -140,7 +151,16 @@ def walk(e, rect, origin, path, tab, source, line_index, seen, out, topleft=True
             for k, v in c.attrib.items():
                 loaded.set(k, v)
             clines, cseen = lines_of(full), {}
-        x, y, w, h, notes = place(loaded, rect[2] or 0, rect[3] or 0, last, topleft)
+        own = topleft if loaded.get('layout') is None else loaded.get('layout') == 'topleft'      # LLView::applyXUILayout: a widget's own layout wins over its parent's
+        x, y, w, h, notes = place(loaded, rect[2] or 0, rect[3] or 0, last, own)
+        if e.tag == 'layout_stack':                           # llLayoutStack: the panels follow one another; spacing between them assumed 0
+            vertical = e.get('orientation') == 'vertical'
+            if last_in_stack is None:
+                last_in_stack = 0
+            w, h = (rect[2], num(loaded, 'height') or 0) if vertical else (num(loaded, 'width') or 0, rect[3])
+            x, y = (0, last_in_stack) if vertical else (last_in_stack, 0)
+            last_in_stack += h if vertical else w
+            notes = ['posição dada pela pilha de leiaute (espaçamento suposto 0)']
         is_tab = e.tag == 'tab_container' and c.tag in ('panel',)
         if is_tab:
             tab_h = num(e, 'tab_height') or 21
@@ -164,14 +184,14 @@ def walk(e, rect, origin, path, tab, source, line_index, seen, out, topleft=True
                   'x': x, 'y': y, 'w': w, 'h': h, 'abs_x': origin[0] + x, 'abs_y': origin[1] + y, 'notes': notes}
         record.update(describe(loaded))
         out.append(record)
-        walk(loaded, (x, y, w, h), (origin[0] + x, origin[1] + y), ident, ctab, csource, clines if csource != source else line_index, cseen if csource != source else seen, out, topleft if loaded.get('layout') is None else loaded.get('layout') == 'topleft')
+        walk(loaded, (x, y, w, h), (origin[0] + x, origin[1] + y), ident, ctab, csource, clines if csource != source else line_index, cseen if csource != source else seen, out, own)
 
 
-def floater(filename, key, extra_tabs=None):
+def floater(filename, key, extra_tabs=None, header=HEADER):
     full = os.path.join(XUI, filename)
     root = ET.parse(full).getroot()
     w, h = num(root, 'width'), num(root, 'height')
-    stretch = max(0, HEADER - (num(root, 'legacy_header_height') or 0))
+    stretch = max(0, header - (num(root, 'legacy_header_height') or 0)) if header else 0
     if extra_tabs:                                     # panels the code adds to the tab container (llfloatermediasettings.cpp)
         box = next(c for c in root.iter('tab_container'))
         for f in extra_tabs:
@@ -179,10 +199,13 @@ def floater(filename, key, extra_tabs=None):
     out = []
     walk(root, (0, 0, w, h), (0, stretch), key, None, filename, lines_of(full), {}, out)
     return {'key': key, 'file': filename, 'title': root.get('short_title') or root.get('title'), 'width': w, 'height': h + stretch,
-            'xml_height': h, 'header_height': HEADER, 'children_offset_y': stretch, 'strings': strings_of(root), 'widgets': out}
+            'xml_height': h, 'header_height': header, 'children_offset_y': stretch, 'resizable': root.get('can_resize') == 'true',
+            'min_width': num(root, 'min_width'), 'min_height': num(root, 'min_height'), 'strings': strings_of(root), 'widgets': out}
 
 
-windows = [
+def main():
+    configure(sys.argv[1])
+    windows = [
     floater('floater_tools.xml', 'tools'),
     floater('floater_build_options.xml', 'grid'),
     floater('floater_texture_ctrl.xml', 'texture-picker'),
@@ -190,7 +213,11 @@ windows = [
     floater('floater_media_settings.xml', 'media', ['panel_media_settings_general.xml', 'panel_media_settings_security.xml', 'panel_media_settings_permissions.xml']),
     floater('floater_object_weights.xml', 'weights'),
     floater('floater_bulk_perms.xml', 'bulk-permissions'),
-]
-io.open(OUT, 'w', encoding='utf-8').write(json.dumps(windows, ensure_ascii=False, indent=1))
-for win in windows:
-    print(win['key'], win['file'], '%dx%d' % (win['width'], win['height']), 'widgets', len(win['widgets']))
+    ]
+    io.open(sys.argv[2], 'w', encoding='utf-8').write(json.dumps(windows, ensure_ascii=False, indent=1))
+    for win in windows:
+        print(win['key'], win['file'], '%dx%d' % (win['width'], win['height']), 'widgets', len(win['widgets']))
+
+
+if __name__ == '__main__':
+    main()

@@ -26,7 +26,9 @@ namespace LifeVerse.Unity.World
     /// </summary>
     public sealed class IslandEntryClient : IDisposable
     {
-        private readonly HttpClient _http; private readonly string _baseUrl;
+        private readonly HttpClient _http, _files; private readonly string _baseUrl;
+        /// <summary>How long a file may take to go up. The other calls give up after half a minute, which a large file on a slow connection cannot meet.</summary>
+        public static readonly TimeSpan FileTimeout = TimeSpan.FromMinutes(15);
         public string AccessToken { get; private set; } = "";
 
         /// <summary>This client is the Unity one: the API sends it only to islands that run the Unity island server (LifeVerse Wire 12), lists only those and starts it on one of them.</summary>
@@ -34,7 +36,9 @@ namespace LifeVerse.Unity.World
         /// <summary>What the account's list of sessions shows for a sign-in made here (the system, never the name of the computer).</summary>
         public static readonly string UserAgent = "LifeVerse-Unity (" + (System.Runtime.InteropServices.RuntimeInformation.IsOSPlatform(System.Runtime.InteropServices.OSPlatform.Windows) ? "Windows" : System.Runtime.InteropServices.RuntimeInformation.IsOSPlatform(System.Runtime.InteropServices.OSPlatform.OSX) ? "Mac" : "Linux") + ")";
 
-        public IslandEntryClient(string apiBaseUrl, TimeSpan? timeout = null) { _baseUrl = apiBaseUrl.TrimEnd('/'); _http = new HttpClient { Timeout = timeout ?? TimeSpan.FromSeconds(30) }; _http.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", UserAgent); _http.DefaultRequestHeaders.Add(EngineHeader, Engine); }
+        public IslandEntryClient(string apiBaseUrl, TimeSpan? timeout = null) { _baseUrl = apiBaseUrl.TrimEnd('/'); _http = Connection(timeout ?? TimeSpan.FromSeconds(30)); _files = Connection(FileTimeout); }
+
+        private static HttpClient Connection(TimeSpan timeout) { var http = new HttpClient { Timeout = timeout }; http.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", UserAgent); http.DefaultRequestHeaders.Add(EngineHeader, Engine); return http; }
 
                 /// <summary>The refresh token and when the access token ends (15 minutes after signing in): the client asks for a new pair a minute before, or when the API refuses the old one.</summary>
         public string RefreshToken { get; private set; } = "";
@@ -81,11 +85,13 @@ namespace LifeVerse.Unity.World
         }
 
         /// <summary>Like <see cref="SendAsync"/> for a body that cannot be written twice (a file): <paramref name="make"/> builds it again for the retry after a renewal.</summary>
-        public async Task<HttpResponseMessage> SendContentAsync(HttpMethod method, string url, Func<HttpContent> make, CancellationToken ct = default)
+        public Task<HttpResponseMessage> SendContentAsync(HttpMethod method, string url, Func<HttpContent> make, CancellationToken ct = default) => SendContentAsync(_http, method, url, make, ct);
+
+        private async Task<HttpResponseMessage> SendContentAsync(HttpClient http, HttpMethod method, string url, Func<HttpContent> make, CancellationToken ct)
         {
             if (RefreshToken.Length > 0 && ExpiresAt - DateTimeOffset.UtcNow < TimeSpan.FromSeconds(60)) await RefreshAsync(ct).ConfigureAwait(false);
-            var response = await _http.SendAsync(new HttpRequestMessage(method, url) { Content = make() }, ct).ConfigureAwait(false);
-            if ((int)response.StatusCode == 401 && RefreshToken.Length > 0 && await RefreshAsync(ct).ConfigureAwait(false)) { response.Dispose(); response = await _http.SendAsync(new HttpRequestMessage(method, url) { Content = make() }, ct).ConfigureAwait(false); }
+            var response = await http.SendAsync(new HttpRequestMessage(method, url) { Content = make() }, ct).ConfigureAwait(false);
+            if ((int)response.StatusCode == 401 && RefreshToken.Length > 0 && await RefreshAsync(ct).ConfigureAwait(false)) { response.Dispose(); response = await http.SendAsync(new HttpRequestMessage(method, url) { Content = make() }, ct).ConfigureAwait(false); }
             return response;
         }
 
@@ -94,16 +100,18 @@ namespace LifeVerse.Unity.World
             FileCallAsync(HttpMethod.Post, path, fileName, bytes, category, ct);
 
         /// <summary>Any call that carries one file as multipart form data (an upload, a new version of an asset).</summary>
-        public async Task<(int Status, string Body)> FileCallAsync(HttpMethod method, string path, string fileName, byte[] bytes, string category, CancellationToken ct = default)
+        /// <param name="sent">Told how many bytes of the file have been handed to the connection (from the thread that sends).</param>
+        /// <param name="fields">Other fields of the form.</param>
+        public async Task<(int Status, string Body)> FileCallAsync(HttpMethod method, string path, string fileName, byte[] bytes, string category, CancellationToken ct = default, Action<long> sent = null, IReadOnlyDictionary<string, string> fields = null)
         {
             try
             {
                 HttpContent Make()
                 {
-                    var form = new MultipartFormDataContent(); var file = new ByteArrayContent(bytes); file.Headers.ContentType = new MediaTypeHeaderValue(MimeOf(fileName)); form.Add(file, "file", System.IO.Path.GetFileName(fileName));
-                    if (!string.IsNullOrEmpty(category)) form.Add(new StringContent(category), "category"); return form;
+                    var form = new MultipartFormDataContent(); HttpContent file = sent == null ? new ByteArrayContent(bytes) : new ProgressContent(bytes, sent, ct); file.Headers.ContentType = new MediaTypeHeaderValue(MimeOf(fileName)); form.Add(file, "file", System.IO.Path.GetFileName(fileName));
+                    if (!string.IsNullOrEmpty(category)) form.Add(new StringContent(category), "category"); if (fields != null) foreach (var field in fields) form.Add(new StringContent(field.Value), field.Key); return form;
                 }
-                using var response = await SendContentAsync(method, _baseUrl + path, Make, ct).ConfigureAwait(false);
+                using var response = await SendContentAsync(_files, method, _baseUrl + path, Make, ct).ConfigureAwait(false);
                 return ((int)response.StatusCode, await response.Content.ReadAsStringAsync().ConfigureAwait(false));
             }
             catch (Exception exception) when (exception is HttpRequestException || exception is TaskCanceledException) { return (0, ""); }
@@ -126,7 +134,7 @@ namespace LifeVerse.Unity.World
             catch (Exception exception) when (exception is HttpRequestException || exception is TaskCanceledException) { return (0, ""); }
         }
 
-        public void UseToken(string accessToken) { AccessToken = accessToken; _http.DefaultRequestHeaders.Authorization = string.IsNullOrEmpty(accessToken) ? null : new AuthenticationHeaderValue("Bearer", accessToken); }
+        public void UseToken(string accessToken) { AccessToken = accessToken; _files.DefaultRequestHeaders.Authorization = _http.DefaultRequestHeaders.Authorization = string.IsNullOrEmpty(accessToken) ? null : new AuthenticationHeaderValue("Bearer", accessToken); }
 
         public async Task<LoginResult> LoginAsync(string login, string password, CancellationToken ct = default)
         {
@@ -275,6 +283,6 @@ namespace LifeVerse.Unity.World
             catch (Exception exception) when (exception is HttpRequestException || exception is TaskCanceledException || exception is System.IO.IOException) { return (0, new byte[0]); }
         }
 
-        public void Dispose() => _http.Dispose();
+        public void Dispose() { _http.Dispose(); _files.Dispose(); }
     }
 }

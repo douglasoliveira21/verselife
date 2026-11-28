@@ -97,6 +97,7 @@ namespace LifeVerse.Unity.Server
             yield return Step("social: friends, private messages, presence, block, report", Social());
             yield return Step("groups: create, invite, chat, requests", Groups());
             yield return Step("files: upload, inventory, rights, versions", Files());
+            yield return Step("files by quote: price, confirmation, record, repeated request", UploadByQuote());
             yield return Step("inventory (full): folders, move, rename, bin, restore, space, check, pack", InventoryFull());
             yield return Step("economy: wallet, market, orders, stores, rental plans", Economy());
             yield return Step("offers: give an item, accept it", Offers());
@@ -240,6 +241,23 @@ namespace LifeVerse.Unity.Server
             var v2 = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "lv-live2-" + Guid.NewGuid().ToString("N") + ".png"); System.IO.File.WriteAllBytes(v2, TestAssets.Png(Unique(220, 60, 60), 32));
             var publish = _a.FileCallAsync(System.Net.Http.HttpMethod.Post, "/api/v1/assets/" + _asset + "/versions", "imagem.png", System.IO.File.ReadAllBytes(v2), null); yield return Wait(publish, 30f); Check(publish.Result.Status >= 200 && publish.Result.Status < 300, "publicar nova versão: " + publish.Result.Status + " " + Snip(publish.Result.Body));
             string versions = null; yield return Call(_a, "GET", "/api/v1/assets/" + _asset + "/versions", null, b => versions = b); Check(Json.Rows(versions).Count >= 2, "o histórico tem duas versões: " + Snip(versions)); System.IO.File.Delete(v2);
+        }
+
+        /// <summary>A file sent the way the new windows will send it: the price asked first, confirmed when there is one, the record kept, and a repeated request answered with the first result.</summary>
+        private IEnumerator UploadByQuote()
+        {
+            var bytes = TestAssets.Png(Unique(120, 200, 80), 32); var priced = false; long asked = 0;
+            Func<LifeVerse.Unity.World.UploadQuoteInfo, System.Threading.CancellationToken, System.Threading.Tasks.Task<bool>> yes = (q, c) => { priced = true; asked = q.Price; return System.Threading.Tasks.Task.FromResult(true); };
+            var job = new LifeVerse.Unity.World.UploadJob("cotada.png", "textures") { Name = "Imagem cotada", Description = "pelo fluxo novo" };
+            var first = job.RunAsync(() => new System.IO.MemoryStream(bytes), LifeVerse.Unity.World.UploadJob.Through(_a), yes); yield return Wait(first, 60f);
+            Check(first.Result && job.AssetId != Guid.Empty && job.Quote != null, "o envio com cotação termina: " + job.Status + " " + job.Problem);
+            if (job.Quote.Price == 0) Check(!priced && job.Charged == 0, "sem preço nada é perguntado nem cobrado");
+            else Check(priced && job.Charged == asked && asked > 0, "o preço confirmado é o cobrado: " + asked + " / " + job.Charged);
+            string raw = null; yield return Call(_a, "GET", "/api/v1/uploads", null, b => raw = b); var record = Json.Rows(raw).FirstOrDefault(r => r.Id("assetId") == job.AssetId);
+            Check(record.Id() != Guid.Empty && record.Text("status") == "done" && record.Text("fileName") == "cotada.png", "o envio fica no histórico: " + Snip(raw));
+            var repeated = new LifeVerse.Unity.World.UploadJob("cotada.png", "textures", job.ClientKey); var second = repeated.RunAsync(() => new System.IO.MemoryStream(bytes), LifeVerse.Unity.World.UploadJob.Through(_a), yes); yield return Wait(second, 60f);
+            Check(second.Result && repeated.AssetId == job.AssetId && repeated.Charged == job.Charged, "o mesmo pedido repetido devolve o primeiro resultado: " + repeated.Status + " " + repeated.Problem);
+            string items = null; yield return Call(_a, "GET", "/api/v1/inventory/items?view=all&page=1&pageSize=50", null, b => items = b); Check(Json.Rows(items).Count(r => r.Id("assetId") == job.AssetId) == 1, "um item só, mesmo com o pedido repetido: " + Snip(items));
         }
 
         private IEnumerator InventoryFull()

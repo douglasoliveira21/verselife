@@ -1,3 +1,4 @@
+using LifeVerse.Api.Modules.Assets.Uploads;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -26,7 +27,7 @@ public static class AvatarAnimations
     {
         var animations = group.MapGroup("/avatar/animations");
         animations.MapGet("", async (HttpContext c, LifeVerseDbContext db, CancellationToken ct) => User(c) is { } user ? Results.Ok(await ListAsync(db, user, ct)) : Results.Unauthorized());
-        animations.MapPost("", UploadHttpAsync).DisableAntiforgery();
+        animations.MapPost("", UploadHttpAsync).DisableAntiforgery().RequireRateLimiting("upload");
         animations.MapDelete("/{id:guid}", async (Guid id, HttpContext c, LifeVerseDbContext db, TimeProvider t, CancellationToken ct) => await Run(c, user => DeleteAsync(db, user, id, t.GetUtcNow(), ct)));
         animations.MapGet("/{id:guid}/report", async (Guid id, HttpContext c, LifeVerseDbContext db, CancellationToken ct) => User(c) is not { } user ? Results.Unauthorized() : await ReportAsync(db, user, id, ct) is { } json ? Results.Content(json, "application/json") : Results.NotFound());
         group.MapPut("/avatar/animation-overrides", async (OverridesRequest r, HttpContext c, LifeVerseDbContext db, TimeProvider t, CancellationToken ct) => await Run(c, user => SetOverridesAsync(db, user, r.Overrides ?? [], t.GetUtcNow(), ct)));
@@ -58,7 +59,10 @@ public static class AvatarAnimations
         var form = await request.ReadFormAsync(ct); var file = form.Files.GetFile("file");
         if (file is null || file.Length == 0 || file.Length > AnimationValidator.MaxBytes) return Results.BadRequest(new { error = file is null || file.Length == 0 ? "bad_file" : "too_big" });
         using var memory = new MemoryStream(); await using (var input = file.OpenReadStream()) await input.CopyToAsync(memory, ct);
-        var result = await UploadAsync(db, storage, user, file.FileName, memory.ToArray(), form["name"].ToString(), clock.GetUtcNow(), ct);
+        var now = clock.GetUtcNow(); var upload = new UploadInput(user, UploadPaths.AvatarAnimation, "animations", file.FileName, memory.ToArray(), form["name"].ToString());
+        if (await UploadService.PriceGateAsync(db, UploadPrices.From(context.RequestServices.GetService<IConfiguration>()), upload, ct) is { } priced) return Results.Json(priced.Body, statusCode: priced.Status);
+        var result = await UploadAsync(db, storage, user, file.FileName, upload.Bytes, upload.Name, now, ct);
+        await UploadService.RememberAsync(db, upload, result.Ok, result.Error ?? string.Empty, null, null, now);
         return result.Ok ? Results.Ok(result.Data) : result.Error switch
         {
             "invalid_animation" => Results.Json(new { error = result.Error, report = result.Data }, statusCode: 422),

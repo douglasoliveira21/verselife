@@ -1,0 +1,14 @@
+02-malha-lod-1280x720 janela ajustada à altura: 831 de 906
+10-animacao-1280x720 janela ajustada à altura: 831 de 945
+17-material-1280x720 janela ajustada à altura: 831 de 1302
+02-malha-lod-1366x768 janela ajustada à altura: 888 de 906
+10-animacao-1366x768 janela ajustada à altura: 888 de 945
+17-material-1366x768 janela ajustada à altura: 888 de 1302
+janela model: 141 controles; sem aparecer em nenhum estado: 40: lod_mode_high, lod_triangle_limit_high, lod_error_threshold_high, lod_file_medium, lod_browse_medium, lod_error_threshold_medium, lod_file_low, lod_browse_low, lod_error_threshold_low, lod_file_lowest, lod_browse_lowest, lod_error_threshold_lowest, lod_status_message_text, Close Holes (Slow), decompose_cancel, method_label, analysis_method_label, quality_label, smooth_method_label, tolerance_label, Fill Mode, Voxel Resolution, Num Hulls, Num Vertices, Error Tolerance, Analyze, analyze_cancel, Retain%_label, Retain%, simplify_cancel, physics_status_message_text, skin_too_many_joints, skin_unknown_joint, log_text, verbose_logging, warning_title, warning_message, status, physics_explode_label, physics_explode
+janela animation-bvh: 25 controles; sem aparecer em nenhum estado: 1: bad_animation_text
+janela image: 12 controles; sem aparecer em nenhum estado: 1: bad_image_text
+janela sound: 7 controles; sem aparecer em nenhum estado: 0: 
+janela bulk: 7 controles; sem aparecer em nenhum estado: 0: 
+janela material: 32 controles; sem aparecer em nenhum estado: 0: 
+janelas do mapa sem estado nesta fase: default-perms, upload-folders, animation-anim
+problemas=0

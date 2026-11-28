@@ -1,3 +1,4 @@
+using LifeVerse.Api.Modules.Assets.Uploads;
 using System.IdentityModel.Tokens.Jwt;
 using LifeVerse.Api.Data;
 using LifeVerse.Api.Modules.Assets;
@@ -42,11 +43,11 @@ public static class InventoryEndpoints
         var assets = endpoints.MapGroup("/api/v1/assets").WithTags("Asset versions").RequireAuthorization().AddEndpointFilter(StaleToConflict);
         assets.MapGet("/{assetId:guid}/versions", VersionsAsync);
         assets.MapPost("/{assetId:guid}/versions/{version:int}/activate", ActivateVersionAsync);
-        assets.MapPost("/{assetId:guid}/versions", PublishVersionAsync).DisableAntiforgery();
+        assets.MapPost("/{assetId:guid}/versions", PublishVersionAsync).DisableAntiforgery().RequireRateLimiting("upload");
         inventory.MapGet("/lost", LostAsync);
         inventory.MapPost("/lost/recover", RecoverAsync);
         inventory.MapGet("/items/{itemId:guid}/contents", ContentsAsync);
-        inventory.MapPost("/packs/unpack", UnpackAsync).DisableAntiforgery();
+        inventory.MapPost("/packs/unpack", UnpackAsync).DisableAntiforgery().RequireRateLimiting("upload");
         return endpoints;
     }
 
@@ -148,7 +149,10 @@ public static class InventoryEndpoints
         IFormCollection form; try { form = await request.ReadFormAsync(ct); } catch (Exception exception) when (exception is InvalidDataException or BadHttpRequestException or IOException) { return Results.BadRequest(new { error = "invalid_file" }); }
         var file = form.Files.GetFile("file"); if (file is null || file.Length == 0 || file.Length > 100 * 1024 * 1024) return Results.BadRequest(new { error = "invalid_file" });
         using var memory = new MemoryStream(); await using (var input = file.OpenReadStream()) await input.CopyToAsync(memory, ct);
-        var result = await AssetVersioning.PublishAsync(db, storage, owner, assetId, file.FileName, memory.ToArray(), form["notes"].ToString(), clock.GetUtcNow(), ct, InventoryStorage.QuotaOf(context.RequestServices.GetService<IConfiguration>()));
+        var configuration = context.RequestServices.GetService<IConfiguration>(); var now = clock.GetUtcNow(); var upload = new UploadInput(owner, UploadPaths.Version, "version", file.FileName, memory.ToArray(), AssetId: assetId, Notes: form["notes"].ToString());
+        if (await UploadService.PriceGateAsync(db, UploadPrices.From(configuration), upload, ct) is { } priced) return Results.Json(priced.Body, statusCode: priced.Status);
+        var result = await AssetVersioning.PublishAsync(db, storage, owner, assetId, file.FileName, upload.Bytes, upload.Notes, now, ct, InventoryStorage.QuotaOf(configuration));
+        await UploadService.RememberAsync(db, upload, result.Ok, result.Error ?? string.Empty, assetId, null, now);
         if (result.Ok && result.Data is VersionResult published) await AssetVersioning.NotifyHoldersAsync(hub, db, assetId, published.Version, ct);
         return Respond(result);
     }
@@ -175,7 +179,10 @@ public static class InventoryEndpoints
         IFormCollection form; try { form = await request.ReadFormAsync(ct); } catch (Exception exception) when (exception is InvalidDataException or BadHttpRequestException or IOException) { return Results.BadRequest(new { error = "invalid_zip" }); }
         var file = form.Files.GetFile("file"); if (file is null || file.Length == 0 || file.Length > PackUnzip.MaxZipBytes || !file.FileName.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)) return Results.BadRequest(new { error = "invalid_zip" });
         using var memory = new MemoryStream(); await using (var input = file.OpenReadStream()) await input.CopyToAsync(memory, ct);
-        var (ok, error, report) = await PackUnzip.UnpackAsync(db, storage, owner, file.FileName, memory.ToArray(), clock.GetUtcNow(), ct, InventoryStorage.QuotaOf(context.RequestServices.GetService<IConfiguration>()));
+        var configuration = context.RequestServices.GetService<IConfiguration>(); var now = clock.GetUtcNow(); var upload = new UploadInput(owner, UploadPaths.Pack, "pack", file.FileName, memory.ToArray());
+        if (await UploadService.PriceGateAsync(db, UploadPrices.From(configuration), upload, ct) is { } priced) return Results.Json(priced.Body, statusCode: priced.Status);
+        var (ok, error, report) = await PackUnzip.UnpackAsync(db, storage, owner, file.FileName, upload.Bytes, now, ct, InventoryStorage.QuotaOf(configuration));
+        await UploadService.RememberAsync(db, upload, ok, error ?? string.Empty, null, null, now);
         return ok ? Results.Ok(report) : error is "inventory_full" or "folder_limit" or "storage_full" ? Results.Conflict(new { error, report }) : Results.UnprocessableEntity(new { error, report });
     }
 

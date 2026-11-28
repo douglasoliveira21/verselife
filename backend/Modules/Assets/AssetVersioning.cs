@@ -34,6 +34,11 @@ public static class AssetVersioning
     private static async Task<InventoryOutcome> OneAtATime(LifeVerseDbContext db, Guid assetId, CancellationToken ct, Func<Task<InventoryOutcome>> body)
     {
         if (db.Database.ProviderName?.Contains("Npgsql", StringComparison.OrdinalIgnoreCase) != true) return await body();
+        if (db.Database.CurrentTransaction is not null)   // inside the transaction of a paid upload: the turn lasts until that one ends
+        {
+            await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtext({"asset-versions:" + assetId}))", ct);
+            return await body();
+        }
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtext({"asset-versions:" + assetId}))", ct);
         var result = await body(); if (result.Ok) await transaction.CommitAsync(ct); return result;

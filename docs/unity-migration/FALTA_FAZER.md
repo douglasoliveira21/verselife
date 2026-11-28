@@ -123,6 +123,13 @@ As rotas novas de privacidade, bloqueados e sessões foram no mesmo deploy.
 
 **Envio de arquivos (resolvido em 27/11/2026):** a API apontava para nomes que não existem (`Name does not resolve`). Funcionou com `ObjectStorage__Endpoint=http://verselife_minio_minio:9000` (o nome interno do serviço; a 9001 é a do painel web) e a correção de `S3ObjectStore.cs` do commit `3f13a5e` (o MinIO recusa `_` no `Host`, segundo relatos); o dono confirmou depois de ajustar. Se voltar a falhar, `getent hosts <nome>` no console do app da API diz se o nome existe.
 
+### 1.0.1 Arquivo repetido entre contas (corrigido em 28/11/2026, falta implantar)
+
+Enviar (ou descompactar) um arquivo igual ao de outra conta dava um item do asset **dela**, com todos os direitos. Corrigido na árvore de trabalho (`backend/Modules/Assets/AssetReuse.cs`), sem migração de banco: só o arquivo da própria pessoa, da mesma categoria e na versão atual, é reaproveitado. **Produção continua com o defeito até a API ser reimplantada.**
+
+- **O mesmo deploy leva a Fase 3 de envio** (item 5.5) e **cria a tabela `inventory.uploads` sozinho** ao subir a API.
+- **Depois do deploy:** rodar `scripts/diagnostics/items-from-shared-uploads.sql` no banco de produção (só leitura) para ver se alguém recebeu item assim. O que fazer com as linhas encontradas é decisão do dono; nada é apagado sozinho.
+
 ### 1.1 Ilhas Unity (no ar desde 27/11/2026)
 
 - Pacote do servidor Linux publicado como pré-lançamento na tag `unity-server-20261127` (SHA-256 `9a08579be897fbaef5740d065b8fca044156e40620ea57200022c92ffd74a72b`). Um pacote novo só é preciso quando o código do servidor de ilha mudar (`powershell -File scripts/package-unity-server.ps1`).
@@ -260,14 +267,29 @@ A janela do jogo já é a nova (`UI/BuildTool/`): cinco modos, cinco abas, o ter
 
 Falta:
 
-- **Fase 4 (editor 3D):** selecionar e mover o conjunto vinculado (o último escolhido é a raiz) e **Editar partes**; arrastar o próprio objeto (modo Mover); alças, planos e anéis; esticar de um lado só; Shift para copiar e criar clicando no mundo; atalhos do Second Life na frente dos gestos; copiar e colar propriedades; grade desenhada; destaque de faces e várias faces; pipetas.
+- **Fase 4 (editor 3D):** selecionar e mover o conjunto vinculado (o último escolhido é a raiz) e **Editar partes**; arrastar o próprio objeto (modo Mover); alças, planos e anéis; esticar de um lado só; Shift para copiar e criar copiando a seleção; atalhos do Second Life na frente dos gestos; copiar e colar propriedades; grade desenhada; destaque de faces e várias faces; pipetas.
 - **Fase 5:** objetos flexíveis; rotação, mapeamento planar e alinhamento de textura; materiais PBR como itens; notas no conteúdo; executar a ação ao clicar; desenhar os donos no chão.
+- **Criar clicando (feito em 28/11)** vale para as formas. **Importar modelo** e **Do inventário** ainda aparecem à frente da pessoa. Clicar na água cria no chão do fundo.
 - **Mostrar o último dono:** a API já guarda e envia (`LastOwnerUserId`); a janela não mostra.
+- **Um componente do mapa de construção está no lugar errado:** `Parcel_Exp_Color` (aba de segurança da mídia) é preso à borda direita no original (x 313, não 31). O gerador foi corrigido; o mapa da construção não foi regenerado.
 - **Pede autorização (banco, API ou protocolo):** "Exibir na busca"; aplicar o terreno a uma área; tetraedro, semicilindro e semicone; formato do oco; gravidade e densidade.
 - **Na janela de hoje:** cobre o cartão da ilha e a área do chat (o chat fica recolhido enquanto ela está aberta); em telas baixas a parte das abas rola; o quadro do tutorial fica ao lado e passa sobre a barra do alto.
-- **Conferir com mouse e teclado de verdade:** arrastar a câmera no modo Foco, arrastar no seletor de cor, rolagem, duplo clique numa textura, dicas dos itens apagados; e ver no jogo gerado.
+- **Conferir com mouse e teclado de verdade:** o clique que cria (e o contorno amarelo seguindo o cursor), as barras de rolagem arrastadas, o clique no nome da ilha, arrastar a câmera no modo Foco, arrastar no seletor de cor, rolagem, duplo clique numa textura, dicas dos itens apagados; e ver no jogo gerado.
 - **Capturas do visualizador atual em tamanho real**, para conferir as posições.
 - **Fases 6 e 7** (multiplayer e persistência; validação final com o relatório pedido).
+
+## 5.5. Importação e upload de assets como no Second Life (Fases 1 a 3 feitas em 28/11/2026)
+
+Pesquisa e auditoria, sem mudar o jogo: [mapa de coordenadas](../design/asset-upload-coordinate-map.md) (360 componentes em 9 janelas, com [JSON](../design/asset-upload-coordinate-map.json)) e [matriz de fidelidade](../design/asset-upload-feature-parity.md) (144 funcionalidades, achados, bibliotecas candidatas e as decisões D1–D10).
+
+- **Arquivo repetido entre contas:** reproduzido e corrigido em 28/11/2026; falta implantar (item 1.0.1).
+- O envio não tem limite de frequência, e nada preenche as miniaturas.
+- **Fase 2 aprovada em 28/11/2026:** [22 capturas, comparativos e outras resoluções](../design/asset-upload/README.md): organização, menu, as nove extensões e telas baixas. As janelas de produção não mudaram; entram com cada tipo. Faltam capturas do visualizador em tamanho real para os comparativos.
+- **Fase 3 feita (P1–P6 aprovados), falta implantar:** [projeto e o que foi feito](../design/asset-upload-infrastructure.md). Tabela nova, cotação, cobrança, histórico e limite no servidor; no cliente, o fluxo com cotação e progresso (sem tela ligada) e o fim do limite de 30 segundos para arquivos. Todos os preços em zero.
+- **Falta da Fase 3:** limites de arquivo configuráveis, leitura do arquivo para disco, tela de preços, rótulo da cobrança na carteira, limpeza de órfãos. `GET /api/v1/inventory/items` ignora `assetId`.
+- **Não definir preço antes das janelas novas:** o jogo atual não sabe confirmar um valor e teria os envios recusados.
+- **Próxima:** Fase 4 (malha), depois animações, imagens e materiais, sons, multiplayer e validação. A biblioteca de níveis de detalhe (meshoptimizer) está aprovada e **não instalada**.
+- Preços, limites, bibliotecas e mudanças de API, banco e armazenamento dependem de aprovação.
 
 ## 6. Build, distribuição e CI
 

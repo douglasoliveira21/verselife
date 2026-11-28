@@ -50,8 +50,8 @@ public static class LandCommerce
         return account;
     }
 
-    /// <summary>One ledger transaction: the payer is debited the sum of the parts and each receiver credited its part. A null receiver is the land escrow (deposits).</summary>
-    internal static async Task<LedgerTransaction> LedgerAsync(LifeVerseDbContext db, string key, string type, Guid initiator, Guid payer, IReadOnlyList<(Guid? Receiver, long Amount)> parts, object metadata, DateTimeOffset now, CancellationToken ct, string? payerHoldAccount = null)
+    /// <summary>One ledger transaction: the payer is debited the sum of the parts and each receiver credited its part. A null receiver is the land escrow (deposits), or <paramref name="platformAccount"/> when one is named.</summary>
+    internal static async Task<LedgerTransaction> LedgerAsync(LifeVerseDbContext db, string key, string type, Guid initiator, Guid payer, IReadOnlyList<(Guid? Receiver, long Amount)> parts, object metadata, DateTimeOffset now, CancellationToken ct, string? payerHoldAccount = null, string? platformAccount = null)
     {
         var total = parts.Sum(p => p.Amount);
         var transaction = new LedgerTransaction { Id = Guid.NewGuid(), IdempotencyKey = key, Type = type, Status = "completed", Amount = total, InitiatorUserId = initiator, CounterpartyUserId = parts.Where(p => p.Receiver is { } r && r != payer).Select(p => p.Receiver!.Value).Distinct().Take(2).ToList() is [var seller] ? seller : null, MetadataJson = JsonSerializer.Serialize(metadata), CreatedAt = now, CompletedAt = now };
@@ -60,7 +60,7 @@ public static class LandCommerce
         db.LedgerEntries.Add(new LedgerEntry { Id = Guid.NewGuid(), TransactionId = transaction.Id, AccountId = payerAccount.Id, Debit = total, Credit = 0, CreatedAt = now });
         foreach (var (receiver, amount) in parts.Where(p => p.Amount > 0))
         {
-            var account = receiver is null ? await AccountAsync(db, null, "land_escrow", now, ct) : await AccountAsync(db, receiver, "user", now, ct);
+            var account = receiver is null ? await AccountAsync(db, null, platformAccount ?? "land_escrow", now, ct) : await AccountAsync(db, receiver, "user", now, ct);
             db.LedgerEntries.Add(new LedgerEntry { Id = Guid.NewGuid(), TransactionId = transaction.Id, AccountId = account.Id, Debit = 0, Credit = amount, CreatedAt = now });
         }
         return transaction;

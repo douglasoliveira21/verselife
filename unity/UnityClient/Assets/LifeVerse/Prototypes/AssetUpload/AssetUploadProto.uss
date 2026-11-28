@@ -1,0 +1,33 @@
+/* Pieces the upload prototype needs beyond Theme.uss and the build editor prototype's sheet. Every colour comes from the theme's variables: no new palette. */
+.au-tag { flex-shrink: 0; align-self: center; margin-left: 8px; padding: 1px 7px; height: 18px; border-radius: 9px; background-color: var(--lv-clay); color: var(--lv-on-fill); font-size: 11px; -unity-text-align: middle-center; }
+.au-lines { white-space: pre-wrap; -unity-text-align: upper-left; overflow: hidden; }
+.au-link { color: var(--lv-sea-text); }
+.au-frame { border-width: 1px; border-color: var(--lv-line); border-radius: 10px; }
+.au-good { align-items: center; justify-content: center; color: var(--lv-sea-text); }
+.au-good-text { color: var(--lv-sea-text); }
+.au-bad-text { color: var(--lv-clay); }
+
+.au-preview { border-width: 2px; border-color: var(--lv-line); border-radius: 12px; overflow: hidden; background-color: #1A262E; }
+.au-strip { flex-direction: row; align-items: center; justify-content: flex-end; padding: 0 6px 0 4px; border-radius: 10px; background-color: var(--lv-paper); }
+
+.au-stop { width: 11px; height: 11px; border-radius: 2px; background-color: var(--lv-ink); }
+.au-pause { width: 4px; height: 13px; margin: 0 2px; border-radius: 1px; background-color: var(--lv-ink); }
+.au-range { border-radius: 3px; background-color: var(--lv-clay); opacity: 0.55; }
+.au-wave { background-color: var(--lv-raised); border-width: 1px; border-color: var(--lv-line); border-radius: 8px; }
+
+.au-menu { position: absolute; background-color: var(--lv-paper); border-width: 1px; border-color: var(--lv-line); border-radius: 12px; padding: 6px; }
+.au-menu-flat { border-width: 0; padding: 0; }
+.au-menu-row { flex-direction: row; align-items: center; height: 32px; padding: 0 8px; border-radius: 8px; flex-shrink: 0; }
+.au-menu-row-on { background-color: var(--lv-sand); }
+
+.au-track { background-color: var(--lv-sand-strong); border-radius: 5px; overflow: hidden; }
+.au-fill { background-color: var(--lv-sea); border-radius: 5px; }
+.au-fill-bad { background-color: var(--lv-clay); border-radius: 5px; }
+
+.au-dot { border-radius: 9px; border-width: 2px; border-color: var(--lv-line); }
+.au-dot-now { border-radius: 9px; border-width: 5px; border-color: var(--lv-sea); background-color: var(--lv-on-fill); }
+.au-dot-done { border-radius: 9px; background-color: var(--lv-sea); color: var(--lv-on-fill); align-items: center; justify-content: center; }
+
+.au-seal { border-radius: 29px; background-color: var(--lv-sea); color: var(--lv-on-fill); align-items: center; justify-content: center; }
+.au-seal-bad { border-radius: 29px; background-color: var(--lv-clay); color: var(--lv-on-fill); align-items: center; justify-content: center; }
+.au-big { font-size: 19px; color: var(--lv-ink); -unity-font: resource("LifeVerse/UI/Fonts/NunitoSans-ExtraBold"); margin: 0; padding: 0; }

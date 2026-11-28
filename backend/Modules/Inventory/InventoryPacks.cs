@@ -127,16 +127,21 @@ public static class PackUnzip
         var name = Path.GetFileNameWithoutExtension(file); name = new string(name.Where(c => char.IsLetterOrDigit(c) || c is ' ' or '-' or '_').ToArray()).Trim(); if (name.Length == 0) name = "arquivo"; return name[..Math.Min(name.Length, 160)];
     }
 
-    public static async Task<(bool Ok, string? Error, object? Report)> UnpackAsync(LifeVerseDbContext db, AssetStorageService storage, Guid owner, string zipName, byte[] zip, DateTimeOffset now, CancellationToken ct, long quota = InventoryStorage.DefaultQuotaBytes)
+    /// <summary>A file of a pack that passed every check.</summary>
+    public sealed record PackFile(string Path, byte[] Bytes, string Category, string Mime, int? Width, int? Height, string Metadata);
+
+    /// <summary>Opens the zip and checks every file in it. If any fails, none is given.</summary>
+    public static async Task<(bool Ok, string? Error, object? Report, List<PackFile> Files)> ReadAsync(byte[] zip, CancellationToken ct)
     {
-        if (zip.Length == 0 || zip.Length > MaxZipBytes) return (false, "invalid_zip", null);
-        var files = new List<(string Path, byte[] Bytes, string Category, string Mime, int? Width, int? Height, string Metadata)>(); var problems = new List<UnpackFile>(); long total = 0;
+        (bool, string?, object?, List<PackFile>) Refused(string error, object? report = null) => (false, error, report, []);
+        if (zip.Length == 0 || zip.Length > MaxZipBytes) return Refused("invalid_zip");
+        var files = new List<PackFile>(); var problems = new List<UnpackFile>(); long total = 0;
         try
         {
             using var archive = new ZipArchive(new MemoryStream(zip), ZipArchiveMode.Read, false);
             var entries = archive.Entries.Where(e => !string.IsNullOrEmpty(e.Name) && !e.FullName.StartsWith("__MACOSX/", StringComparison.Ordinal) && !e.Name.StartsWith('.')).ToList(); // folders, macOS leftovers and hidden files are not files of the pack
-            if (entries.Count == 0) return (false, "empty_zip", null);
-            if (entries.Count > MaxEntries) return (false, "too_many_files", new { limit = MaxEntries, found = entries.Count });
+            if (entries.Count == 0) return Refused("empty_zip");
+            if (entries.Count > MaxEntries) return Refused("too_many_files", new { limit = MaxEntries, found = entries.Count });
             foreach (var entry in entries)
             {
                 var path = entry.FullName.Replace('\\', '/');
@@ -151,18 +156,25 @@ public static class PackUnzip
                     using var stream = entry.Open(); using var memory = new MemoryStream(); var buffer = new byte[81920]; int read;
                     while ((read = await stream.ReadAsync(buffer, ct)) > 0) { memory.Write(buffer, 0, read); if (memory.Length > MaxEntryBytes || total + memory.Length > MaxTotalBytes) break; } // what the file really holds, whatever its header says
                     if (memory.Length > MaxEntryBytes) { problems.Add(new UnpackFile(path, "file_too_large")); continue; }
-                    if (total + memory.Length > MaxTotalBytes) return (false, "pack_too_large", new { limit = MaxTotalBytes });
+                    if (total + memory.Length > MaxTotalBytes) return Refused("pack_too_large", new { limit = MaxTotalBytes });
                     bytes = memory.ToArray();
                 }
                 catch (Exception exception) when (exception is InvalidDataException or NotSupportedException or IOException) { problems.Add(new UnpackFile(path, "unreadable")); continue; }
                 total += bytes.Length;
                 var inspection = await AssetValidator.InspectAsync(entry.Name, string.Empty, bytes, ct, category);
                 if (!inspection.Valid) { problems.Add(new UnpackFile(path, inspection.Error ?? "invalid_file")); continue; }
-                files.Add((path, bytes, inspection.Category ?? category, inspection.MimeType, inspection.Width, inspection.Height, inspection.MetadataJson));
+                files.Add(new PackFile(path, bytes, inspection.Category ?? category, inspection.MimeType, inspection.Width, inspection.Height, inspection.MetadataJson));
             }
         }
-        catch (InvalidDataException) { return (false, "invalid_zip", null); }
-        if (problems.Count > 0) return (false, "bad_files", new { problems = problems.Select(p => new { file = p.Name, error = p.Error }) });
+        catch (InvalidDataException) { return Refused("invalid_zip"); }
+        if (problems.Count > 0) return Refused("bad_files", new { problems = problems.Select(p => new { file = p.Name, error = p.Error }) });
+        return (true, null, null, files);
+    }
+
+    public static async Task<(bool Ok, string? Error, object? Report)> UnpackAsync(LifeVerseDbContext db, AssetStorageService storage, Guid owner, string zipName, byte[] zip, DateTimeOffset now, CancellationToken ct, long quota = InventoryStorage.DefaultQuotaBytes)
+    {
+        var read = await ReadAsync(zip, ct); if (!read.Ok) return (false, read.Error, read.Report);
+        var files = read.Files;
 
         if (await db.InventoryItems.CountAsync(i => i.OwnerUserId == owner && i.DeletedAt == null, ct) + files.Count > ItemTransfers.MaxItemsPerPerson) return (false, "inventory_full", null);
         if (!await InventoryStorage.FitsAsync(db, owner, files.Sum(f => (long)f.Bytes.Length), quota, ct)) return (false, "storage_full", null); // checked before anything is stored
