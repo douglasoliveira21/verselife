@@ -26,7 +26,7 @@ Escolha um horário sem jogadores: quem estiver numa ilha cai quando o serviço 
 
 ### Texto para "o que mudou"
 
-> Andar e correr sem escorregar. Pulos, quedas e pousos novos. Agachar (C) e sentar em objetos e no chão (X). Voo novo, com voo rápido segurando Shift. Atualize para entrar nas ilhas.
+> Andar e correr sem escorregar. Pulos, quedas e pousos novos. Agachar (C), sentar no chão (X) e sentar em objetos (clique no objeto). Voo novo, com voo rápido segurando Shift. Atualize para entrar nas ilhas.
 
 ## Se algo der errado
 
