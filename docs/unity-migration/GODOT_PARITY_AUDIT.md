@@ -772,3 +772,9 @@ A pedido do dono, a interface do cliente Unity **deixou de imitar a do Godot** e
 
 ### Auditoria de locomoção e atmosfera (29/11/2026, sem mudança no jogo)
 - Leitura do movimento, rede, animações, câmera, assentos, céu, luz, mar e ambiente por ilha; passada de cada animação medida nos arquivos; fotos do céu em `docs/design/atmosfera/antes/`; desempenho na 0.7.5 (86 a 95 FPS, RTX 2060 SUPER, corpos simples), autoteste 405; pesquisa de recursos gratuitos. Nada foi baixado nem importado. Relatório: [AUDITORIA.md](../locomocao-atmosfera/AUDITORIA.md).
+
+### Feito: locomoção, Fase 2 (29/11/2026, branch `locomocao-atmosfera`, não publicado)
+- **Feito:** andar e correr misturados em fase com ritmo e passada medidos no corpo; pés travados com IK de duas juntas sobre o terreno; costas, lado, partida, parada, giro no lugar, inclinação, cabeça na curva, respiração; sentar no chão sem flutuar; 18 animações CC0 do Universal Animation Library (em uso só a segunda pose de espera). Só o jogo.
+- **Verificado:** EditMode 303/303; autoteste do mundo no editor com janela (406); vídeo antes e depois e medições em `docs/locomocao-atmosfera/fase-2/` (pé em movimento contínuo: de 1,2–4,7 para até 0,02 m/s; quadril sentado de 0,50 para 0,11 m); 24 corpos completos +0,4 a 0,7 ms de processador.
+- **Não verificado:** jogo montado, FPS com corpos completos, verificação ao vivo, outra pessoa jogando. **Pior que antes:** deslizamento no instante de andar para correr (2,25 contra 1,10 m/s).
+

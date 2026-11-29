@@ -1,6 +1,6 @@
 # Locomoção dos avatares e atmosfera: auditoria (Fase 1)
 
-29/11/2026. Leitura do código, medições nesta máquina e pesquisa de recursos. **Nenhum código do jogo foi alterado.**
+29/11/2026. Leitura do código, medições nesta máquina e pesquisa de recursos. **Nenhum código do jogo foi alterado** nesta fase. Continuação: [Fase 2](FASE-2.md).
 
 ## 1. Resumo
 

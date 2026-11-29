@@ -349,7 +349,16 @@ A câmera segue a cabeça animada em todos os movimentos, só a cabeça some do 
 
 Pedido em 8 fases. Estado atual, problemas, os 55 estados, recursos gratuitos e decisões em [AUDITORIA.md](../locomocao-atmosfera/AUDITORIA.md).
 
-**Falta:** o dono decidir D1 a D8 do relatório e aprovar a Fase 2.
+**Decidido em 29/11/2026:** fases aprovadas, download do Universal Animation Library, assets gratuitos, protocolo novo com versão e validação quando preciso; nada pago, sem trocar o sistema de avatares.
+
+**Fase 2 (andar, correr, direções, giros, pés, sentar no chão) feita, só no jogo, não publicada:** [relatório, vídeo e medições](../locomocao-atmosfera/FASE-2.md).
+
+**Falta:**
+- Outros jogadores verem andar de costas e de lado: o protocolo precisa enviar a direção do corpo (publicar jogo **e** servidor de ilha juntos).
+- Animações que melhorariam: corrida de costas, passos laterais, giros no lugar, partida e parada (lista do Mixamo no relatório).
+- Deslizamento nas trocas bruscas (andar para correr, de costas para o lado, giro de 180°).
+- Benchmark de FPS com corpos completos no jogo montado.
+- Fases 3 em diante: pulos e quedas, agachar e assentos, voo, rede, horário da ilha, céu, sol, lua, desempenho e validação.
 
 ## 6. Build, distribuição e CI
 
