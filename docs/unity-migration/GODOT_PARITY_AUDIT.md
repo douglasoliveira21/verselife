@@ -799,3 +799,6 @@ A pedido do dono, a interface do cliente Unity **deixou de imitar a do Godot** e
 - **Verificado:** EditMode 315/315; pacote do jogo sem janela (6) e autoteste do mundo (410); ponta a ponta 13/13 no WSL com o pacote do servidor e a API de `origin/main`; o 0.7.5 é recusado pelo servidor novo.
 - **Não verificado:** FPS (medição inválida: outro jogo usava a placa de vídeo), Docker, Easypanel, UDP pela internet, instalação por cima e atualização pela produção.
 
+### Publicação da 0.8.0 conferida (29/11/2026, 18:09 UTC, de fora, sem entrar em conta)
+- **Jogo publicado:** 0.8.0 como última e mínima, SHA-256 e 99.548.935 bytes iguais aos do instalador testado; o 0.7.5 responde 404; API saudável e painel respondendo; sem texto do que mudou. O arquivo não foi baixado.
+- **Servidor de ilha NÃO atualizado:** a porta UDP 7800 respondeu duas vezes protocolo 12. O jogo 0.8.0 (protocolo 13) não entra em ilha até o serviço das ilhas passar a usar o pacote novo.
