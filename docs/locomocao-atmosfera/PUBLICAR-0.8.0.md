@@ -1,6 +1,6 @@
 # Publicar a 0.8.0 (avatar: andar, pular, agachar, sentar e voar)
 
-Preparado em 29/11/2026. **Nada foi enviado nem publicado.** Leva as Fases 2 a 5.
+Preparado em 29/11/2026. Leva as Fases 2 a 5. **Situação em 29/11/2026, 18:09 UTC:** o jogo foi publicado; o servidor de ilha ainda respondia protocolo 12.
 
 **O servidor de ilha e o jogo têm de ser publicados na mesma hora:** o protocolo passou a 13 e um não conversa com o outro na versão anterior (o jogo 0.7.5 recebe "Versão do protocolo incompatível"). A **API, o painel e o banco não mudam**; não é preciso fazer push para publicar.
 
@@ -53,4 +53,4 @@ Escolha um horário sem jogadores: quem estiver numa ilha cai quando o serviço 
 
 ## Depois de publicar
 
-- O trabalho está no branch `locomocao-atmosfera` (a versão 0.8.0 foi commitada nele). Falta levá-lo ao `main` e fazer o push, quando você pedir; o `main` já tinha 3 commits não enviados.
+- O trabalho foi levado ao `main` e enviado ao GitHub em 29/11/2026. O envio **não** troca o servidor de ilha: ele vem do pacote indicado em `SERVER_URL`.
