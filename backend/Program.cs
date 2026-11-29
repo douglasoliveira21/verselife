@@ -46,7 +46,7 @@ builder.Services.AddSingleton<IObjectStore>(services =>
 {
     var storage = services.GetRequiredService<AssetStorageOptions>();
     if (!storage.UsesS3) return new LocalObjectStore(storage.LocalRoot);
-    var s3 = new S3ObjectStore(storage, new HttpClient { Timeout = TimeSpan.FromSeconds(60) }, services.GetRequiredService<TimeProvider>());
+    var s3 = new S3ObjectStore(storage, new HttpClient { Timeout = TimeSpan.FromSeconds(60) }, services.GetRequiredService<TimeProvider>(), new HttpClient { Timeout = TimeSpan.FromMinutes(15) });
     try { s3.EnsureBucketAsync(CancellationToken.None).GetAwaiter().GetResult(); }
     catch (Exception exception) { services.GetRequiredService<ILogger<S3ObjectStore>>().LogWarning(exception, "Object storage bucket check failed; uploads will fail until it is reachable"); }
     return s3;
@@ -54,6 +54,7 @@ builder.Services.AddSingleton<IObjectStore>(services =>
 builder.Services.AddSingleton<AssetStorageService>();
 builder.Services.AddSingleton<NotificationHub>();
 builder.Services.AddSingleton(builder.Configuration.GetSection("ClientRelease").Get<LifeVerse.Api.Modules.Platform.ClientReleaseOptions>() ?? new LifeVerse.Api.Modules.Platform.ClientReleaseOptions());
+builder.Services.AddSingleton(services => new LifeVerse.Api.Modules.Platform.ClientReleaseStore(services.GetRequiredService<IObjectStore>(), services.GetRequiredService<TimeProvider>(), services.GetRequiredService<LifeVerse.Api.Modules.Platform.ClientReleaseOptions>()));
 builder.Services.AddSingleton(builder.Configuration.GetSection("LuaRuntime").Get<LuaRuntimeOptions>() ?? new LuaRuntimeOptions());
 builder.Services.AddSingleton<LuaSandboxService>();
 builder.Services.AddSingleton<ScriptMessagingService>();

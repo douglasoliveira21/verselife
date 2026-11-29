@@ -32,7 +32,7 @@ svg{width:100%;height:120px;display:block}svg rect{fill:var(--accent);opacity:.8
 </style></head><body>
 <div id="login"><div class="card"><h2>LifeVerse · Administração</h2><p class="muted">Digite o token de acesso da sua conta de administrador e o token MFA do servidor. Eles ficam só na memória desta página.</p>
 <div class="row"><label>Token de acesso<input id="tok" type="password" autocomplete="off"></label></div><div class="row"><label>Token MFA<input id="mfa" type="password" autocomplete="off"></label></div><button class="primary" id="enter">Entrar</button><p id="loginmsg" class="muted"></p></div></div>
-<div id="app"><aside><h1>LifeVerse Admin</h1><button class="nav on" data-v="dash">Dashboard</button><button class="nav" data-v="users">Usuários</button><button class="nav" data-v="groups">Grupos</button><button class="nav" data-v="logs">Logs</button><button class="nav" data-v="islands">Ilhas</button><button class="nav" data-v="mod">Moderação</button><button class="nav" data-v="eco">Economia</button><hr style="border-color:#2f3b44"><button class="nav" id="out">Sair</button></aside>
+<div id="app"><aside><h1>LifeVerse Admin</h1><button class="nav on" data-v="dash">Dashboard</button><button class="nav" data-v="users">Usuários</button><button class="nav" data-v="groups">Grupos</button><button class="nav" data-v="logs">Logs</button><button class="nav" data-v="islands">Ilhas</button><button class="nav" data-v="mod">Moderação</button><button class="nav" data-v="eco">Economia</button><button class="nav" data-v="release">Versão do jogo</button><hr style="border-color:#2f3b44"><button class="nav" id="out">Sair</button></aside>
 <main id="view"></main></div><div id="msg"></div>
 <script>
 "use strict";
@@ -53,7 +53,7 @@ async function ask(title,fields,confirmText){return new Promise(res=>{const inpu
  fields.map(f=>{const i=f.type==="select"?el("select",{},f.options.map(o=>el("option",{value:o[0]},o[1]))):el("input",{type:f.type||"text",placeholder:f.placeholder||"",autocomplete:"off"});inputs[f.name]=i;return el("div",{class:"row"},el("label",{},f.label,i))}),
  el("div",{class:"row"},el("button",{class:"primary",onclick:()=>{const v={};for(const f of fields)v[f.name]=inputs[f.name].value;back.remove();box.remove();res(v)}},confirmText||"Confirmar"),el("button",{onclick:()=>{back.remove();box.remove();res(null)}},"Cancelar")));
  const back=el("div",{style:"position:fixed;inset:0;background:#000a;z-index:9"});document.body.append(back,box);const first=box.querySelector("input,select");if(first)first.focus()})}
-const nav=v=>{document.querySelectorAll("aside .nav[data-v]").forEach(b=>b.classList.toggle("on",b.dataset.v===v));({dash,users,groups,logs,islands,mod,eco})[v]()};
+const nav=v=>{document.querySelectorAll("aside .nav[data-v]").forEach(b=>b.classList.toggle("on",b.dataset.v===v));({dash,users,groups,logs,islands,mod,eco,release})[v]()};
 // ---- dashboard
 async function dash(){const v=$("#view");v.replaceChildren(el("h2",{},"Dashboard"),el("p",{class:"muted"},"Carregando…"));
  try{const o=await api("panel/overview");const u=o.users,i=o.islands,c=o.content,s=o.social,e=o.economy;
@@ -119,6 +119,38 @@ async function logs(){const v=$("#view");const tabs=el("div",{class:"tabs"},[["a
 async function islands(){const v=$("#view");v.replaceChildren(el("h2",{},"Ilhas"),el("p",{class:"muted"},"Carregando…"));try{const r=await api("islands");v.replaceChildren(el("h2",{},"Ilhas"),el("div",{class:"card"},table(["Ilha","Estado","Ação"],r.map(i=>({cells:[i.name,el("span",{class:"tag "+(i.runtimeState==="running"?"ok":"warn")},i.runtimeState),el("button",{class:i.runtimeState==="suspended"?"primary":"warn",onclick:async()=>{if(!confirm((i.runtimeState==="suspended"?"Reativar":"Suspender")+" a ilha "+i.name+"?"))return;try{await api("islands/"+i.id+(i.runtimeState==="suspended"?"/resume":"/suspend"),"POST");say("Feito.");islands()}catch(x){say(x.message)}}},i.runtimeState==="suspended"?"Reativar":"Suspender")]}))))) }catch(x){v.replaceChildren(el("h2",{},"Ilhas"),el("p",{class:"out"},x.message))}}
 async function mod(){const v=$("#view");v.replaceChildren(el("h2",{},"Moderação"),el("p",{class:"muted"},"Carregando…"));try{const r=await api("moderation");v.replaceChildren(el("h2",{},"Moderação · denúncias abertas"),el("div",{class:"card"},r.length?table(["Quando","Motivo","Denunciado","Decidir"],r.map(x=>({cells:[when(x.createdAt),x.reason,x.reportedUserId?el("button",{onclick:()=>user(x.reportedUserId)},short(x.reportedUserId)):"—",el("span",{},["dismissed","actioned","escalated"].map(d=>el("button",{style:"margin-right:6px",onclick:async()=>{const n=prompt("Anotação (obrigatória):");if(!n)return;try{await api("moderation/"+x.id+"/decide","POST",{decision:d,notes:n});say("Decisão registrada.");mod()}catch(e){say(e.message)}}},d==="dismissed"?"Arquivar":d==="actioned"?"Agir":"Escalar"))) ]}))):el("p",{class:"muted"},"Nenhuma denúncia aberta.")))}catch(x){v.replaceChildren(el("h2",{},"Moderação"),el("p",{class:"out"},x.message))}}
 function eco(){location.href="/admin/economia"}
+// ---- game version: the installer goes in parts, so no proxy cuts a large upload
+const mb=n=>(n/1048576).toLocaleString("pt-BR",{maximumFractionDigits:1})+" MB";
+async function sendInstaller(file,progress){const id=(await api("releases/uploads","POST")).uploadId,part=8*1024*1024;let at=0,failures=0;
+ while(at<file.size){let r=null;try{r=await fetch("/api/v1/admin/releases/uploads/"+id+"?offset="+at,{method:"PUT",headers:{Authorization:"Bearer "+TOKEN,"X-Admin-MFA":MFA,"Content-Type":"application/octet-stream"},body:file.slice(at,at+part)})}catch{}
+  if(r&&(r.ok||r.status===409)){at=(await r.json()).received;failures=0;progress(at/file.size);continue}
+  if(r&&r.status===401){const t=prompt("O token de acesso venceu (vale 15 minutos). Cole um token novo para continuar o envio:");if(!t)throw new Error("Envio interrompido.");TOKEN=t.trim();continue}
+  if(r&&r.status<500)throw new Error("O servidor recusou o envio (erro "+r.status+").");
+  if(++failures>=5)throw new Error("A conexão falhou várias vezes. Tente de novo.");await new Promise(s=>setTimeout(s,1500*failures));try{at=(await api("releases/uploads/"+id)).received}catch{}}
+ return id}
+async function release(){const v=$("#view");v.replaceChildren(el("h2",{},"Versão do jogo"),el("p",{class:"muted"},"Carregando…"));
+ try{const r=await api("releases"),p=r.published;
+  const now=el("div",{class:"card"},el("h3",{},"No ar agora"),
+   p?el("div",{class:"grid"},stat("Versão",p.version),stat("Menor versão que entra",p.minimum||"qualquer"),stat("Instalador",mb(p.size)),stat("Publicada em",when(p.publishedAt))):el("p",{class:"muted"},"Nada publicado por aqui. O jogo segue a configuração do servidor: versão "+(r.configured.latest||"—")+", mínima "+(r.configured.minimum||"—")+"."),
+   p&&p.notes?el("p",{},p.notes):null,p?el("p",{},el("code",{},"SHA-256 "+p.sha256)):null,
+   p?el("button",{class:"bad",onclick:async()=>{if(!confirm("Retirar a versão "+p.version+"? O jogo volta a seguir a configuração do servidor."))return;try{await api("releases/current","DELETE");say("Publicação retirada.");release()}catch(x){say(x.message)}}},"Retirar esta publicação"):null);
+  const file=el("input",{type:"file",accept:".exe"}),version=el("input",{placeholder:"0.7.1",autocomplete:"off"}),notes=el("textarea",{rows:"3",maxlength:"1000",placeholder:"O que mudou (aparece na tela de atualização)"});
+  const must=el("select",{},[["yes","Obrigatória: ninguém entra sem atualizar"],["no","Opcional: o jogo só avisa"]].map(o=>el("option",{value:o[0]},o[1])));
+  file.addEventListener("change",()=>{const m=file.files[0]&&file.files[0].name.match(/(\d+\.\d+\.\d+)/);if(m)version.value=m[1]});
+  const bar=el("progress",{max:"100",value:"0",style:"width:100%;display:none;margin-top:10px"}),state=el("p",{class:"muted"});
+  const send=el("button",{class:"primary"},"Enviar e publicar");
+  send.onclick=async()=>{const f=file.files[0],n=version.value.trim(),mandatory=must.value==="yes";
+   if(!f){say("Escolha o instalador (.exe).");return}if(!/^\d+\.\d+\.\d+$/.test(n)){say("A versão tem três números, como 0.7.1.");return}if(f.size>r.maxBytes){say("O arquivo passa de "+mb(r.maxBytes)+".");return}
+   if(!confirm("Publicar a versão "+n+(mandatory?" como OBRIGATÓRIA":" como opcional")+" para todos os jogadores?\n\nArquivo: "+f.name+" ("+mb(f.size)+")"))return;
+   send.disabled=true;bar.style.display="block";bar.value=0;
+   try{const id=await sendInstaller(f,x=>{bar.value=Math.round(x*100);state.textContent="Enviando… "+Math.round(x*100)+"% de "+mb(f.size)});state.textContent="Conferindo e publicando…";
+    await api("releases/uploads/"+id+"/publish","POST",{version:n,mandatory,notes:notes.value});say("Versão "+n+" publicada.");release()}
+   catch(x){state.textContent=x.message;say(x.message);send.disabled=false}};
+  v.replaceChildren(el("h2",{},"Versão do jogo"),now,el("div",{class:"card"},el("h3",{},"Publicar uma versão nova"),
+   el("div",{class:"row"},el("label",{},"Instalador (.exe)",file),el("label",{},"Versão do jogo que está no instalador",version),el("label",{},"Atualização",must)),
+   el("div",{class:"row"},el("label",{},"O que mudou",notes)),send,bar,state,
+   el("p",{class:"muted"},"A versão precisa ser a mesma com que o jogo foi gerado e maior que a atual. Quem já tem o jogo vê a tela de atualização na próxima abertura (ou em até um minuto, na tela de entrada).")))}
+ catch(x){v.replaceChildren(el("h2",{},"Versão do jogo"),el("p",{class:"out"},x.message))}}
 // ---- start
 async function start(){TOKEN=$("#tok").value.trim();MFA=$("#mfa").value;$("#loginmsg").textContent="Entrando…";try{await api("panel/overview");$("#login").style.display="none";$("#app").style.display="block";nav("dash")}catch(x){$("#loginmsg").textContent=x.message}}
 $("#enter").onclick=start;$("#mfa").addEventListener("keydown",e=>{if(e.key==="Enter")start()});document.querySelectorAll("aside .nav[data-v]").forEach(b=>b.onclick=()=>nav(b.dataset.v));$("#out").onclick=()=>{TOKEN="";MFA="";$("#app").style.display="none";$("#login").style.display="block";$("#tok").value="";$("#mfa").value=""};

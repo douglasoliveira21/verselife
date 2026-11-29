@@ -95,14 +95,19 @@ public sealed class ClientReleaseEndpointTests
     public void LongNotesAreCut() => Assert.Equal(1000, ClientReleaseEndpoints.Describe(new ClientReleaseOptions { Latest = "1.0.0", Notes = new string('x', 5000) }, null).Notes.Length);
 
     [Fact]
-    public void TheShippedConfigAnswersWithTheSameVersionAsTheClient()
+    public void TheShippedConfigNeverAsksForMoreThanTheClientOfThisRepository()
     {
         var root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../.."));
         var settings = File.ReadAllText(Path.Combine(root, "backend/appsettings.json"));
         var client = File.ReadAllText(Path.Combine(root, "unity/UnityClient/ProjectSettings/ProjectSettings.asset"));
         var clientVersion = System.Text.RegularExpressions.Regex.Match(client, @"(?m)^  bundleVersion: (\S+)").Groups[1].Value;
         Assert.NotEmpty(clientVersion);
-        Assert.Contains($"\"Latest\": \"{clientVersion}\"", settings);
-        Assert.Contains($"\"Minimum\": \"{clientVersion}\"", settings);
+        // new versions are published from the administration panel; the configuration only answers without one, and must never lock out the game this repository builds
+        Assert.True(ReleaseVersion.TryParse(clientVersion, out var built));
+        foreach (var key in new[] { "Latest", "Minimum" })
+        {
+            var configured = System.Text.RegularExpressions.Regex.Match(settings, $"\"{key}\": \"([^\"]*)\"").Groups[1].Value;
+            Assert.True(ReleaseVersion.TryParse(configured, out var asked), key); Assert.True(asked.CompareTo(built) <= 0, $"{key} {configured} > {clientVersion}");
+        }
     }
 }

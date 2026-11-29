@@ -32,7 +32,8 @@ public static class SigV4
     private static byte[] Hmac(byte[] key, string data) => HMACSHA256.HashData(key, Encoding.UTF8.GetBytes(data));
 }
 
-public sealed class S3ObjectStore(AssetStorageOptions options, HttpClient http, TimeProvider clock) : IObjectStore
+/// <param name="large">The client for large files (installers), which may take longer than an ordinary call; the ordinary one when not given.</param>
+public sealed class S3ObjectStore(AssetStorageOptions options, HttpClient http, TimeProvider clock, HttpClient? large = null) : IObjectStore
 {
     private readonly Uri _endpoint = new(options.Endpoint.TrimEnd('/'));
 
@@ -41,6 +42,15 @@ public sealed class S3ObjectStore(AssetStorageOptions options, HttpClient http, 
         using var request = Build(HttpMethod.Put, key, Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant());
         request.Content = new ByteArrayContent(bytes);
         using var response = await http.SendAsync(request, ct);
+        if (!response.IsSuccessStatusCode) throw new IOException($"Object storage refused the upload ({(int)response.StatusCode}): {await Truncated(response, ct)}");
+    }
+
+    /// The same from a file on disk, sent as it is read, so a large file never sits whole in memory.
+    public async Task PutFileAsync(string key, string path, string sha256, CancellationToken ct)
+    {
+        using var request = Build(HttpMethod.Put, key, sha256.ToLowerInvariant());
+        request.Content = new StreamContent(File.OpenRead(path), 1 << 17);   // disposed with the request
+        using var response = await (large ?? http).SendAsync(request, ct);
         if (!response.IsSuccessStatusCode) throw new IOException($"Object storage refused the upload ({(int)response.StatusCode}): {await Truncated(response, ct)}");
     }
 
@@ -111,6 +121,9 @@ public interface IObjectStore
 {
     Task PutAsync(string key, byte[] bytes, CancellationToken ct);
     Task<Stream?> OpenReadAsync(string key, CancellationToken ct);
+
+    /// Keeps a file that is on disk; <paramref name="sha256"/> is the hash of its bytes. A store that cannot stream it reads it whole.
+    async Task PutFileAsync(string key, string path, string sha256, CancellationToken ct) => await PutAsync(key, await File.ReadAllBytesAsync(path, ct), ct);
 }
 
 public sealed class LocalObjectStore(string root) : IObjectStore
@@ -120,6 +133,14 @@ public sealed class LocalObjectStore(string root) : IObjectStore
         var path = PathFor(key);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         await File.WriteAllBytesAsync(path, bytes, ct);
+    }
+
+    public async Task PutFileAsync(string key, string path, string sha256, CancellationToken ct)
+    {
+        var target = PathFor(key);
+        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+        await using var from = File.OpenRead(path); await using var to = File.Create(target);
+        await from.CopyToAsync(to, ct);
     }
 
     public Task<Stream?> OpenReadAsync(string key, CancellationToken ct)
