@@ -13,6 +13,8 @@ O jogo inclui os componentes abaixo, cada um sob a sua licenca.
 9. Avisos que acompanham as bibliotecas .NET
 10. Fraunces (fonte)
 11. Nunito Sans (fonte)
+12. Universal Animation Library, de Quaternius (animacoes)
+13. Animacoes Mixamo (Adobe)
 
 
 ==============================================================================
@@ -1988,3 +1990,25 @@ INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
 DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
+
+
+==============================================================================
+12. Universal Animation Library, de Quaternius (animacoes)
+==============================================================================
+
+CC0 1.0 Universal (CC0 1.0) Public Domain Dedication
+https://creativecommons.org/publicdomain/zero/1.0/
+
+"Universal Animation Library", versao Standard, por Quaternius
+(https://quaternius.itch.io/universal-animation-library). A CC0 nao exige
+credito; ele e dado aqui por cortesia.
+
+
+==============================================================================
+13. Animacoes Mixamo (Adobe)
+==============================================================================
+
+Parte das animacoes dos personagens veio do servico Mixamo, da Adobe
+(https://www.mixamo.com), cujos termos permitem usa-las sem royalties dentro
+de jogos. Elas fazem parte do jogo e nao devem ser extraidas e redistribuidas
+como arquivos avulsos.
