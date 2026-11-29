@@ -1,4 +1,4 @@
-# Island server image: the supervisor starts one Unity dedicated server process (LifeVerse Wire 12) per island that players are waiting for
+# Island server image: the supervisor starts one Unity dedicated server process (LifeVerse Wire 13) per island that players are waiting for
 # (it asks the API with ?engine=unity). The path of this file is what the production service builds. See docs/unity-migration/DEPLOY_UNITY_ISLANDS.md.
 #
 # The Unity Linux player needs glibc (Debian/Ubuntu); it does NOT run on Alpine. This base image is Debian.

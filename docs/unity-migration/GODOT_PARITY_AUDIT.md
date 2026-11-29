@@ -794,3 +794,8 @@ A pedido do dono, a interface do cliente Unity **deixou de imitar a do Godot** e
 - **Verificado:** EditMode 315/315; autoteste do mundo no editor com janela, sem fotos (411); servidor de ilha 69/69; API 2655 passam, 49 pulados (um teste de tempo falhou uma vez sob carga); vídeo em `docs/locomocao-atmosfera/fase-5/`. Biblioteca Shared recompilada.
 - **Não verificado:** jogo montado, servidor publicado, outra pessoa jogando, FPS.
 
+### Feito: preparação da 0.8.0 (29/11/2026, branch `locomocao-atmosfera`, não publicada)
+- **Feito:** versão 0.8.0; instalador, zip e pacote do servidor Linux em `artifacts/unity-0.8.0/` (com cópia do pacote anterior); teste de ponta a ponta com agachar, sentar e voar; o autoteste deixou de depender do número da versão; [roteiro de publicação](../locomocao-atmosfera/PUBLICAR-0.8.0.md).
+- **Verificado:** EditMode 315/315; pacote do jogo sem janela (6) e autoteste do mundo (410); ponta a ponta 13/13 no WSL com o pacote do servidor e a API de `origin/main`; o 0.7.5 é recusado pelo servidor novo.
+- **Não verificado:** FPS (medição inválida: outro jogo usava a placa de vídeo), Docker, Easypanel, UDP pela internet, instalação por cima e atualização pela produção.
+
