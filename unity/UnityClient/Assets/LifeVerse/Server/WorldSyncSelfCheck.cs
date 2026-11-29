@@ -741,7 +741,8 @@ namespace LifeVerse.Unity.Server
             api.Issue("appuser", true, 0, 0, "{}", stub.UserId); stub.EntryToken = "appuser"; stub.StartingAnswers = 0;
             var settingsFile = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "lv-app-settings-" + Guid.NewGuid() + ".json");
             var oneIsland = Guid.NewGuid(); stub.Routes["GET /api/v1/worlds/islands"] = "[{\"id\":\"" + oneIsland + "\",\"name\":\"Ilha do Sol\",\"category\":\"praia\"},{\"id\":\"" + island + "\",\"name\":\"Ilha de Teste\",\"category\":\"teste\"}]";
-            stub.Routes["GET /api/v1/client/release"] = "{\"latest\":\"0.9.0\",\"minimum\":\"0.8.0\",\"downloadUrl\":\"https://example.com/get\",\"notes\":\"x\"}";
+            // far above any real version: the entrance has to see this build as older, whatever its number
+            stub.Routes["GET /api/v1/client/release"] = "{\"latest\":\"99.0.1\",\"minimum\":\"99.0.0\",\"downloadUrl\":\"https://example.com/get\",\"notes\":\"x\"}";
             var app = new GameObject("App").AddComponent<LifeVerse.Unity.UI.GameApp>(); app.SettingsPath = settingsFile; var savedLoginFile = settingsFile + ".login"; LifeVerse.Unity.UI.SavedLogin.Clear(savedLoginFile); app.SavedLoginPath = savedLoginFile; app.LiveAddress = stub.Live.Url; app.Begin(stub.Url, new LifeVerse.Unity.UI.UserSettings { AutoScale = false });
             yield return null; yield return null;
             yield return Until(() => app.Login.IslandCount == 2, "a lista de ilhas chegar à tela de entrada"); _checks++;
@@ -760,20 +761,20 @@ namespace LifeVerse.Unity.Server
             // the screen of the required version covers the entrance: one press downloads the installer, checks it, runs it and closes the game
             {
                 Expect(app.UpdateShown && app.Updating.Required && app.Updating.TitleText.Contains("obrigatória") && app.Updating.Browser.style.display == UnityEngine.UIElements.DisplayStyle.Flex, "a tela de atualização obrigatória cobre a entrada; sem instalador, oferece o navegador: " + (app.UpdateShown ? app.Updating.Status : "sem tela")); _checks++;
-                var upBytes = new byte[300000]; new System.Random(5).NextBytes(upBytes); upBytes[0] = (byte)'M'; upBytes[1] = (byte)'Z'; var upPath = "/api/v1/client/download/LifeVerse-Setup-0.9.0.exe"; stub.Binary[upPath] = upBytes;
+                var upBytes = new byte[300000]; new System.Random(5).NextBytes(upBytes); upBytes[0] = (byte)'M'; upBytes[1] = (byte)'Z'; var upPath = "/api/v1/client/download/LifeVerse-Setup-99.0.1.exe"; stub.Binary[upPath] = upBytes;
                 string upSha; using (var sha = System.Security.Cryptography.SHA256.Create()) upSha = BitConverter.ToString(sha.ComputeHash(upBytes)).Replace("-", "").ToLowerInvariant();
-                string UpRelease(string checksum, string minimum) => "{\"latest\":\"0.9.0\",\"minimum\":\"" + minimum + "\",\"downloadUrl\":\"" + stub.Url.TrimEnd('/') + upPath + "\",\"notes\":\"Fotos grandes no perfil, na ilha e na busca.\\nAtualização automática.\",\"sha256\":\"" + checksum + "\"}";
+                string UpRelease(string checksum, string minimum) => "{\"latest\":\"99.0.1\",\"minimum\":\"" + minimum + "\",\"downloadUrl\":\"" + stub.Url.TrimEnd('/') + upPath + "\",\"notes\":\"Fotos grandes no perfil, na ilha e na busca.\\nAtualização automática.\",\"sha256\":\"" + checksum + "\"}";
                 var upStarted = new System.Collections.Generic.List<string>(); var upQuits = 0; var upFolder = System.IO.Path.Combine(Application.temporaryCachePath, "lv-update-check-" + Guid.NewGuid());
                 app.StartInstaller = path => { upStarted.Add(path); return true; }; app.QuitGame = () => upQuits++; app.UpdateFolder = upFolder;
-                stub.Routes["GET /api/v1/client/release"] = UpRelease(new string('0', 64), "0.8.0"); app.Updating.RemoveFromHierarchy(); app.CheckRelease();
+                stub.Routes["GET /api/v1/client/release"] = UpRelease(new string('0', 64), "99.0.0"); app.Updating.RemoveFromHierarchy(); app.CheckRelease();
                 yield return Until(() => app.UpdateShown && app.UpdateInfo.CanDownload && app.Updating.Primary.text == "Atualizar agora", "a tela oferecer a atualização: " + app.UpdateInfo.Status); _checks++; yield return Snap("ui-update-required");
                 app.Updating.Press(); yield return Until(() => app.Updating.Status.Contains("não confere"), "um arquivo que não confere é recusado: " + app.Updating.Status, 20f);
-                Expect(upStarted.Count == 0 && upQuits == 0 && app.Updating.Primary.text == "Tentar de novo" && !System.IO.File.Exists(System.IO.Path.Combine(upFolder, "LifeVerse-Setup-0.9.0.exe")), "nada é executado e o arquivo é apagado"); _checks++; yield return Snap("ui-update-failed");
-                stub.Routes["GET /api/v1/client/release"] = UpRelease(upSha, "0.8.0"); app.CheckRelease(); yield return Until(() => app.UpdateInfo.Sha256 == upSha, "a assinatura certa chegar"); app.OpenUpdate();
+                Expect(upStarted.Count == 0 && upQuits == 0 && app.Updating.Primary.text == "Tentar de novo" && !System.IO.File.Exists(System.IO.Path.Combine(upFolder, "LifeVerse-Setup-99.0.1.exe")), "nada é executado e o arquivo é apagado"); _checks++; yield return Snap("ui-update-failed");
+                stub.Routes["GET /api/v1/client/release"] = UpRelease(upSha, "99.0.0"); app.CheckRelease(); yield return Until(() => app.UpdateInfo.Sha256 == upSha, "a assinatura certa chegar"); app.OpenUpdate();
                 app.Updating.Press(); app.Updating.Press(); yield return Until(() => upQuits == 1, "baixar, conferir, instalar e fechar o jogo: " + app.Updating.Status, 20f);
                 Expect(upStarted.Count == 1 && System.IO.File.ReadAllBytes(upStarted[0]).SequenceEqual(upBytes) && app.Updating.Busy, "o instalador certo é executado uma vez só"); _checks++; yield return Snap("ui-update-installing");
                 app.Updating.RemoveFromHierarchy(); stub.Routes["GET /api/v1/client/release"] = UpRelease(upSha, "0.1.0");
-                app.Updating.Describe(false, "0.7.0", "0.9.0", "", app.CloseUpdate); app.CheckRelease(); yield return Until(() => app.UpdateInfo.Status == LifeVerse.Shared.Updates.UpdateStatus.Available && app.Login.InstallShown, "uma versão opcional é só um aviso");
+                app.Updating.Describe(false, "0.7.0", "99.0.1", "", app.CloseUpdate); app.CheckRelease(); yield return Until(() => app.UpdateInfo.Status == LifeVerse.Shared.Updates.UpdateStatus.Available && app.Login.InstallShown, "uma versão opcional é só um aviso");
                 Expect(!app.UpdateShown, "a versão opcional não cobre a entrada"); app.OpenUpdate(); Expect(app.UpdateShown && !app.Updating.Required && app.Updating.Leave.text == "Depois" && app.Updating.TitleText.Contains("disponível"), "aberta pela pessoa, a tela deixa para depois"); _checks++; yield return Snap("ui-update-optional");
                 app.CloseUpdate(); Expect(!app.UpdateShown, "\"Depois\" fecha a tela");
                 // the installer ran but the same version is still waiting: the person is told, instead of going round in silence; and without the permission the game stays open
@@ -782,7 +783,7 @@ namespace LifeVerse.Unity.Server
                 Expect(upQuits == 1 && app.Updating.Primary.text == "Tentar de novo", "o jogo não fecha sem o instalador ter começado"); _checks++; app.CloseUpdate();
                 try { System.IO.Directory.Delete(upFolder, true); } catch (System.IO.IOException) { }
             }
-            app.UpdateInfo.Apply(200, "{\"latest\":\"0.9.0\",\"minimum\":\"0.1.0\"}"); Expect(!app.UpdateInfo.Required && app.UpdateInfo.Status == LifeVerse.Shared.Updates.UpdateStatus.Available, "com o mínimo abaixo da versão a entrada é liberada"); _checks++;
+            app.UpdateInfo.Apply(200, "{\"latest\":\"99.0.1\",\"minimum\":\"0.1.0\"}"); Expect(!app.UpdateInfo.Required && app.UpdateInfo.Status == LifeVerse.Shared.Updates.UpdateStatus.Available, "com o mínimo abaixo da versão a entrada é liberada"); _checks++;
             app.Login.User.value = "dono"; app.Login.Password.value = "errada"; app.Login.Island.value = island.ToString(); app.Login.Submit();
             yield return Until(() => !app.Login.Busy, "a recusa da senha errada voltar à tela");
             Expect(app.Current == LifeVerse.Unity.UI.GameApp.Phase.Login && app.Login.Status.text.Contains("incorretos"), "senha errada: fica na tela de entrada com a mensagem em português: " + app.Login.Status.text); _checks++;

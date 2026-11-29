@@ -33,6 +33,24 @@ namespace LifeVerse.Unity.Server
 
         private static IEnumerator Until(Func<bool> condition, float seconds) { var end = Time.realtimeSinceStartup + seconds; while (!condition() && Time.realtimeSinceStartup < end) yield return null; }
 
+        /// <summary>Crouching, sitting, a refused seat and fast flight, each judged by what the island itself says in its snapshots.</summary>
+        private IEnumerator Postures(GameApp app)
+        {
+            var player = app.Player; var island = default(Vector3); var heard = 0; var refusal = "";
+            app.Client.SnapshotReceived += snapshot => { foreach (var one in snapshot.Players) if (one.PeerId == app.Client.SelfPeerId) { island = new Vector3(one.X, one.Y, one.Z); heard++; } };
+            app.Client.SeatRejected += code => refusal = code;
+            player.Scripted = () => new PlayerInputSample { Descend = true }; yield return Until(() => player.ServerPosture == NetworkPosture.Crouching, 8f); Record("crouch", player.ServerPosture == NetworkPosture.Crouching, player.ServerPosture.ToString());
+            player.Scripted = () => default; yield return Until(() => player.ServerPosture == NetworkPosture.Standing, 8f); Record("stand", player.ServerPosture == NetworkPosture.Standing, player.ServerPosture.ToString());
+            player.RequestSit(); yield return Until(() => player.ServerPosture == NetworkPosture.SeatedGround, 8f); Record("sit_ground", player.ServerPosture == NetworkPosture.SeatedGround, player.ServerPosture.ToString());
+            yield return new WaitForSeconds(.5f); player.StandUp(); yield return Until(() => player.ServerPosture == NetworkPosture.Standing, 8f); Record("get_up", player.ServerPosture == NetworkPosture.Standing, player.ServerPosture.ToString());
+            yield return new WaitForSeconds(.5f); var asked = player.SitOnObject(Guid.NewGuid()); yield return Until(() => refusal.Length > 0, 8f); Record("seat_refused", asked && refusal == "not_found", refusal);
+            player.RequestFlight(); player.Scripted = () => new PlayerInputSample { Forward = 1f, Fast = true }; yield return new WaitForSeconds(1.5f);
+            var from = island; var since = Time.realtimeSinceStartup; var before = heard; yield return new WaitForSeconds(1.5f);
+            var speed = new Vector2(island.x - from.x, island.z - from.z).magnitude / (Time.realtimeSinceStartup - since);
+            Record("fly_fast", heard > before && speed > AuthoritativeMovement.FlyFastSpeed - 2f && speed < AuthoritativeMovement.FlyFastSpeed + 2f, speed.ToString("0.0") + " m/s at the island, error " + player.LastError.ToString("0.00") + " m");
+            player.Scripted = () => default; player.RequestFlight(); yield return Until(() => !player.State.Flying && (player.State.Grounded || player.State.Swimming), 20f); Record("land", !player.State.Flying, player.State.Swimming ? "in the sea" : "on the ground");
+        }
+
         private IEnumerator Start()
         {
             Application.targetFrameRate = 60; var folder = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "lifeverse-e2e-" + Guid.NewGuid().ToString("N")); System.IO.Directory.CreateDirectory(folder);
@@ -58,6 +76,7 @@ namespace LifeVerse.Unity.Server
                     var moved = Vector3.Distance(app.Player.GamePosition, from); Record("walk", moved > 1f, moved.ToString("0.0") + " m");
                     var words = "teste e2e " + UnityEngine.Random.Range(1000, 9999); var heard = false; app.Client.ChatReceived += message => { if (message.Message.Contains(words)) heard = true; };
                     Record("chat_sent", app.Client.SendChat(words)); yield return Until(() => heard, 10f); Record("chat_back", heard, words);
+                    yield return Postures(app);
                 }
                 app.BackToLogin();
             }
