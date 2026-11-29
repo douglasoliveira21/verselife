@@ -718,3 +718,57 @@ A pedido do dono, a interface do cliente Unity **deixou de imitar a do Godot** e
 - **Testes trocados:** os das duas páginas antigas saíram junto com elas; as mesmas regras (nada como HTML, nada secreto guardado, motivo nas mudanças) são conferidas nos arquivos do painel novo.
 - **Verificado:** API com PostgreSQL local 2.694 de 2.695 (o restante, teste de carga de scripts, passa sozinho); painel num navegador contra a API real local, com os cabeçalhos de segurança do modelo do nginx: login errado e certo, renovação da sessão ao recarregar, troca de senha, conta comum sem acesso à administração, código MFA errado e certo, envio de moedas, publicação de um instalador de teste de 20 MB, largura de celular; script de início do contêiner com endereços válidos e recusados.
 - **Não verificado:** imagem Docker e nginx de verdade; produção; abas de uso raro (decidir denúncia, suspender ilha, bloquear conta, comprovante) foram escritas e não acionadas no navegador.
+
+### Conferência da implantação do painel (28/11/2026, de fora, sem entrar em conta)
+- **API publicada:** `/health` 200; `/admin` e `/admin/economia` redirecionam para `https://admin.lifeverse.euporiagames.com/`; `/api/v1/admin/status`, `/admin/verify` e `/auth/password` recusam sem login (401); o navegador é aceito a partir do endereço do painel (preflight com GET, POST, PUT, PATCH, DELETE e o cabeçalho MFA) e não de outro endereço.
+- **Painel:** o nome aponta para o mesmo servidor, mas o HTTPS entrega o certificado próprio do Easypanel (`CN=Easypanel`), que o navegador recusa; o da API é Let's Encrypt válido. Páginas, cabeçalhos e arquivos do painel **não** foram conferidos.
+
+### Pacote 0.7.1 e painel publicado (28/11/2026)
+- **Painel:** certificado Let's Encrypt válido, `/health` 200, `config.js` com o endereço da API, cabeçalhos de segurança presentes e as 15 páginas/scripts, 5 letras, fundo e ícone iguais aos do repositório. Não se entrou em nenhuma conta.
+- **Jogo 0.7.1:** build Mono sem erros; zip extraído passou na verificação sem janela (6) e no autoteste do mundo com janela (404); testes EditMode 293 de 293; instalador gerado, não assinado, com a versão 0.7.1 lida do mesmo modo que a API lê. **Não** instalado nem publicado.
+
+### Publicação da 0.7.1 conferida (28/11/2026, de fora, sem entrar em conta)
+- `/api/v1/client/release` responde 0.7.1 como última e mínima (obrigatória), link `https` e o mesmo SHA-256 do instalador gerado aqui (`2967cf5e…e832d`), sem texto do que mudou.
+- O link de download responde 200 com 99.016.430 bytes, o tamanho do arquivo local; outro nome responde 404. Só os cabeçalhos foram lidos: o arquivo guardado não foi baixado.
+- **Não** verificado: instalar, e um jogo 0.7.0 atualizando.
+
+### Feito: primeira pessoa em todos os movimentos (28/11/2026)
+- **Causas:** a câmera ficava a 1,62 m dos pés fosse qual fosse a pose (voando, caindo ou nadando via-se as próprias costas; flutuando, o interior do corpo); a estabilização atrasava a câmera no mundo (correndo, cerca de 0,4 m atrás); encolher o pescoço puxava o peito para uma cúpula sob os olhos; na natação o corpo ficava submerso e o mar desenhava espuma branca sobre ele.
+- **Feito:** os olhos seguem o osso da cabeça (`AvatarView.EyeOffset`), estabilizados em relação aos pés, avançam ao olhar para baixo e, nadando na superfície, ficam acima das ondas; só a cabeça é escondida; o corpo que nada é desenhado mais alto (vale também para quem vê de fora); o mar recebe a altura do terreno, só faz espuma no raso e mostra membros submersos escurecidos.
+- **Verificado:** fotos dos 12 movimentos antes e depois, olhando à frente, para baixo e de fora, mais momentos de andar, correr e nadar (`FirstPersonShots`, `-lifeverse-fp-shots`); testes EditMode 297 de 297 (4 novos); autoteste do mundo no editor, com janela, 404.
+- **Não verificado:** jogar à mão; o corpo simples e corpos enviados por jogadores só por teste, sem foto; verificação ao vivo (a API não mudou); o jogo montado.
+
+### Pacote 0.7.2 (29/11/2026)
+- Build Mono sem erros; zip extraído passou na verificação sem janela (6) e no autoteste do mundo com janela (404); fotos de primeira pessoa tiradas pelo jogo montado iguais às do editor; testes EditMode 297 de 297 (no editor, antes de mudar o número da versão); instalador não assinado, com a versão 0.7.2 lida do mesmo modo que a API lê.
+- O autoteste falhou duas vezes antes de passar, no passo que clica no chão ("Sobre este terreno"); a 0.7.1 e a própria 0.7.2 passaram em seguida.
+- **Não** instalado, publicado nem jogado à mão.
+
+### Corrigido: atualização que não instalava (29/11/2026)
+- **Visto no computador do dono:** instalador 0.7.2 baixado com o SHA-256 publicado; jogo encerrado; nenhuma sessão do Restart Manager (a instalação da véspera deixou a sua), nenhum bloqueio de integridade de código desde então; versão instalada ainda 0.7.1. O manifesto do instalador é `asInvoker`: a elevação vinha depois.
+- **Hipótese:** pedido de permissão feito por um processo sem janela em primeiro plano. Não foi reproduzida com o registro do instalador, que não existia.
+- **Feito:** o jogo inicia o instalador com `runas` e `/LOG`; sem permissão não fecha; avisa quando uma tentativa não instalou; o instalador reabre o jogo pelo Explorer, sem elevação.
+- **Verificado:** instalador compila; testes EditMode 297 de 297; autoteste do mundo com as verificações novas da tela. **Não** verificado: o pedido de permissão e a instalação de verdade.
+
+### Pacote 0.7.3 (29/11/2026)
+- Build Mono sem erros; zip extraído passou na verificação sem janela (6) e no autoteste do mundo com janela (406); instalador não assinado, com a versão 0.7.3 lida como a API lê; testes EditMode 297 de 297 (antes dos ajustes no autoteste).
+- **Autoteste:** a falha repetida em "Sobre este terreno" tinha `focused=False` e o menu do chão ainda aberto: sem a janela na frente o clique não chegava à interface. A primeira explicação (mouse de verdade em uso) não bastava; o mouse do computador continua desligado no trecho, e agora há o caminho para a janela atrás (nesta execução aprovada a janela estava na frente: esse caminho ainda não foi exercitado).
+- **Não** instalado nem publicado.
+
+### Publicação da 0.7.3 conferida (29/11/2026, de fora, sem entrar em conta)
+- Anunciada como última e mínima, link `https`, SHA-256 igual ao do instalador gerado aqui, 99.019.264 bytes; o instalador anterior responde 404; sem texto do que mudou. O arquivo não foi baixado.
+
+### Corrigido de fato: instalador em pasta de integridade baixa (29/11/2026)
+- **Visto:** o instalador rodado pelo dono, com os argumentos do jogo e `/LOG`, fora do jogo, não instalou nem criou o registro; arquivo íntegro, sem bloqueio nem detecção do Windows. `icacls` mostrou `Nível Obrigatório Baixo` herdado de `AppData\LocalLow`; `whoami` copiado para a pasta rodou como `S-1-16-4096`, e da pasta temporária como `S-1-16-8192`; da pasta nova, `S-1-16-8192`.
+- **Feito:** `UpdateDownloader.DefaultFolder` em `%LOCALAPPDATA%\LifeVerse\updates`.
+- **Verificado:** testes EditMode 298 de 298; pacote 0.7.5 com verificação sem janela e autoteste do mundo (406), desta vez também pelo caminho da janela atrás. **Não** verificado: uma atualização instalando de ponta a ponta.
+
+### Atualização de ponta a ponta vista funcionando (29/11/2026)
+- Primeira tentativa com a 0.7.4: o instalador foi baixado na pasta nova e **não começou** (jogo aberto, sem registro); era o verbo `runas`, retirado. O erro exato não foi registrado; o jogo agora o grava no seu log.
+- Segunda: 10:59 jogo 0.7.4 aberto; instalador 0.7.5 em execução às 11:00:50; 11:01:04 instalada a 0.7.5; 11:01:06 o jogo instalado abriu pelo Explorer (sem elevação). Servidor de teste local, sem tocar na produção.
+- Pacote 0.7.5 final: testes EditMode 298 de 298; verificação sem janela e autoteste do mundo (406).
+
+### Publicação da 0.7.5 conferida (29/11/2026, de fora, sem entrar em conta)
+- Anunciada como última e mínima, link `https`, SHA-256 igual ao do instalador testado aqui, 99.017.639 bytes; o instalador anterior responde 404; painel, página de download e API respondendo; sem texto do que mudou. O arquivo não foi baixado.
+
+### Auditoria de locomoção e atmosfera (29/11/2026, sem mudança no jogo)
+- Leitura do movimento, rede, animações, câmera, assentos, céu, luz, mar e ambiente por ilha; passada de cada animação medida nos arquivos; fotos do céu em `docs/design/atmosfera/antes/`; desempenho na 0.7.5 (86 a 95 FPS, RTX 2060 SUPER, corpos simples), autoteste 405; pesquisa de recursos gratuitos. Nada foi baixado nem importado. Relatório: [AUDITORIA.md](../locomocao-atmosfera/AUDITORIA.md).

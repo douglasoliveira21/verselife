@@ -32,19 +32,16 @@ A API recusa: versão igual ou menor que a atual, arquivo que não é programa d
 | Opcional | Aviso na entrada com **Atualizar agora**; a tela aberta tem **Depois** |
 | Publicada com o jogo parado na entrada | Aparece em até um minuto |
 
-**Atualizar agora** baixa o instalador, confere o SHA-256, executa sem perguntas (`/SILENT /RELAUNCH=1`), fecha o jogo, e o instalador abre a versão nova. O Windows pede permissão de administrador uma vez (o instalador cria a regra do Firewall).
+**Atualizar agora** baixa o instalador para `%LOCALAPPDATA%\LifeVerse\updates`, confere o SHA-256, executa sem perguntas (`/SILENT /RELAUNCH=1`) e fecha o jogo; o Windows pede a permissão de administrador e o instalador abre a versão nova. O registro da instalação fica ao lado do instalador (`*.exe.log`). Se a mesma versão continuar pendente depois de uma tentativa, a tela diz isso e oferece o navegador.
+
+**Versões até a 0.7.3 não conseguem se atualizar sozinhas:** guardavam o instalador em `AppData\LocalLow`, de onde o Windows roda qualquer programa com integridade baixa, e ele encerrava sem fazer nada. Quem está nelas instala uma vez à mão uma versão nova, baixada **pelo navegador** (painel → Baixar o jogo) e aberta da pasta de downloads.
 
 Quem já está **dentro** de uma ilha não é interrompido: vê a tela na próxima vez que abrir o jogo ou voltar à entrada. Sem resposta da API, o jogo não bloqueia ninguém.
-
-## A primeira versão por este caminho
-
-Os jogos instalados hoje não têm a tela nova. Com a `0.7.1` publicada como obrigatória, eles mostram o aviso antigo na entrada, com **Baixar e instalar**: a pessoa aperta uma vez para baixar, outra para abrir, e segue o instalador à mão. Da `0.7.1` em diante é um botão só. Jogos gerados antes de o aviso antigo existir precisam receber o instalador como antes.
 
 ## Cuidados
 
 - **Quem tem a conta de administrador e o token MFA põe um programa no computador de todos os jogadores.** Guarde-os bem e troque o token MFA se ele já circulou.
 - O instalador **não é assinado**. Computadores com o Controle de Aplicativo Inteligente do Windows podem bloqueá-lo; um certificado de assinatura de código resolve.
-- Se o jogador negar a permissão do Windows, o jogo já terá fechado; ao abrir de novo a tela volta.
 - Cada versão publicada ocupa espaço no armazenamento (cerca de 100 MB); as antigas podem ser apagadas à mão em `client-releases/`.
 - A exigência é feita pelo jogo na entrada; a API não recusa o login de um programa antigo ou modificado.
 

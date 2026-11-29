@@ -27,6 +27,8 @@ Ordem recomendada: **painel primeiro, API depois**, para a administração não 
 
 Não há migração de banco.
 
+**Se o navegador avisar que o certificado não é confiável** (emitido por "Easypanel"): o HTTPS do domínio ainda não tem certificado válido. Não entre com a senha assim. Confira se o domínio está no serviço do painel, com HTTPS, e se o registro DNS aponta para o servidor; depois salve e reimplante, e veja nos registros do proxy se a emissão do Let's Encrypt falhou.
+
 ## Segurança
 
 - Tokens vão em cabeçalhos, nunca em cookies. O token de acesso e o código MFA ficam na memória; o token que renova a sessão fica em `sessionStorage` e some ao fechar a aba.

@@ -316,22 +316,51 @@ Pedido do dono: publicar uma versão só enviando o `.exe`, com tela obrigatóri
 - entrar no painel `/admin` ainda pede o token de acesso colado à mão;
 - apagar instaladores antigos do armazenamento; a API não recusa o login de versões antigas.
 
-## 5.8. Painel separado (feito em 28/11/2026; falta implantar)
+## 5.8. Painel separado (feito e publicado em 28/11/2026)
 
 Pedido do dono: tirar o painel da API, serviço de frontend próprio, login normal e telas conforme a conta. Feito em `web/panel` (visual do jogo; código MFA só para administrador; usuário comum com conta, carteira, ilhas, social, inventário e download). [Passo a passo](../PANEL.md).
 
 **Falta:**
-- criar o serviço no Easypanel (`API_URL`) e pôr `Panel__Origins` e `Panel__Url` na API;
-- **a imagem Docker nunca foi montada** (sem Docker nesta máquina): conferir o primeiro build e os cabeçalhos do nginx;
 - enviar capa e foto pelo navegador, cadastro e "esqueci a senha", se o dono quiser;
 - o administrador usa o mesmo código fixo do servidor; um aplicativo autenticador por pessoa seria mais seguro.
 
+## 5.9. Visão em primeira pessoa (corrigida em 28/11/2026; no pacote 0.7.2, ainda não publicado)
+
+A câmera segue a cabeça animada em todos os movimentos, só a cabeça some do corpo, quem nada fica com a cabeça fora da água e o mar deixa de pintar de branco quem está dentro dele. Fotos: [chão antes](../design/primeira-pessoa/antes-chao.jpg) e [depois](../design/primeira-pessoa/depois-chao.jpg); [ar e água antes](../design/primeira-pessoa/antes-ar-e-agua.jpg) e [depois](../design/primeira-pessoa/depois-ar-e-agua.jpg).
+
+**Falta:**
+- jogar com o teclado e o mouse e dizer o que ainda incomoda (as fotos são de poses tiradas pelo programa);
+- **nadando ou voando para a frente os braços quase não aparecem:** a animação os mantém junto ao corpo (nadando, 7 a 20 cm abaixo da água). Mostrá-los pede animações próprias de primeira pessoa;
+- visto de fora, sentar no chão deixa o personagem **flutuando** cerca de meio metro (já era assim);
+- o corpo do jogo continua sem roupas.
+
+## 5.10. Atualização automática (corrigida, vista funcionando e publicada em 29/11/2026)
+
+**Causa do laço:** o jogo baixava o instalador para `persistentDataPath` (`AppData\LocalLow`), que o Windows marca com integridade **baixa**; o instalador rodava assim e encerrava sem fazer nada. Os instaladores ficam agora em `%LOCALAPPDATA%\LifeVerse\updates`. A mudança de pedir a permissão com `runas` (de uma explicação errada) impedia o início do instalador e foi retirada.
+
+**Visto neste computador:** um jogo 0.7.4, ligado a um servidor de teste local, baixou a 0.7.5, instalou e o jogo instalado abriu sozinho.
+
+**Falta:**
+- 0.7.5 publicada como obrigatória (29/11/2026); **quem está na 0.7.3 ou antes instala uma vez à mão**, baixando pelo navegador;
+- ver a primeira atualização vinda da produção (a próxima versão depois da 0.7.5);
+- o instalador não é assinado: com o Controle de Aplicativo Inteligente ligado, o Windows o bloqueia (visto nesta máquina em 28/11/2026).
+
+## 5.11. Locomoção dos avatares e atmosfera (Fase 1, auditoria, feita em 29/11/2026)
+
+Pedido em 8 fases. Estado atual, problemas, os 55 estados, recursos gratuitos e decisões em [AUDITORIA.md](../locomocao-atmosfera/AUDITORIA.md).
+
+**Falta:** o dono decidir D1 a D8 do relatório e aprovar a Fase 2.
+
 ## 6. Build, distribuição e CI
 
+- o passo do autoteste que clica no chão ("Sobre este terreno") falhava com a **janela do jogo atrás de outra** (o Unity não entrega o clique à interface); corrigido em 29/11/2026: nesse caso o teste entrega o clique ao próprio menu. Ainda: quando o autoteste falha, o jogo montado fica aberto em vez de encerrar;
 - **IL2CPP nunca verificado:** falta o Visual Studio C++ nesta máquina.
   - `BuildClient.BuildWindowsIl2cpp` já confere os pré-requisitos, e há um `link.xml`;
   - riscos: MoonSharp (reflexão), Concentus e `System.Text.Json` sendo cortados no build.
 - **Instalador:**
+  - **29/11/2026:** pacote **0.7.3** em `artifacts/unity-0.7.3/` (primeira pessoa e correção da atualização), gerado antes do commit. Jogo extraído: verificação sem janela e autoteste do mundo (406); EditMode 297. Publicado como **obrigatório** em 29/11/2026. **Falta** instalar à mão e depois ver a atualização automática para uma versão seguinte;
+  - **29/11/2026:** pacote **0.7.2** em `artifacts/unity-0.7.2/` (primeira pessoa corrigida), gerado antes do commit das mudanças. Jogo extraído: verificação sem janela, autoteste do mundo (404) e fotos de primeira pessoa; EditMode 297. **Falta** testar jogando e publicar;
+  - **28/11/2026:** pacote **0.7.1** em `artifacts/unity-0.7.1/` (a primeira versão com a tela de atualização), do commit `5917524` mais o número da versão. Jogo extraído: verificação sem janela e autoteste do mundo (404); EditMode 293. Publicado pelo painel como **obrigatório** (28/11/2026). **Falta** instalar e ver um jogo 0.7.0 atualizar;
   - **27/11/2026:** pacote 0.7.0 gerado em `artifacts/unity-0.7.0-20261127/` (zip, instalador, `SHA256SUMS.txt`, `release.json`; a pasta `artifacts/unity-0.7.0` é de 20/11 e aponta para a API antiga). O zip extraído foi conferido contra a lista do jogo (230 arquivos) e o `LifeVerse.exe` dele passou na autoverificação sem janela nesta máquina;
   - **28/11/2026:** pacote 0.7.0 novo em `artifacts/unity-0.7.0-20261128/`, do commit `a2adc4e` (Varanda, importação de modelos e correções do avatar). Os 230 arquivos do zip conferem com a lista do jogo, e o jogo extraído passou na autoverificação sem janela e no autoteste do mundo com janela (374). A versão continua 0.7.0, a mesma do pacote de 27/11: o aviso de atualização não distingue os dois;
   - `installer/LifeVerse.iss` com `/DEdition` gera o instalador Unity, que **nunca foi instalado** (pede administrador e regras de firewall);
