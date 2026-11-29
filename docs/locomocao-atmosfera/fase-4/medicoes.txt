@@ -1,0 +1,10 @@
+event=locomotion_posture name=parado hips_before_m=0.990 hips_after_m=0.990 head_after_m=1.613 slide_ms=0.000 clip=Idle first_frame=0
+event=locomotion_posture name=agachar hips_before_m=0.996 hips_after_m=0.510 head_after_m=0.985 slide_ms=0.000 clip=Crouch_Idle_Loop first_frame=36
+event=locomotion_posture name=agachado-andando hips_before_m=0.919 hips_after_m=0.532 head_after_m=0.996 slide_ms=0.000 clip=Crouch_Fwd_Loop first_frame=81
+event=locomotion_posture name=agachado-de-costas hips_before_m=0.925 hips_after_m=0.520 head_after_m=0.982 slide_ms=0.000 clip=Crouch_Fwd_Loop first_frame=171
+event=locomotion_posture name=levantar hips_before_m=0.990 hips_after_m=0.997 head_after_m=1.615 slide_ms=0.000 clip=Idle first_frame=237
+event=locomotion_posture name=sentar-na-cadeira hips_before_m=0.946 hips_after_m=0.560 head_after_m=1.181 slide_ms=0.067 clip=Sitting_Idle_Loop first_frame=273
+event=locomotion_posture name=levantar-da-cadeira hips_before_m=0.992 hips_after_m=0.983 head_after_m=1.594 slide_ms=0.120 clip=Idle first_frame=357
+event=locomotion_posture name=sentar-no-chao hips_before_m=0.496 hips_after_m=0.110 head_after_m=0.731 slide_ms=0.000 clip= first_frame=411
+event=locomotion_posture name=levantar-do-chao hips_before_m=0.990 hips_after_m=0.988 head_after_m=1.605 slide_ms=0.000 clip=Idle first_frame=477
+event=locomotion_shots result=done frames=522

@@ -19,7 +19,7 @@ Os outros documentos desta pasta contam a história do trabalho. Alguns estão *
   - `Server`: o servidor de ilha Unity, os autotestes e a verificação ao vivo;
   - `Tests/EditMode`.
 - Código compartilhado pelo cliente, pelo servidor de ilha e pela API: `shared/` (compilado como `LifeVerse.Shared.dll`) e `scripting/` (Lua, MoonSharp).
-- Servidor de ilha Unity, sem a Unity: `unity/UnityIslandServer` (`Core`, com os scripts Lua em `Core/Scripting`; `Host`; `LoadTest`). O protocolo é o LifeVerse Wire 12, em `unity/UnityWire`, descrito em `WIRE_PROTOCOL.md`.
+- Servidor de ilha Unity, sem a Unity: `unity/UnityIslandServer` (`Core`, com os scripts Lua em `Core/Scripting`; `Host`; `LoadTest`). O protocolo é o LifeVerse Wire 13, em `unity/UnityWire`, descrito em `WIRE_PROTOCOL.md`.
 - API: `backend/` (ASP.NET, Postgres). Testes: `tests/`.
 - Motor da ilha: `world.islands.engine`. Só as `unity` têm servidor; quem não manda `X-LifeVerse-Engine: unity` recebe 409 `engine_mismatch`. O guia de implantação é `DEPLOY_UNITY_ISLANDS.md`.
 
@@ -355,13 +355,17 @@ Pedido em 8 fases. Estado atual, problemas, os 55 estados, recursos gratuitos e 
 
 **Fase 3 (pulos, quedas, aterrissagens, som, poeira, câmera opcional) feita, só no jogo, não publicada:** [relatório e vídeo](../locomocao-atmosfera/FASE-3.md).
 
+**Fase 4 (agachar com teste de teto, assentos decididos pela ilha e definidos pelo construtor, direção do corpo, protocolo 13) feita, não publicada:** [relatório e vídeo](../locomocao-atmosfera/FASE-4.md). **Publicar jogo e servidor de ilha juntos**, com o jogo novo como versão mínima; a API e o banco não mudam.
+
+**Instabilidades de testes vistas (existem sem as mudanças ou fora delas):** `SixtyFourPlayersPlayThroughABadNetwork` falha às vezes (um jogador sem a mensagem de chat; igual no código anterior); o autoteste do mundo falha com `-lifeverse-world-shots` no menu do botão direito (a câmera das fotos deixa um objeto na frente) e falhou uma vez no passo da música da ilha (o serviço relê o ambiente no meio do passo).
+
 **Falta:**
 - Ouvir o baque e sentir a câmera numa sessão real; som por tipo de chão; respingo na água.
-- Outros jogadores verem andar de costas e de lado: o protocolo precisa enviar a direção do corpo (publicar jogo **e** servidor de ilha juntos).
 - Animações que melhorariam: corrida de costas, passos laterais, giros no lugar, partida e parada (lista do Mixamo no relatório).
 - Deslizamento nas trocas bruscas (andar para correr, de costas para o lado, giro de 180°).
 - Benchmark de FPS com corpos completos no jogo montado.
-- Fases 4 em diante: agachar e assentos (com o protocolo novo), voo, rede, horário da ilha, céu, sol, lua, desempenho e validação.
+- Animação de agachado de costas e de lado; abaixar e levantar do chão; mostrar os assentos no mundo na janela do construtor.
+- Fases 5 em diante: voo, o que resta de rede, horário da ilha, céu, sol, lua, desempenho e validação.
 
 ## 6. Build, distribuição e CI
 

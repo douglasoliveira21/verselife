@@ -783,3 +783,9 @@ A pedido do dono, a interface do cliente Unity **deixou de imitar a do Godot** e
 - **Verificado:** EditMode 308/308; autoteste do mundo no editor com janela (407); vídeo antes e depois em `docs/locomocao-atmosfera/fase-3/`.
 - **Não verificado:** jogo montado, som e câmera numa sessão real, FPS, outra pessoa no servidor real.
 
+### Feito: agachar, assentos e protocolo 13, Fase 4 (29/11/2026, branch `locomocao-atmosfera`, não publicado)
+- **Feito:** Wire 13 (teclas em 16 bits com agachar, direção do corpo, postura, `SitOnObject`/`SeatRejected`); agachar na física compartilhada com teste de teto; assentos decididos pela ilha (`SeatRules` em `PhysicsJson.seat`, janela "Assentos…"); animações de agachar, sentar em cadeira e levantar; câmera baixa agachado; corrigidos o motorista escondido no carro (efeito da Fase 2), o eixo do quadril das animações do pacote novo e a direção dos NPCs. API e banco iguais. Bibliotecas Shared, Wire e IslandServer.Core recompiladas passo a passo.
+- **Verificado:** xUnit Wire 33/33, servidor de ilha 68/69 (a falha é a instabilidade de rede abaixo), API e compartilhado 2655 passam e 49 pulados (PostgreSQL); EditMode 311/311; autoteste do mundo no editor com janela, sem fotos (410); vídeo em `docs/locomocao-atmosfera/fase-4/`.
+- **Instabilidades:** `SixtyFourPlayersPlayThroughABadNetwork` também falha às vezes no código de 740cbe8; o autoteste falhou com fotos (câmera) e uma vez na música da ilha.
+- **Não verificado:** jogo montado, contêiner Linux do servidor, outra pessoa jogando, testes com PostgreSQL, FPS.
+
