@@ -15,7 +15,7 @@ namespace LifeVerse.Unity.Avatar
     /// the simple body, laid on the skeleton (arms are brought down from the T-pose). Switching clips crosses over for a fifth of a second. Not yet: custom items on the body, the
     /// animations of the person's own files, finger bones and the look of the eyes.
     /// </summary>
-    public sealed class SkeletalBody : MonoBehaviour
+    public sealed partial class SkeletalBody : MonoBehaviour
     {
         private sealed class Bone { public string Name; public Transform T; public Bone Parent; public Quaternion Rest; public int Depth; public Vector3 RestLocal; public Matrix4x4 RestInContent; }
 
@@ -48,8 +48,8 @@ namespace LifeVerse.Unity.Avatar
         public int BoneCount => _bones.Count;
         public bool HasBone(string standard) => _byName.ContainsKey(standard);
         public Transform BoneOf(string standard) => _byName.TryGetValue(standard, out var bone) ? bone.T : null;
-        public string ClipName => _current?.Name ?? "";
-        public bool UsingClip => _current != null;
+        public string ClipName => Walking ? GaitClipName : _current?.Name ?? "";
+        public bool UsingClip => Walking || _current != null;
         public float Scale => _unit;
         public Bounds RenderBounds { get; private set; }
         /// <summary>The loader's own animation clip (glTFast legacy clips), kept only so tests can compare the two ways of moving the bones.</summary>
@@ -207,13 +207,23 @@ namespace LifeVerse.Unity.Avatar
                 _activity = activity;
             }
             else if (_moment != null && (_momentLeft -= delta) <= 0f) _moment = null;
+            _time += delta; _previousTime += delta;
+            if (CanWalk(motion, gesture))
+            {
+                if (!Walking) { CrossFade(); StartWalking(); }
+                _ownState = null; _current = null; _previous = null; Fade(delta);
+                Walk(delta, motion, fullClips);
+                _gesture = gesture; _motion = motion; _fingers.Apply(side => HandShape.For(_motion, _gesture, side, HoldsHand != null && HoldsHand(side)), delta);
+                return;
+            }
+            if (Walking) { Walking = false; CrossFade(); }
             // the person's own clip for this state, else the game's
             var state = _moment ?? activity; SkeletonClip wanted; var loops = true; string mine = null;
             if (state != null && Overrides.TryGetValue(state, out var own) && own != null) { wanted = own; mine = state; loops = !LifeVerse.Shared.Avatar.AnimationStates.All.TryGetValue(state, out var repeats) || repeats; }
             else wanted = DefaultClips.For(DefaultClips.StateOf(motion, speed, gesture != AvatarView.Gesture.None));
             if (wanted != _current || !loops && mine != _ownState) { _previous = _current; _previousTime = _time; _previousLoops = _loops; _current = wanted; _loops = loops; _time = 0f; _blend = _previous == null && _current == null ? 1f : 0f; }
             _ownState = mine;
-            _time += delta; _previousTime += delta; _blend = Mathf.Min(1f, _blend + delta / BlendSeconds);
+            _blend = Mathf.Min(1f, _blend + delta / BlendSeconds); Fade(delta);
             Dictionary<string, Quaternion> deltas;
             Vector3 hipsOffset = Vector3.zero;
             if (_current != null)
@@ -228,12 +238,31 @@ namespace LifeVerse.Unity.Avatar
                 }
                 var offset = _current.SampleHipsOffset(_time, _loops); hipsOffset = new Vector3(0f, offset.Y, 0f);
             }
-            else { deltas = Procedural(pose, headPitch); hipsOffset = new Vector3(0f, -pose.Drop / Mathf.Max(_unit, 1e-4f), 0f); }
+            else
+            {
+                // seated, this body comes down by its own height: the hips end just over the surface sat on, however tall the person is
+                var seated = motion == NetworkMotionState.Sit || gesture == AvatarView.Gesture.SitFloor;
+                var drop = !seated ? pose.Drop : Locomotion ? Mathf.Max(0f, HipsRestHeight() - SeatedHipsHeight) : .5f;   // .5: as it was, floating (to compare)
+                deltas = Procedural(pose, headPitch); hipsOffset = new Vector3(0f, -drop / Mathf.Max(_unit, 1e-4f), 0f);
+            }
             _lifted = Mathf.MoveTowards(_lifted, Lift, delta * 1.5f); hipsOffset.y += _lifted / Mathf.Max(_unit, 1e-4f);
             Apply(deltas, hipsOffset); _gesture = gesture; _motion = motion; _fingers.Apply(side => HandShape.For(_motion, _gesture, side, HoldsHand != null && HoldsHand(side)), delta);
         }
 
         private AvatarView.Gesture _gesture; private NetworkMotionState _motion;
+
+        /// <summary>How high the hip joint is over a seat with the person on it (metres).</summary>
+        public const float SeatedHipsHeight = .11f;
+        private float HipsRestHeight()
+        {
+            if (!_byName.TryGetValue("hips", out var hips) || hips.T.parent == null) return .95f;
+            var root = transform.parent != null ? transform.parent : transform; return Vector3.Dot(hips.T.parent.TransformPoint(hips.RestLocal) - root.position, root.up);
+        }
+
+        // between the gait and the single clips the pose on the bones crosses over, as between two clips
+        private readonly Dictionary<string, Quaternion> _shown = new Dictionary<string, Quaternion>(), _from = new Dictionary<string, Quaternion>(); private Vector3 _shownHips, _fromHips; private float _crossing = 1f;
+        private void CrossFade() { _from.Clear(); foreach (var pair in _shown) _from[pair.Key] = pair.Value; _fromHips = _shownHips; _crossing = _from.Count > 0 ? 0f : 1f; }
+        private void Fade(float delta) => _crossing = Mathf.Min(1f, _crossing + delta / BlendSeconds);
 
         /// <summary>The pose of the simple body as rotations in the space of the content: the arms are brought down from the T-pose first.</summary>
         private Dictionary<string, Quaternion> Procedural(PoseValues p, float headPitch)
@@ -257,6 +286,19 @@ namespace LifeVerse.Unity.Avatar
 
         private void Apply(Dictionary<string, Quaternion> deltas, Vector3 hipsOffset)
         {
+            if (_crossing < 1f)
+            {
+                var eased = Mathf.SmoothStep(0f, 1f, _crossing); var keys = new List<string>(deltas.Keys);
+                foreach (var key in keys) if (_from.TryGetValue(key, out var before)) deltas[key] = Quaternion.Slerp(before, deltas[key], eased);
+                hipsOffset = Vector3.Lerp(_fromHips, hipsOffset, eased);
+            }
+            foreach (var pair in deltas) _shown[pair.Key] = pair.Value; _shownHips = hipsOffset;
+            Place(deltas, hipsOffset);
+        }
+
+        /// <summary>The rotations on the bones as they are, with nothing crossed over.</summary>
+        private void Place(Dictionary<string, Quaternion> deltas, Vector3 hipsOffset)
+        {
             var frame = _content.rotation;
             foreach (var bone in _bones)
                 if (deltas.TryGetValue(bone.Name, out var delta)) bone.T.rotation = frame * (delta * bone.Rest);
@@ -268,7 +310,7 @@ namespace LifeVerse.Unity.Avatar
         public void ApplyClipAt(SkeletonClip clip, float time)
         {
             var now = clip.SampleDeltas(time); var deltas = new Dictionary<string, Quaternion>(now.Count); foreach (var pair in now) deltas[pair.Key] = ToUnity(pair.Value);
-            Apply(deltas, Vector3.zero);
+            Place(deltas, Vector3.zero);
         }
 
         /// <summary>The rotation of a standard bone in the space of the content (tests).</summary>

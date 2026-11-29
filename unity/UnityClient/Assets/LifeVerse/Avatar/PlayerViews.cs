@@ -55,9 +55,18 @@ namespace LifeVerse.Unity.Avatar
         private void OnSpawn(SpawnPlayerMessage spawn)
         {
             if (_views.TryGetValue(spawn.PeerId, out var existing)) { existing.PlaceAt(new Vector3(spawn.X, spawn.Y, spawn.Z)); return; }
-            var view = AvatarView.Create(spawn.PeerId, spawn.DisplayName, ColorOf(spawn.DisplayName)); view.transform.SetParent(transform, false);
+            var view = AvatarView.Create(spawn.PeerId, spawn.DisplayName, ColorOf(spawn.DisplayName)); view.transform.SetParent(transform, false); view.Ground = GroundUnder;
             view.PlaceAt(new Vector3(spawn.X, spawn.Y, spawn.Z)); view.External = spawn.PeerId == Client.SelfPeerId && SelfIsExternal; _views[spawn.PeerId] = view;
             if (!string.IsNullOrWhiteSpace(spawn.AppearanceJson) && spawn.AppearanceJson != "{}") ApplyAppearance(spawn.PeerId, spawn.AppearanceJson);
+        }
+
+        /// <summary>The height of what a foot may stand on under a point of the scene: the terrain, or the top of something solid there. Null off the island.</summary>
+        private float? GroundUnder(Vector3 point)
+        {
+            var map = Client != null && Client.Terrain != null ? Client.Terrain.Map : null; if (map == null) return null;
+            var game = GameSpace.ToGame(point); var ground = map.SampleHeight(game.x, game.z);
+            var solid = Client.Objects != null && Client.Objects.Obstacles != null ? Client.Objects.Obstacles.SupportHeight(game.x, game.y, game.z) : float.NegativeInfinity;
+            return float.IsNegativeInfinity(solid) ? ground : Mathf.Max(ground, solid);
         }
 
         /// <summary>True when the local player's prediction places its own body (set by <see cref="LocalPlayer"/>).</summary>

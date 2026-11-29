@@ -27,6 +27,9 @@ namespace LifeVerse.Unity.Avatar
         public float Heading { get; private set; }   // degrees about the vertical, the Unity heading of the body
         public AvatarAppearance Appearance { get; private set; } = new AvatarAppearance();
         public SkeletalBody Skeleton { get; private set; }
+        private System.Func<Vector3, float?> _ground;
+        /// <summary>The height of the ground under a point of the world, for the feet of a custom body (terrain and solid things). Null: flat, at the feet of the body.</summary>
+        public System.Func<Vector3, float?> Ground { get => _ground; set { _ground = value; if (Skeleton != null) Skeleton.Ground = value; } }
         public AvatarDetail Detail { get; private set; } = AvatarDetail.Full;
         /// <summary>A reduced avatar is posed once every this many frames (1 high, 2 normal, 3 low), as in the Godot client.</summary>
         public static int AnimationDivisor = 2; private float _poseDelta;
@@ -35,6 +38,8 @@ namespace LifeVerse.Unity.Avatar
 
         /// <summary>The short gestures the network carries besides wave and dance (the numbers are those of <c>ExtraGestures.States</c>).</summary>
         public enum Gesture { None, Applaud, Point, Greet, Laugh, SitFloor }
+        /// <summary>How far the simple body comes down to sit: its legs reach straight ahead on the surface it sits on (its hips are .94 above its feet).</summary>
+        public const float SeatedDrop = .83f;
         public Gesture ActiveGesture { get; private set; }
         private float _gestureLeft;
         private TextMesh _tag;
@@ -229,7 +234,7 @@ namespace LifeVerse.Unity.Avatar
         /// <summary>Takes the person's own skeleton in place of the procedural body (null goes back to the procedural one).</summary>
         public void UseSkeleton(SkeletalBody skeleton)
         {
-            Skeleton = skeleton; if (skeleton != null) { skeleton.HoldsHand = side => { var worn = GetComponent<AvatarAttachments>(); return worn != null && worn.HoldsHand(side); }; skeleton.HideHead(FirstPersonView); } ApplyDetail();
+            Skeleton = skeleton; if (skeleton != null) { skeleton.Ground = _ground; skeleton.HoldsHand = side => { var worn = GetComponent<AvatarAttachments>(); return worn != null && worn.HoldsHand(side); }; skeleton.HideHead(FirstPersonView); } ApplyDetail();
         }
 
         /// <summary>How much is drawn and moved: hidden, the simple body, or the custom body (Reduced and Full draw it; Full adds the custom clips and items).</summary>
@@ -316,7 +321,7 @@ namespace LifeVerse.Unity.Avatar
                 case NetworkMotionState.Fall: p.LegL = -10f; p.LegR = 10f; p.ArmL = p.ArmR = -120f; p.ArmSideL = -35f; p.ArmSideR = 35f; break;
                 case NetworkMotionState.Fly: p.Pitch = Mathf.Clamp01(speed / 3f) * 70f; p.LegL = 8f; p.LegR = -8f; p.ArmL = p.ArmR = 20f; break;
                 case NetworkMotionState.Swim: p.Pitch = 75f; p.LegL = Mathf.Sin(phase * 2f) * 25f; p.LegR = -p.LegL; p.ArmL = -(Mathf.Sin(phase) * 70f + 120f); p.ArmR = -(-Mathf.Sin(phase) * 70f + 120f); break;
-                case NetworkMotionState.Sit: p.LegL = p.LegR = -85f; p.ArmL = p.ArmR = -35f; p.Drop = .5f; break;
+                case NetworkMotionState.Sit: p.LegL = p.LegR = -85f; p.ArmL = p.ArmR = -35f; p.Drop = SeatedDrop; break;
                 case NetworkMotionState.Wave: p.LegL = p.LegR = 0f; p.ArmL = 0f; p.ArmR = 0f; p.ArmSideL = -4f; p.ArmSideR = 140f + Mathf.Sin(phase * 3f) * 22f; break;
                 case NetworkMotionState.Dance: p.LegL = Mathf.Sin(phase) * 30f; p.LegR = -p.LegL; p.ArmL = -(120f + Mathf.Sin(phase) * 40f); p.ArmR = -(120f - Mathf.Sin(phase) * 40f); p.Drop = Mathf.Abs(Mathf.Sin(phase)) * .08f; break;
                 case NetworkMotionState.Typing: p.LegL = p.LegR = 0f; p.ArmL = p.ArmR = -70f; p.ArmSideL = -6f; p.ArmSideR = 6f; break;
@@ -330,7 +335,7 @@ namespace LifeVerse.Unity.Avatar
                     case Gesture.Point: p.ArmR = -95f; break;
                     case Gesture.Greet: p.Pitch = 38f; p.ArmL = p.ArmR = 8f; break;
                     case Gesture.Laugh: p.Pitch = -12f; p.ArmL = p.ArmR = -50f; p.Drop = Mathf.Abs(Mathf.Sin(phase * 8f)) * .04f; break;
-                    case Gesture.SitFloor: p.LegL = p.LegR = -85f; p.ArmL = p.ArmR = -35f; p.Drop = .5f; break;
+                    case Gesture.SitFloor: p.LegL = p.LegR = -85f; p.ArmL = p.ArmR = -35f; p.Drop = SeatedDrop; break;
                 }
             }
             return p;
