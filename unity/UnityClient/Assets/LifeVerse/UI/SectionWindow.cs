@@ -17,11 +17,13 @@ namespace LifeVerse.Unity.UI
     {
         protected static readonly CultureInfo Pt = CultureInfo.GetCultureInfo("pt-BR");
         protected readonly ApiContext _c; protected readonly Label _summary, _status; protected readonly ScrollView _page = new ScrollView(); private readonly Dictionary<string, Button> _menu = new Dictionary<string, Button>();
-        private int _view;
+        private int _view; private bool _summaryHidden; private VisualElement _into;
+        /// <summary>Where a section that draws its own page (one that fills the window instead of scrolling as one list) puts it.</summary>
+        private readonly VisualElement _stage = new VisualElement { name = "stage" };
         public string Section { get; private set; } = "";
         public string Status => _status.text;
         public string SummaryText => _summary.text;
-        public int Lines => _page.contentContainer.childCount;
+        public int Lines => _page.contentContainer.childCount + _stage.childCount;
         /// <summary>The fields of the page now on screen, by their label (for the tests and for filling forms).</summary>
         public readonly Dictionary<string, TextField> Fields = new Dictionary<string, TextField>();
         public readonly Dictionary<string, Toggle> Toggles = new Dictionary<string, Toggle>();
@@ -39,11 +41,30 @@ namespace LifeVerse.Unity.UI
             foreach (var (sid, text) in sections) { var section = sid; var b = UiKit.Button(text, () => Show(section), "lv-btn-flat"); b.AddToClassList("lv-tab"); UiKit.WithIcon(b, IconOfSection(sid), 15); b.style.whiteSpace = WhiteSpace.Normal; _menu[sid] = b; menu.Add(b); }
             FitScreen();
             // the summary of a window that has nothing to summarize takes no room
-            void Fold() => _summary.style.display = string.IsNullOrEmpty(_summary.text) ? DisplayStyle.None : DisplayStyle.Flex;
             _summary.RegisterValueChangedCallback(e => Fold()); _summary.RegisterCallback<AttachToPanelEvent>(e => Fold());
-            var right = new VisualElement(); right.style.flexGrow = 1; right.Add(_summary); right.Add(_status); _page.style.flexGrow = 1; right.Add(_page);
+            var right = new VisualElement(); right.style.flexGrow = 1; right.Add(_summary); right.Add(_status); _page.style.flexGrow = 1; right.Add(_page); _stage.style.flexGrow = 1; _stage.style.flexShrink = 1; _stage.style.minHeight = 0; _stage.style.display = DisplayStyle.None; right.Add(_stage);
             var row = new VisualElement(); row.style.flexDirection = FlexDirection.Row; row.style.flexGrow = 1; row.style.flexShrink = 1; row.style.minHeight = 0; row.style.overflow = Overflow.Hidden; menu.style.minHeight = 0; right.style.minHeight = 0; _page.style.minHeight = 0;
             row.Add(menu); row.Add(right); Body.style.minHeight = 0; Body.style.overflow = Overflow.Hidden; Body.Add(row);
+        }
+
+        private void Fold() => _summary.style.display = _summaryHidden || string.IsNullOrEmpty(_summary.text) ? DisplayStyle.None : DisplayStyle.Flex;
+
+        /// <summary>For a section that tells the summary its own way (it comes back when the page changes).</summary>
+        protected void HideSummary() { _summaryHidden = true; Fold(); }
+
+        /// <summary>The room under the summary, for a page that fills it instead of scrolling as one list.</summary>
+        protected VisualElement Stage() { _page.style.display = DisplayStyle.None; _stage.style.display = DisplayStyle.Flex; return _stage; }
+
+        /// <summary>Builds a part of the page into an area of its own: the fields, buttons and lines made inside go there.</summary>
+        protected void In(VisualElement area, Action build) { var before = _into; _into = area; try { build(); } finally { _into = before; } }
+        private VisualElement Target => _into ?? _page;
+
+        /// <summary>A window made for large pictures: no wider than the screen and, where it opens, wholly on it.</summary>
+        protected void FitWide()
+        {
+            var screen = Ui.WindowLayer.layout.width; if (!(screen > 400f)) return;
+            var width = Mathf.Min(style.width.value.value, screen - 16f); style.width = width;
+            style.left = Mathf.Clamp(style.left.value.value, 8f, Mathf.Max(8f, screen - width - 8f));
         }
 
         private static readonly Dictionary<string, string> SectionIcons = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
@@ -72,12 +93,18 @@ namespace LifeVerse.Unity.UI
         protected void ShowPicture(VisualElement into, string path, float size, string otherwise = null)
         {
             var image = new Image { scaleMode = ScaleMode.ScaleToFit, name = "picture" }; image.style.width = size; image.style.height = size; image.style.marginBottom = 4; image.style.flexShrink = 0; into.Add(image);
-            Texture2D drawn = null; image.RegisterCallback<DetachFromPanelEvent>(_ => { if (drawn != null) UnityEngine.Object.Destroy(drawn); drawn = null; });
+            LoadPicture(image, path, otherwise, texture => image.image = texture);
+        }
+
+        /// <summary>Fetches a picture for an element on screen and hands it over; the picture is thrown away when the element leaves the screen.</summary>
+        protected void LoadPicture(VisualElement owner, string path, string otherwise, Action<Texture2D> put)
+        {
+            Texture2D drawn = null; owner.RegisterCallback<DetachFromPanelEvent>(_ => { if (drawn != null) UnityEngine.Object.Destroy(drawn); drawn = null; });
             void Ask(string from, string then) => this.Then(_c.Api.GetBytesAsync(from), r =>
             {
-                if (image.parent == null) return;
+                if (owner.panel == null) return;
                 var texture = r.Status == 200 && r.Bytes != null ? new Texture2D(2, 2) : null;
-                if (texture != null && LifeVerse.Unity.World.Pictures.Load(texture, r.Bytes)) { image.image = drawn = texture; PicturesShown++; return; }
+                if (texture != null && LifeVerse.Unity.World.Pictures.Load(texture, r.Bytes)) { drawn = texture; put(texture); PicturesShown++; return; }
                 if (texture != null) UnityEngine.Object.Destroy(texture); if (then != null) Ask(then, null);
             });
             Ask(path, otherwise);
@@ -94,7 +121,7 @@ namespace LifeVerse.Unity.UI
         /// <summary>Draws the page of a section (the page is empty when it is called).</summary>
         protected abstract void Fill(string section);
 
-        protected void Reset() { _page.Clear(); Fields.Clear(); Toggles.Clear(); Choices.Clear(); RowIds.Clear(); Actions.Clear(); }
+        protected void Reset() { _page.Clear(); _stage.Clear(); _stage.style.display = DisplayStyle.None; _page.style.display = DisplayStyle.Flex; _summaryHidden = false; Fold(); Fields.Clear(); Toggles.Clear(); Choices.Clear(); RowIds.Clear(); Actions.Clear(); }
         protected void Say(string text, bool bad) { _status.text = text; _status.EnableInClassList("lv-bad", bad); }
 
         protected void Get(string path, Action<JsonElement> fill)
@@ -138,22 +165,22 @@ namespace LifeVerse.Unity.UI
         // ---- building a page ----
         protected Button Btn(string text, Action run, string kind = "lv-btn") { Actions[text] = run; return UiKit.Button(text, run, kind); }
         protected Button Sure(string text, Func<string> describe, Action run, string kind = "lv-btn") { Actions[text] = run; return Controls.Confirm(text, describe, run, kind); }
-        protected TextField Field(string label, string value = "", int max = 200) { var f = UiKit.Field(label, false, max, value ?? ""); Fields[label] = f; _page.Add(f); return f; }
-        protected Toggle Check(string label, bool value) { var t = UiKit.Check(label, value, _ => { }); Toggles[label] = t; _page.Add(t); return t; }
+        protected TextField Field(string label, string value = "", int max = 200) { var f = UiKit.Field(label, false, max, value ?? ""); Fields[label] = f; Target.Add(f); return f; }
+        protected Toggle Check(string label, bool value) { var t = UiKit.Check(label, value, _ => { }); Toggles[label] = t; Target.Add(t); return t; }
         protected DropdownField Choice(string label, List<(string Id, string Text)> options, string current)
         {
             if (options.Count == 0) options = new List<(string, string)> { (current, current) }; var index = Math.Max(0, options.FindIndex(o => o.Id == current));
-            var d = new DropdownField(label, options.Select(o => o.Text).ToList(), index); d.userData = options; Choices[label] = d; _page.Add(d); return d;
+            var d = new DropdownField(label, options.Select(o => o.Text).ToList(), index); d.userData = options; Choices[label] = d; Target.Add(d); return d;
         }
         protected static string IdOf(DropdownField d) => d.userData is List<(string Id, string Text)> options && d.index >= 0 && d.index < options.Count ? options[d.index].Id : d.value;
-        protected void Title(string text) { var t = UiKit.Text(text, "lv-heading"); _page.Add(t); }
-        protected void Line(string text, params string[] classes) { var t = UiKit.Text(text, classes.Length == 0 ? new[] { "lv-small" } : classes); t.style.whiteSpace = WhiteSpace.Normal; _page.Add(t); }
+        protected void Title(string text) { var t = UiKit.Text(text, "lv-heading"); Target.Add(t); }
+        protected void Line(string text, params string[] classes) { var t = UiKit.Text(text, classes.Length == 0 ? new[] { "lv-small" } : classes); t.style.whiteSpace = WhiteSpace.Normal; Target.Add(t); }
         protected VisualElement Row(Guid id, params VisualElement[] cells) { foreach (var c in cells) { c.style.marginRight = 8; if (c is Button) c.style.flexShrink = 0; else if (c is Label) { c.style.flexShrink = 1; c.style.minWidth = 40; c.style.whiteSpace = WhiteSpace.Normal; } } var r = UiKit.Row(cells); r.style.flexWrap = Wrap.Wrap; r.style.alignItems = Align.Center; r.AddToClassList("lv-row"); _page.Add(r); if (id != Guid.Empty) RowIds.Add(id); return r; }
-        protected void Buttons(params VisualElement[] buttons) { var r = new VisualElement(); r.style.flexDirection = FlexDirection.Row; r.style.flexWrap = Wrap.Wrap; foreach (var b in buttons) r.Add(b); _page.Add(r); }
+        protected void Buttons(params VisualElement[] buttons) { var r = new VisualElement(); r.style.flexDirection = FlexDirection.Row; r.style.flexWrap = Wrap.Wrap; foreach (var b in buttons) r.Add(b); Target.Add(r); }
         protected void Pager(JsonElement root, Action<int> go)
         {
             var total = I(root, "total"); var size = Math.Max(1, I(root, "pageSize")); var page = Math.Max(1, I(root, "page")); var pages = Math.Max(1, (total + size - 1) / size); if (pages <= 1) return;
-            _page.Add(UiKit.Row(Btn("Anterior", () => go((int)Math.Max(1, page - 1))), UiKit.Text("página " + page + " de " + pages, "lv-small", "lv-muted"), Btn("Próxima", () => go((int)Math.Min(pages, page + 1)))));
+            Target.Add(UiKit.Row(Btn("Anterior", () => go((int)Math.Max(1, page - 1))), UiKit.Text("página " + page + " de " + pages, "lv-small", "lv-muted"), Btn("Próxima", () => go((int)Math.Min(pages, page + 1)))));
         }
 
         // ---- the group access of a parcel (/group-access), shared by the land management and "Sobre este Terreno" ----

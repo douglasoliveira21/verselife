@@ -14,7 +14,7 @@ namespace LifeVerse.Unity.UI
     /// places, the person's interests, their last searches, and opening a link of the game) and Favoritos. Suggestions come while typing; items can be filtered by price, creator and rights. A result opens its details:
     /// go there, see the profile or the group, join the event, favourite it, copy its link (<c>lifeverse://…</c>) or report it.
     /// </summary>
-    public sealed class GlobalSearchWindow : SectionWindow
+    public sealed partial class GlobalSearchWindow : SectionWindow
     {
         public static readonly (string Id, string Text)[] Sections =
         {
@@ -26,6 +26,7 @@ namespace LifeVerse.Unity.UI
         public static readonly (string Id, string Text)[] RightsFilters = { ("", "Quaisquer direitos"), ("copy", "Pode copiar"), ("modify", "Pode modificar"), ("transfer", "Pode transferir"), ("copy,modify,transfer", "Todos os direitos") };
         public const int MaxHistory = 10, PageSize = 20;
         private readonly UserSettings _settings; private readonly Action _save; private readonly Action<Guid, float?, float?> _go;
+        private int _asked;   // only the answer to the last thing asked is drawn
         private string _query = "", _sort = "", _rights = "", _minPrice = "", _maxPrice = "", _creator = ""; private bool _free;
         private Guid _ownerFilter; private string _ownerName = ""; private bool _keepOwner; private Action _back;
         /// <summary>The owner whose products the Itens tab is showing (empty: everybody's).</summary>
@@ -34,23 +35,32 @@ namespace LifeVerse.Unity.UI
         /// <summary>The suggestions on screen (for the tests).</summary>
         public readonly List<string> Suggested = new List<string>();
         private readonly Dictionary<Guid, (JsonElement Item, Action Back)> _shown = new Dictionary<Guid, (JsonElement, Action)>();
-        /// <summary>Opens the details of a result on screen (as its Detalhes button does).</summary>
-        public bool OpenResult(Guid id) { if (!RowIds.Contains(id) || !_shown.TryGetValue(id, out var shown)) return false; Detail(shown.Item, shown.Back); return true; }
+        /// <summary>Opens the details of a result on screen (as its Detalhes button, or the picture of a place, does).</summary>
+        public bool OpenResult(Guid id)
+        {
+            if (!RowIds.Contains(id) || !_shown.TryGetValue(id, out var shown)) return false;
+            var at = PlaceBeside ? _rows.FindIndex(r => G(r.Item, "id") == id) : -1; if (at >= 0) ChoosePlace(at, true); else Detail(shown.Item, shown.Back); return true;
+        }
         /// <summary>The result whose details are open, or empty.</summary>
         public Guid Opened { get; private set; }
 
-        public GlobalSearchWindow(ApiContext context, UserSettings settings, Action save = null, Action<Guid, float?, float?> go = null) : base(context, "global-search", "Busca", Sections, 820f, 560f, new Vector2(220, 70), 150f)
+        public GlobalSearchWindow(ApiContext context, UserSettings settings, Action save = null, Action<Guid, float?, float?> go = null) : base(context, "global-search", "Busca", Sections, 1180f, 768f, new Vector2(220, 70), 150f)
         {
-            _settings = settings ?? new UserSettings(); _save = save; _go = go; Show("paravoce");
+            _settings = settings ?? new UserSettings(); _save = save; _go = go; FitWide(); Show("paravoce");
             // the arrows walk the results, Enter opens the one marked
             RegisterCallback<KeyDownEvent>(e =>
             {
-                if (_rows.Count == 0 || Opened != Guid.Empty) return;
-                if (e.keyCode == KeyCode.DownArrow) { Mark(Marked + 1); e.StopPropagation(); }
-                else if (e.keyCode == KeyCode.UpArrow) { Mark(Marked - 1); e.StopPropagation(); }
-                else if ((e.keyCode == KeyCode.Return || e.keyCode == KeyCode.KeypadEnter) && Marked >= 0 && !(e.target is TextField || (e.target as VisualElement)?.parent is TextField)) { var row = _rows[Marked]; Detail(row.Item, row.Back); e.StopPropagation(); }
+                if (_rows.Count == 0 || Opened != Guid.Empty && !PlaceBeside) return;
+                // in a grid up and down walk a whole line, and the side arrows one place
+                var line = _places != null ? _places.PerRow : 1; var typing = Typing(e.target as VisualElement);
+                if (e.keyCode == KeyCode.DownArrow) { Mark(Marked < 0 ? 0 : Marked + line); e.StopPropagation(); }
+                else if (e.keyCode == KeyCode.UpArrow) { Mark(Marked - line); e.StopPropagation(); }
+                else if (_places != null && !typing && (e.keyCode == KeyCode.LeftArrow || e.keyCode == KeyCode.RightArrow)) { Mark(Marked < 0 ? 0 : Marked + (e.keyCode == KeyCode.LeftArrow ? -1 : 1)); e.StopPropagation(); }
+                else if ((e.keyCode == KeyCode.Return || e.keyCode == KeyCode.KeypadEnter) && Marked >= 0 && !typing) { if (_places != null) ChoosePlace(Marked, true); else { var row = _rows[Marked]; Detail(row.Item, row.Back); } e.StopPropagation(); }
             }, TrickleDown.TrickleDown);
         }
+
+        private static bool Typing(VisualElement element) { for (; element != null; element = element.parent) if (element is TextField) return true; return false; }
 
         private readonly List<(VisualElement Row, JsonElement Item, Action Back)> _rows = new List<(VisualElement, JsonElement, Action)>();
         /// <summary>The result marked by the arrows (-1 none).</summary>
@@ -61,7 +71,7 @@ namespace LifeVerse.Unity.UI
         public void Mark(int index)
         {
             if (_rows.Count == 0) { Marked = -1; return; } if (Marked >= 0 && Marked < _rows.Count) _rows[Marked].Row.RemoveFromClassList("lv-marked");
-            Marked = Mathf.Clamp(index, 0, _rows.Count - 1); var row = _rows[Marked].Row; row.AddToClassList("lv-marked"); _page.ScrollTo(row);
+            Marked = Mathf.Clamp(index, 0, _rows.Count - 1); var row = _rows[Marked].Row; row.AddToClassList("lv-marked"); (row.GetFirstAncestorOfType<ScrollView>() ?? _page).ScrollTo(row);
         }
 
         // ---- the small pictures of the results: an image of the API or an asset; otherwise the icon of the kind ----
@@ -88,22 +98,39 @@ namespace LifeVerse.Unity.UI
             var box = new VisualElement { pickingMode = PickingMode.Ignore }; box.style.width = 40; box.style.height = 40; box.style.flexShrink = 0; box.style.marginRight = 8; box.AddToClassList("lv-thumb");
             box.style.borderTopLeftRadius = box.style.borderTopRightRadius = box.style.borderBottomLeftRadius = box.style.borderBottomRightRadius = 8; box.style.alignItems = Align.Center; box.style.justifyContent = Justify.Center;
             var icon = new Icon(IconOfKind(S(item, "kind")), 22); box.Add(icon);
-            var island = G(item, "islandId"); var path = ThumbPath(S(item, "thumbnailUrl"), island != Guid.Empty ? island : S(item, "kind") == "island" ? G(item, "id") : Guid.Empty, S(item, "kind") == "group" ? G(item, "id") : Guid.Empty);
-            if (path == null) return box;
-            void Put(Texture2D t) { box.style.backgroundImage = new StyleBackground(t); box.style.unityBackgroundScaleMode = ScaleMode.ScaleAndCrop; icon.style.display = DisplayStyle.None; ThumbnailsShown++; }
-            if (Thumbs.TryGetValue(path, out var have)) { if (have != null) Put(have); return box; }
+            var path = PictureOf(item); if (path == null) return box;
+            LoadResultPicture(path, t => { box.style.backgroundImage = new StyleBackground(t); box.style.unityBackgroundScaleMode = ScaleMode.ScaleAndCrop; icon.style.display = DisplayStyle.None; ThumbnailsShown++; });
+            return box;
+        }
+
+        private static string PictureOf(JsonElement item)
+        {
+            var island = G(item, "islandId"); return ThumbPath(S(item, "thumbnailUrl"), island != Guid.Empty ? island : S(item, "kind") == "island" ? G(item, "id") : Guid.Empty, S(item, "kind") == "group" ? G(item, "id") : Guid.Empty);
+        }
+
+        private void LoadResultPicture(string path, Action<Texture2D> put)
+        {
+            if (Thumbs.TryGetValue(path, out var have)) { if (have != null) put(have); return; }
             this.Then(_c.Api.GetBytesAsync(path), r =>
             {
-                Texture2D texture = null; if (r.Status == 200 && r.Bytes != null && r.Bytes.Length > 8) { texture = new Texture2D(2, 2); if (!LifeVerse.Unity.World.Pictures.Load(texture, r.Bytes)) { UnityEngine.Object.Destroy(texture); texture = null; } }
-                if (Thumbs.Count > 120) { foreach (var t in Thumbs.Values) if (t != null) UnityEngine.Object.Destroy(t); Thumbs.Clear(); }
-                Thumbs[path] = texture; if (texture != null) Put(texture);
+                if (!Thumbs.TryGetValue(path, out var texture) || texture == null)   // two places of the page may have asked for the same one
+                {
+                    if (r.Status == 200 && r.Bytes != null && r.Bytes.Length > 8) { texture = new Texture2D(2, 2); if (!LifeVerse.Unity.World.Pictures.Load(texture, r.Bytes)) { UnityEngine.Object.Destroy(texture); texture = null; } }
+                    Thumbs[path] = texture;
+                }
+                if (texture != null) put(texture);
             });
-            return box;
+        }
+
+        // the kept pictures are thrown away between one page of results and the next, never while they are on screen
+        private static void TrimPictures()
+        {
+            if (Thumbs.Count <= 120) return; foreach (var t in Thumbs.Values) if (t != null) UnityEngine.Object.Destroy(t); Thumbs.Clear();
         }
 
         protected override void Fill(string section)
         {
-            Opened = Guid.Empty; _summary.text = ""; if (!_keepOwner) _ownerFilter = Guid.Empty;
+            Opened = Guid.Empty; _places = null; _summary.text = ""; if (!_keepOwner) _ownerFilter = Guid.Empty;
             if (section == "paravoce") ForYou(); else if (section == "favoritos") Favorites(); else Results(section);
         }
 
@@ -184,15 +211,20 @@ namespace LifeVerse.Unity.UI
 
         private void Bar(string tab)
         {
-            var query = Field("Buscar", _query, 120); _suggestions = new VisualElement(); _page.Add(_suggestions);
+            // on Lugares the bar is one line, with the suggestions under it
+            VisualElement line = null; if (_places != null) { var stage = Stage(); line = new VisualElement { name = "places-bar" }; line.AddToClassList("lv-places-bar"); stage.Add(line); }
+            var area = line ?? _page.contentContainer;
+            TextField query = null; In(area, () => query = Field("Buscar", _query, 120)); _suggestions = new VisualElement(); if (line == null) _page.Add(_suggestions);
             query.RegisterCallback<KeyDownEvent>(e => { if (e.keyCode == KeyCode.Return || e.keyCode == KeyCode.KeypadEnter) { _query = query.value; Results(tab); } }, TrickleDown.TrickleDown);
             query.RegisterValueChangedCallback(e => { _typing?.Pause(); var text = e.newValue; _typing = schedule.Execute(() => Suggest(text)); _typing.ExecuteLater(300); });
-            var sorts = tab == "eventos" ? EventSorts : tab == "itens" ? ItemSorts : Sorts; var sort = Choice("Ordem", sorts.ToList(), sorts.Any(s => s.Id == _sort) ? _sort : sorts[0].Id);
+            var sorts = tab == "eventos" ? EventSorts : tab == "itens" ? ItemSorts : Sorts; DropdownField sort = null; In(area, () => sort = Choice("Ordem", sorts.ToList(), sorts.Any(s => s.Id == _sort) ? _sort : sorts[0].Id));
             TextField min = null, max = null, creator = null; DropdownField rights = null; Toggle free = null;
             if (tab == "itens") { min = Field("Preço mínimo (VC)", _minPrice, 9); max = Field("Preço máximo (VC)", _maxPrice, 9); creator = Field("Criador", _creator, 40); rights = Choice("Direitos", RightsFilters.ToList(), _rights); }
             if (tab == "eventos") free = Check("Só gratuitos", _free);
-            Buttons(Btn("Buscar", () => { _query = query.value; _sort = IdOf(sort); if (min != null) { _minPrice = min.value; _maxPrice = max.value; _creator = creator.value; _rights = IdOf(rights); } if (free != null) _free = free.value; Results(tab); }, "lv-btn-primary"),
-                Btn("Limpar", () => { _query = ""; _sort = ""; _minPrice = _maxPrice = _creator = _rights = ""; _free = false; _ownerFilter = Guid.Empty; Results(tab); }));
+            In(area, () => Buttons(Btn("Buscar", () => { _query = query.value; _sort = IdOf(sort); if (min != null) { _minPrice = min.value; _maxPrice = max.value; _creator = creator.value; _rights = IdOf(rights); } if (free != null) _free = free.value; Results(tab); }, "lv-btn-primary"),
+                Btn("Limpar", () => { _query = ""; _sort = ""; _minPrice = _maxPrice = _creator = _rights = ""; _free = false; _ownerFilter = Guid.Empty; Results(tab); })));
+            if (_places == null) return;
+            var under = Stage(); under.Add(_suggestions); _places.Count = UiKit.Text("", "lv-small", "lv-muted"); _places.Count.style.whiteSpace = WhiteSpace.Normal; under.Add(_places.Count); under.Add(_places.Area); under.Add(_places.Under);
         }
 
         /// <summary>Asks for suggestions for what is being typed and shows them as buttons that search for them.</summary>
@@ -211,15 +243,23 @@ namespace LifeVerse.Unity.UI
 
         private void Results(string tab, int page = 1)
         {
-            Reset(); Opened = Guid.Empty; Bar(tab);
+            Reset(); Opened = Guid.Empty; _places = tab == "lugares" ? BuildPlaces() : null; Bar(tab);
             if (tab == "itens" && _ownerFilter != Guid.Empty) { Line("Só os produtos de " + _ownerName + ".", "lv-small", "lv-accent"); Buttons(Btn("Ver todos os itens", () => { _ownerFilter = Guid.Empty; Results(tab); })); }
             if (_query.Trim().Length == 0 && tab == "tudo") { Line("Digite o que procurar: pessoas, ilhas, terrenos, eventos, grupos, produtos ou lojas.", "lv-small", "lv-muted"); return; }
             if (page == 1 && _query.Trim().Length > 0 && _settings.KeepSearchHistory) { _settings.RecentSearches = Remember(_settings.RecentSearches, _query); _save?.Invoke(); }
             var sort = _sort; var path = SearchPath(_query, TypesOf(tab), page, sort, tab == "itens" ? _minPrice : "", tab == "itens" ? _maxPrice : "", tab == "itens" ? _rights : "", tab == "itens" ? _creator : "", tab == "eventos" && _free, tab == "itens" ? _ownerFilter : Guid.Empty);
+            var turn = ++_asked;
             Get(path, root =>
             {
+                if (turn != _asked) return;
                 var counts = Obj(root, "counts"); var total = I(root, "total");
                 _summary.text = total + (total == 1 ? " resultado" : " resultados") + (_query.Trim().Length > 0 ? " para “" + _query.Trim() + "”" : "") + (counts.ValueKind == JsonValueKind.Object ? "  ·  " + string.Join(", ", counts.EnumerateObject().Where(c => c.Value.ValueKind == JsonValueKind.Number && c.Value.GetInt32() > 0).Select(c => c.Value.GetInt32() + " " + KindWords(c.Name).ToLowerInvariant())) : "");
+                if (_places != null)
+                {
+                    // every result here is a place: the count by kind says nothing
+                    HideSummary(); _places.Count.text = _summary.text.Split(new[] { "  ·  " }, StringSplitOptions.None)[0];
+                    DrawPlaces(Arr(root, "items"), () => Results(tab, page)); In(_places.Under, () => Pager(root, p => Results(tab, p))); return;
+                }
                 Draw(Arr(root, "items"), () => Results(tab, page)); Pager(root, p => Results(tab, p));
                 if (Arr(root, "items").Count == 0) Line("Nada encontrado. Tente outras palavras ou outra aba.", "lv-small", "lv-muted");
             });
@@ -227,7 +267,7 @@ namespace LifeVerse.Unity.UI
 
         private void Draw(List<JsonElement> items, Action back)
         {
-            _rows.Clear(); Marked = -1; ThumbnailsShown = 0;
+            _rows.Clear(); Marked = -1; ThumbnailsShown = 0; TrimPictures();
             foreach (var item in items)
             {
                 var id = G(item, "id"); var it = item; _shown[id] = (item, back);
@@ -240,7 +280,7 @@ namespace LifeVerse.Unity.UI
 
         private void Detail(JsonElement item, Action back)
         {
-            Reset(); var kind = S(item, "kind"); var id = G(item, "id"); var title = S(item, "title"); Opened = id; FactsText = ""; Access = ""; Relation = ""; Bought = false; _back = back;
+            Reset(); _places = null; _asked++; var kind = S(item, "kind"); var id = G(item, "id"); var title = S(item, "title"); Opened = id; FactsText = ""; Access = ""; Relation = ""; Bought = false; _back = back;
             Signal("open");
             Buttons(Btn("Voltar aos resultados", back)); Title(title); Line(Describe(item), "lv-small", "lv-muted");
             if (S(item, "description").Length > 0) Line(S(item, "description"));
@@ -249,7 +289,7 @@ namespace LifeVerse.Unity.UI
             var actions = new List<VisualElement>();
             var place = kind == "island" ? id : island;
             Button go = null;
-            if (place != Guid.Empty && kind != "person" && kind != "group") actions.Add(go = Btn(kind == "store" ? "Visitar a loja" : "Ir até lá", () => { Signal("teleport"); Say("Indo para " + title + "…", false); if (_go != null) _go(place, x, z); else _c.EnterIsland(place); }, "lv-btn-primary"));
+            if (place != Guid.Empty && kind != "person" && kind != "group") actions.Add(go = GoButton(kind, title, place, x, z));
             var facts = new VisualElement(); _page.Add(facts);
             if (place != Guid.Empty && kind != "person" && kind != "group") PlaceInfo(place, go, facts);
             if (kind == "event") EventCalendar(id, facts, actions);
@@ -258,11 +298,26 @@ namespace LifeVerse.Unity.UI
             if (kind == "group") actions.Add(Btn("Ver grupo", () => new GroupProfileWindow(_c, id).Open(), "lv-btn-primary"));
             if (kind == "event") actions.Add(Btn("Participar", () => Send("POST", "/api/v1/discovery/events/" + id + "/join", "{}", "Você vai participar de " + title + ".")));
             if (kind == "store") StoreDetail(id, facts);
-            var favorite = Flag(item, "favorite");
-            actions.Add(Btn(favorite ? "Tirar dos favoritos" : "Favoritar", () => Send(favorite ? "DELETE" : "PUT", "/api/v1/search/favorites/" + kind + "/" + id, favorite ? null : "{}", favorite ? "Tirado dos favoritos." : "Nos favoritos.", null, Words)));
-            actions.Add(Btn("Copiar o link", () => { GUIUtility.systemCopyBuffer = LinkOf(kind, id, x, z); Say("Link copiado: " + LinkOf(kind, id, x, z), false); }));
+            actions.Add(FavoriteButton(item)); actions.Add(CopyButton(kind, id, x, z));
             Buttons(actions.ToArray());
-            Title("Denunciar este resultado"); var reason = Field("Motivo", "", 300);
+            Title("Denunciar este resultado"); ReportParts(item);
+        }
+
+        // ---- what both the details page and the place beside the grid offer ----
+
+        private Button GoButton(string kind, string title, Guid place, float? x, float? z) => Btn(kind == "store" ? "Visitar a loja" : "Ir até lá", () => { Signal("teleport"); Say("Indo para " + title + "…", false); if (_go != null) _go(place, x, z); else _c.EnterIsland(place); }, "lv-btn-primary");
+
+        private Button FavoriteButton(JsonElement item)
+        {
+            var kind = S(item, "kind"); var id = G(item, "id"); var favorite = Flag(item, "favorite");
+            return Btn(favorite ? "Tirar dos favoritos" : "Favoritar", () => Send(favorite ? "DELETE" : "PUT", "/api/v1/search/favorites/" + kind + "/" + id, favorite ? null : "{}", favorite ? "Tirado dos favoritos." : "Nos favoritos.", null, Words));
+        }
+
+        private Button CopyButton(string kind, Guid id, float? x, float? z) => Btn("Copiar o link", () => { GUIUtility.systemCopyBuffer = LinkOf(kind, id, x, z); Say("Link copiado: " + LinkOf(kind, id, x, z), false); });
+
+        private void ReportParts(JsonElement item)
+        {
+            var kind = S(item, "kind"); var id = G(item, "id"); var title = S(item, "title"); var reason = Field("Motivo", "", 300);
             Buttons(Sure("Enviar denúncia", () => "Denunciar " + title + "?", () => { if (reason.value.Trim().Length < 3) { Say("Diga o motivo da denúncia.", true); return; } Send("POST", "/api/v1/search/report/" + kind + "/" + id, new { reason = reason.value.Trim() }, "Denúncia enviada. Obrigado.", null, Words); }));
         }
 

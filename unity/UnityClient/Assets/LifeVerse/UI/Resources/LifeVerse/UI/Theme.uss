@@ -475,3 +475,65 @@ TextField:focus .unity-base-text-field__input, .unity-base-text-field:focus > .u
 .lv-root .lv-btn.lv-login-enter { height: 33px; font-size: 15px; padding-left: 6px; padding-right: 6px; white-space: nowrap; -unity-font: resource("LifeVerse/UI/Fonts/NunitoSans-ExtraBold"); }
 .lv-login-strip { align-self: stretch; flex-direction: row; align-items: center; flex-shrink: 0; height: 34px; padding: 0 16px; background-color: var(--lv-sand); }
 .lv-card { padding: 14px 18px; }
+
+/* ------------------------------------------------ fotos grandes: a ilha, o perfil e os lugares da busca ------------------------------------------------ */
+.lv-root .lv-one-line { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex-shrink: 1; min-width: 0; margin: 0; padding: 0; }
+.lv-photo { border-radius: 14px; background-color: var(--lv-sand); flex-shrink: 0; overflow: hidden; border-bottom-width: 4px; border-color: var(--lv-wood); }
+.lv-photo-empty { flex-grow: 1; align-items: center; justify-content: center; padding: 16px; }
+.lv-photo-empty > .lv-icon { color: var(--lv-clay-text); margin-bottom: 8px; }
+.lv-photo-empty > Label { -unity-text-align: middle-center; }
+.lv-root .lv-photo-title { font-size: 19px; -unity-font: resource("LifeVerse/UI/Fonts/Fraunces-Medium"); margin-bottom: 4px; }
+.lv-photo-caption { position: absolute; left: 0; right: 0; bottom: 0; padding: 10px 18px 12px 18px; background-color: rgba(28, 18, 12, 0.66); }
+.lv-root .lv-photo-caption Label { color: #FFF8EC; }
+.lv-root .lv-photo-caption .lv-photo-name { font-size: 24px; -unity-font: resource("LifeVerse/UI/Fonts/Fraunces-SemiBold"); }
+.lv-btn.lv-photo-corner { position: absolute; right: 10px; top: 10px; margin: 0; background-color: var(--lv-paper); }
+.lv-btn.lv-photo-corner:hover { background-color: var(--lv-raised); }
+.lv-wrap { flex-direction: row; flex-wrap: wrap; align-items: center; flex-shrink: 0; }
+/* a linha de baixo da página, sempre à vista */
+.lv-footer { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: flex-end; flex-shrink: 0; padding-top: 8px; margin-top: 4px; border-top-width: 2px; border-color: var(--lv-sand); }
+.lv-footer > .lv-footer-note { flex-grow: 1; flex-shrink: 1; white-space: normal; }
+.lv-btn.lv-wide { min-width: 120px; }
+/* campos lado a lado e textos de várias linhas */
+.lv-pair { flex-direction: row; flex-shrink: 0; }
+.lv-pair > * { flex-grow: 1; flex-shrink: 1; flex-basis: 0; min-width: 0; }
+.lv-multi .unity-base-text-field__input { white-space: normal; justify-content: flex-start; -unity-text-align: upper-left; padding-top: 6px; min-height: 58px; }
+.lv-multi .unity-base-text-field__input > .unity-text-element { white-space: normal; -unity-text-align: upper-left; }
+/* uma foto pequena ao lado de um nome */
+.lv-mini { flex-direction: row; align-items: center; background-color: var(--lv-raised); border-radius: 12px; padding: 8px; flex-shrink: 0; }
+.lv-mini > .lv-photo { border-radius: 10px; border-bottom-width: 0; margin-right: 12px; }
+.lv-mini > .lv-photo > .lv-photo-empty { padding: 0; }
+.lv-mini > .lv-photo > .lv-photo-empty > .lv-icon { margin-bottom: 0; }
+/* o perfil */
+.lv-face.lv-profile-face { position: absolute; left: 16px; bottom: 16px; width: 108px; height: 108px; border-radius: 54px; border-width: 5px; }
+.lv-face.lv-profile-face > .lv-face-initial { font-size: 46px; }
+.lv-root .lv-profile-name { font-size: 32px; -unity-font: resource("LifeVerse/UI/Fonts/Fraunces-SemiBold"); white-space: normal; margin: 0; padding: 0; }
+.lv-dot { width: 11px; height: 11px; border-radius: 6px; margin: 0 7px 0 10px; flex-shrink: 0; background-color: #8C8078; }
+.lv-dot.lv-dot-online { background-color: #1F9560; }
+.lv-dot.lv-dot-away { background-color: #E39A2D; }
+.lv-dot.lv-dot-busy { background-color: #D6453D; }
+.lv-root .lv-tag { background-color: var(--lv-sand); border-radius: 13px; padding: 3px 12px 4px 12px; margin: 0 6px 6px 0; font-size: 13px; white-space: normal; max-width: 100%; }
+.lv-root .lv-bio { font-size: 15px; white-space: normal; margin: 6px 0 4px 0; padding: 0; }
+.lv-stats { flex-direction: row; flex-shrink: 0; background-color: var(--lv-raised); border-radius: 12px; padding: 8px 4px; margin-top: 8px; }
+.lv-stat { flex-grow: 1; flex-basis: 0; align-items: center; }
+.lv-root .lv-stat-number { font-size: 24px; -unity-font: resource("LifeVerse/UI/Fonts/Fraunces-SemiBold"); color: var(--lv-clay-text); margin: 0; padding: 0; }
+.lv-gallery { flex-direction: row; flex-shrink: 0; margin-top: 8px; }
+.lv-gallery-photo { border-radius: 10px; border-width: 2px; border-color: rgba(0, 0, 0, 0); background-color: var(--lv-sand); flex-shrink: 0; margin: 0; padding: 0; }
+.lv-gallery-photo:hover, .lv-gallery-photo:focus { border-color: var(--lv-sea-text); }
+/* os lugares da busca: fotos quadradas em grade e o escolhido ao lado */
+.lv-places-bar { flex-direction: row; align-items: flex-end; flex-shrink: 0; }
+.lv-places-bar > .unity-base-text-field { flex-grow: 1; flex-shrink: 1; min-width: 120px; }
+.lv-places-bar > .unity-base-popup-field { width: 190px; flex-shrink: 0; }
+.lv-places-grid .unity-scroll-view__content-container { flex-direction: row; flex-wrap: wrap; align-content: flex-start; }
+.lv-place-tile { margin: 0 10px 10px 0; padding: 4px; border-radius: 14px; border-width: 3px; border-color: rgba(0, 0, 0, 0); background-color: var(--lv-raised); flex-direction: column; align-items: stretch; flex-shrink: 0; color: var(--lv-ink); }
+.lv-place-tile:hover { background-color: var(--lv-sand); }
+.lv-place-tile:focus, .lv-place-tile.lv-marked { border-color: var(--lv-line); background-color: var(--lv-sand); }
+.lv-place-tile.lv-selected { border-color: var(--lv-sea-text); background-color: var(--lv-sand); }
+.lv-place-tile > .lv-photo { border-radius: 10px; border-bottom-width: 0; }
+.lv-root .lv-place-tile > .lv-tile-name { margin: 6px 4px 0 4px; -unity-text-align: upper-left; }
+.lv-root .lv-place-tile > .lv-tile-kind { margin: 0 4px 3px 4px; -unity-text-align: upper-left; }
+.lv-star { position: absolute; right: 8px; top: 8px; width: 28px; height: 28px; border-radius: 14px; background-color: var(--lv-paper); align-items: center; justify-content: center; }
+.lv-star > .lv-icon { color: var(--lv-clay-text); }
+.lv-place-pane { flex-shrink: 0; margin-left: 12px; min-height: 0; }
+.lv-root .lv-pane-name { font-size: 23px; -unity-font: resource("LifeVerse/UI/Fonts/Fraunces-SemiBold"); white-space: normal; margin: 8px 0 0 0; padding: 0; }
+.lv-place-pane .lv-btn { padding-right: 9px; }
+.lv-place-pane .lv-btn.lv-go { min-height: 36px; }

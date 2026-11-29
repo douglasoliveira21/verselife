@@ -1,0 +1,65 @@
+/* Protótipo: perfil, foto da ilha e busca de lugares. Só usa as cores da Varanda (variáveis do tema); nada aqui muda o tema do jogo. */
+
+.pi-column { flex-shrink: 0; }
+.pi-fill { flex-grow: 1; flex-shrink: 1; min-width: 0; min-height: 0; }
+.pi-line { flex-direction: row; align-items: center; flex-shrink: 0; }
+.pi-wrapline { flex-direction: row; flex-wrap: wrap; align-items: center; flex-shrink: 0; }
+.pi-text { white-space: normal; margin: 0; padding: 0; }
+.pi-one { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin: 0; padding: 0; flex-shrink: 1; min-width: 0; }
+
+/* a foto grande, quadrada */
+.pi-photo { border-radius: 14px; background-color: var(--lv-sand); flex-shrink: 0; overflow: hidden; border-bottom-width: 4px; border-color: var(--lv-wood); }
+.pi-empty { align-items: center; justify-content: center; padding: 20px; border-width: 2px 2px 4px 2px; border-color: var(--lv-line) var(--lv-line) var(--lv-wood) var(--lv-line); }
+.pi-empty > .lv-icon { color: var(--lv-clay-text); margin-bottom: 10px; }
+.lv-root .pi-empty-title { font-size: 20px; -unity-font: resource("LifeVerse/UI/Fonts/Fraunces-Medium"); -unity-text-align: middle-center; margin-bottom: 4px; }
+.pi-empty Label { -unity-text-align: middle-center; }
+
+.pi-caption { position: absolute; left: 0; right: 0; bottom: 0; padding: 10px 18px 12px 18px; background-color: rgba(28, 18, 12, 0.66); }
+.pi-caption Label { color: #FFF8EC; }
+.lv-root .pi-caption .pi-caption-name { font-size: 24px; -unity-font: resource("LifeVerse/UI/Fonts/Fraunces-SemiBold"); }
+.pi-caption .pi-caption-note { font-size: 13px; }
+
+.pi-corner { position: absolute; right: 10px; top: 10px; }
+.pi-corner.lv-btn { background-color: var(--lv-paper); margin: 0; }
+.pi-corner.lv-btn:hover { background-color: var(--lv-raised); }
+
+/* como a ilha aparece na busca */
+.pi-preview { flex-direction: row; align-items: center; background-color: var(--lv-raised); border-radius: 12px; padding: 8px; flex-shrink: 0; }
+.pi-preview-photo { width: 64px; height: 64px; border-radius: 10px; background-color: var(--lv-sand); margin-right: 12px; flex-shrink: 0; align-items: center; justify-content: center; }
+
+.pi-footer { flex-direction: row; align-items: center; justify-content: flex-end; flex-shrink: 0; padding-top: 8px; border-top-width: 2px; border-color: var(--lv-sand); }
+.pi-footer .pi-note { flex-grow: 1; flex-shrink: 1; }
+.lv-btn.pi-wide { min-width: 120px; }
+
+/* campos lado a lado */
+.pi-pair > * { flex-grow: 1; flex-shrink: 1; flex-basis: 0; min-width: 0; }
+.pi-multi .unity-base-text-field__input { white-space: normal; justify-content: flex-start; -unity-text-align: upper-left; padding-top: 6px; }
+.pi-multi .unity-base-text-field__input > .unity-text-element { white-space: normal; -unity-text-align: upper-left; }
+
+/* o perfil */
+.pi-avatar { position: absolute; left: 16px; bottom: 16px; width: 108px; height: 108px; border-radius: 54px; border-width: 5px; background-color: var(--lv-paper); }
+.pi-avatar.lv-face > .lv-face-initial { font-size: 46px; }
+.lv-root .pi-name { font-size: 34px; -unity-font: resource("LifeVerse/UI/Fonts/Fraunces-SemiBold"); }
+.pi-dot { width: 11px; height: 11px; border-radius: 6px; background-color: #1F9560; margin: 0 7px 0 10px; flex-shrink: 0; }
+.pi-chip { background-color: var(--lv-sand); border-radius: 13px; padding: 3px 12px 4px 12px; margin: 0 6px 6px 0; font-size: 13px; white-space: nowrap; }
+.pi-bio { font-size: 15px; white-space: normal; margin: 6px 0 4px 0; padding: 0; }
+.pi-stats { flex-direction: row; flex-shrink: 0; background-color: var(--lv-raised); border-radius: 12px; padding: 8px 4px; margin-top: 8px; }
+.pi-stat { flex-grow: 1; flex-basis: 0; align-items: center; }
+.lv-root .pi-number { font-size: 24px; -unity-font: resource("LifeVerse/UI/Fonts/Fraunces-SemiBold"); color: var(--lv-clay-text); margin: 0; padding: 0; }
+.pi-gallery { flex-direction: row; flex-shrink: 0; margin-top: 8px; }
+.pi-small-photo { border-radius: 10px; background-color: var(--lv-sand); flex-shrink: 0; }
+
+/* os lugares da busca */
+.pi-grid .unity-scroll-view__content-container { flex-direction: row; flex-wrap: wrap; align-content: flex-start; }
+.pi-card { margin: 0 10px 10px 0; padding: 4px; border-radius: 14px; border-width: 3px; border-color: rgba(0, 0, 0, 0); background-color: var(--lv-raised); flex-shrink: 0; }
+.pi-card.pi-selected { border-color: var(--lv-sea-text); background-color: var(--lv-sand); }
+.pi-card-photo { border-radius: 10px; background-color: var(--lv-sand); align-items: center; justify-content: center; overflow: hidden; }
+.pi-card-photo > .lv-icon { color: var(--lv-clay-text); margin-bottom: 6px; }
+.pi-card-name { margin: 6px 4px 0 4px; }
+.pi-card-kind { margin: 0 4px 3px 4px; }
+.pi-star { position: absolute; right: 8px; top: 8px; width: 28px; height: 28px; border-radius: 14px; background-color: var(--lv-paper); align-items: center; justify-content: center; }
+.pi-star > .lv-icon { color: var(--lv-clay-text); }
+.pi-detail { flex-shrink: 0; margin-left: 6px; }
+.lv-root .pi-detail-name { font-size: 24px; -unity-font: resource("LifeVerse/UI/Fonts/Fraunces-SemiBold"); margin-top: 8px; }
+
+.pi-note-corner { position: absolute; right: 14px; bottom: 10px; background-color: var(--lv-paper); border-radius: 10px; padding: 5px 12px; }

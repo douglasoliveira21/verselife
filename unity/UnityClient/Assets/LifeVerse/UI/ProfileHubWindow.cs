@@ -8,11 +8,11 @@ using UnityEngine.UIElements;
 namespace LifeVerse.Unity.UI
 {
     /// <summary>
-    /// The profile of a person, as in the Godot client: Sobre (photo, bio, the person outside the game, interests, how long here, marriage), Feed (posts with a picture, for everybody or only friends), Galeria (order,
+    /// The profile of a person, as in the Godot client: Sobre (cover, photo, bio, the person outside the game, interests, how long here, marriage), Feed (posts with a picture, for everybody or only friends), Galeria (order,
     /// main photo, cover), Conquistas, Estatísticas, Favoritos, Grupos e terrenos (and, on one's own profile, which of them show), and on somebody else's profile the actions: message, teleport, friendship, a gift,
     /// block. All of it from <c>/api/v1/users/{id}/profile/full</c>; what is private stays out (the API decides).
     /// </summary>
-    public sealed class ProfileHubWindow : SectionWindow
+    public sealed partial class ProfileHubWindow : SectionWindow
     {
         public static readonly (string Id, string Text)[] Sections = { ("sobre", "Sobre"), ("feed", "Feed"), ("galeria", "Galeria"), ("conquistas", "Conquistas"), ("estatisticas", "Estatísticas"), ("favoritos", "Favoritos"), ("grupos", "Grupos e terrenos"), ("acoes", "Ações") };
         private readonly Guid _user; private JsonElement _profile; private readonly Dictionary<string, Texture2D> _images = new Dictionary<string, Texture2D>();
@@ -21,15 +21,19 @@ namespace LifeVerse.Unity.UI
         private string U => "/api/v1/users/" + _user;
         private const string Me = "/api/v1/users/me/profile";
 
-        public ProfileHubWindow(ApiContext context, Guid user) : base(context, "profile-" + user.ToString("N").Substring(0, 8), "Perfil", Sections, 760f, 560f, new Vector2(320, 60), 150f) { _user = user; Show("sobre"); }
+        public ProfileHubWindow(ApiContext context, Guid user) : base(context, "profile-" + user.ToString("N").Substring(0, 8), "Perfil", Sections, 1100f, 768f, new Vector2(320, 60), 168f) { _user = user; FitWide(); Show("sobre"); }
 
-        protected override void Fill(string section) => Get(U + "/profile/full", p =>
+        protected override void Fill(string section)
         {
-            _profile = p.Clone();
-            _summary.text = S(p, "displayName") + " (@" + S(p, "username") + ")  ·  " + PresenceWords(S(p, "presence")) + (S(p, "accountType").Length > 0 && S(p, "accountType") != "standard" ? "  ·  " + S(p, "accountType") : "") + (Flag(p, "privateProfile") ? "  ·  perfil privado" : "");
-            if (Flag(p, "privateProfile") && !IsSelf && section != "acoes") { Line("Este perfil é privado: só as ações aparecem.", "lv-small", "lv-muted"); Actions_(); return; }
-            switch (section) { case "sobre": About(p); break; case "feed": Feed(); break; case "galeria": Gallery(p); break; case "conquistas": Achievements(p); break; case "estatisticas": Stats(p); break; case "favoritos": Favorites(p); break; case "grupos": GroupsAndLand(p); break; case "acoes": Actions_(); break; }
-        });
+            if (section != "sobre") { _editing = false; _typed = null; _ticked = null; }
+            Get(U + "/profile/full", p =>
+            {
+                _profile = p.Clone();
+                _summary.text = S(p, "displayName") + " (@" + S(p, "username") + ")  ·  " + PresenceWords(S(p, "presence")) + (S(p, "accountType").Length > 0 && S(p, "accountType") != "standard" ? "  ·  " + S(p, "accountType") : "") + (Flag(p, "privateProfile") ? "  ·  perfil privado" : "");
+                if (Flag(p, "privateProfile") && !IsSelf && section != "acoes") { Line("Este perfil é privado: só as ações aparecem.", "lv-small", "lv-muted"); Actions_(); return; }
+                switch (section) { case "sobre": About(p); break; case "feed": Feed(); break; case "galeria": Gallery(p); break; case "conquistas": Achievements(p); break; case "estatisticas": Stats(p); break; case "favoritos": Favorites(p); break; case "grupos": GroupsAndLand(p); break; case "acoes": Actions_(); break; }
+            });
+        }
 
         public static string PresenceWords(string presence) => presence switch { "online" => "online", "away" => "ausente", "busy" => "ocupado", "invisible" or "offline" => "offline", _ => presence };
 
@@ -53,23 +57,6 @@ namespace LifeVerse.Unity.UI
             this.Then(_c.Api.GetBytesAsync(path), r => { if (r.Status != 200 || r.Bytes == null) return; var t = new Texture2D(2, 2); if (LifeVerse.Unity.World.Pictures.Load(t, r.Bytes)) { _images[path] = t; image.image = t; } });
         }
 
-        // ---- Sobre ----
-
-        private void About(JsonElement p)
-        {
-            if (Flag(p, "hasCover")) Picture(U + "/profile/cover", 220); if (Flag(p, "hasPhoto")) Picture(U + "/profile/photo", 120);
-            Title(S(p, "displayName")); if (S(p, "bio").Length > 0) Line(S(p, "bio"));
-            Line("No LifeVerse desde " + When(Date(p, "joinedAt")) + (Has(p, "characterAgeYears") ? " · " + I(p, "characterAgeYears") + " ano(s) de personagem" : "") + (S(p, "birthday").Length > 0 ? " · aniversário " + S(p, "birthday") : "") + (Flag(p, "married") ? " · casado(a)" : ""), "lv-small", "lv-muted");
-            if (S(p, "firstLifeBio").Length > 0) { Title("Fora do jogo"); Line(S(p, "firstLifeBio")); } if (S(p, "interests").Length > 0) { Title("Interesses"); Line(S(p, "interests")); }
-            if (!IsSelf) return;
-            Title("Foto do perfil"); Line((Flag(p, "hasPhoto") ? "Troque a sua foto." : "Você ainda não tem foto.") + " Ela aparece no perfil e na busca (se o perfil não for privado). " + PictureChooser.Formats, "lv-small", "lv-muted");
-            Buttons(Btn("Enviar uma foto do computador…", () => PictureChooser.FromComputer(_c, "Escolha a foto do perfil", UsePhoto, why => Say(why, true)), "lv-btn-primary"),
-                Btn("Escolher uma foto do inventário…", () => PictureChooser.FromInventory(_c, "Foto do perfil", UsePhoto)));
-            Title("Editar"); var bio = Field("Sobre você", S(p, "bio"), 1000); var outside = Field("Fora do jogo", S(p, "firstLifeBio"), 1000); var interests = Field("Interesses", S(p, "interests"), 300);
-            var settings = Obj(p, "settings"); var privateProfile = Check("Perfil privado", Flag(settings, "privateProfile")); var hideStats = Check("Esconder as estatísticas", Flag(settings, "hideStats")); var hideAchievements = Check("Esconder as conquistas", Flag(settings, "hideAchievements")); var showFavorites = Check("Mostrar os favoritos", Flag(settings, "showFavorites"));
-            Buttons(Btn("Salvar o perfil", () => Send("PUT", Me + "/details", new { bio = bio.value, firstLifeBio = outside.value, interests = interests.value, privateProfile = privateProfile.value, hideStats = hideStats.value, hideAchievements = hideAchievements.value, showFavorites = showFavorites.value }, "Perfil salvo.", () => Show("sobre")), "lv-btn-primary"));
-        }
-
         /// <summary>Makes an image of the person their photo: it goes into the gallery (the first one becomes the photo by itself) and is then made the main one.</summary>
         public void UsePhoto(Guid asset)
         {
@@ -87,7 +74,7 @@ namespace LifeVerse.Unity.UI
         }
 
         /// <summary>Reads the page again, fetching the pictures anew (the photo and the cover keep the same address when they change).</summary>
-        private void PicturesChanged(string section) { _images.Clear(); GlobalSearchWindow.ForgetPictures(); Show(section); }
+        private void PicturesChanged(string section) { KeepTyped(); _images.Clear(); GlobalSearchWindow.ForgetPictures(); Show(section); }
 
         // ---- Feed ----
 
@@ -199,7 +186,7 @@ namespace LifeVerse.Unity.UI
         {
             if (IsSelf) { Line("Estas são as ações que os outros têm no seu perfil.", "lv-small", "lv-muted"); return; }
             var name = S(_profile, "displayName");
-            Buttons(Btn("Mandar mensagem", () => { if (_c.OpenConversation != null) { _c.OpenConversation(_user, name, false); return; } var social = new SocialWindow(_c); social.Open(); social.Talk(_user, name); }, "lv-btn-primary"), Btn("Amizade, teleporte, bloquear…", () => new PersonActionsWindow(_c, _user, name).Open()));
+            Buttons(Btn("Mandar mensagem", () => Message(name), "lv-btn-primary"), Btn("Amizade, teleporte, bloquear…", () => new PersonActionsWindow(_c, _user, name).Open()));
             Title("Enviar um presente"); Line("Escolha um item do seu inventário: a pessoa recebe a oferta e aceita ou recusa.", "lv-small", "lv-muted");
             Get("/api/v1/inventory/items?view=all&page=1&pageSize=100", root =>
             {

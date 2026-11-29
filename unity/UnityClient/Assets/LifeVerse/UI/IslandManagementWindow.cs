@@ -25,9 +25,9 @@ namespace LifeVerse.Unity.UI
 
         private string Base => "/api/v1/worlds/islands/" + _island + "/management";
 
-        public IslandManagementWindow(ApiContext context, Guid island) : base(context, "island-management", "Gerenciamento da ilha", Sections, 860f, 560f, new Vector2(200, 60))
+        public IslandManagementWindow(ApiContext context, Guid island) : base(context, "island-management", "Gerenciamento da ilha", Sections, 1120f, 768f, new Vector2(200, 60))
         {
-            _island = island; Show("geral");
+            _island = island; FitWide(); Show("geral");
         }
 
         protected override void Fill(string section)
@@ -76,40 +76,73 @@ namespace LifeVerse.Unity.UI
 
         // ---- Geral ----
 
+        /// <summary>The height of the page from which the island is also shown under its picture as the search shows it.</summary>
+        public const float PreviewFrom = 580f;
+
         private void General() => LoadSummary(() =>
         {
-            var g = _general; var options = Obj(g, "options"); var editable = Flag(g, "canEdit");
-            Title("Identidade"); Field("Nome", S(g, "name"), (int)Math.Max(3, I(options, "nameLimit") is var nl && nl > 0 ? nl : 64)); Field("Descrição", S(g, "description"), (int)(I(options, "descriptionLimit") is var dl && dl > 0 ? dl : 1000)); IslandPicture(S(g, "coverImageUrl"), editable);
-            Title("Como aparece"); Choice("Categoria", OptionsOf(options, "categories"), S(g, "category")); Choice("Classificação", OptionsOf(options, "ratings"), S(g, "contentRating")); Choice("Idioma", OptionsOf(options, "languages"), S(g, "language"));
-            Check("Aparecer no buscador", Flag(g, "showInSearch")); Check("Aparecer no mapa", Flag(g, "showOnMap"));
-            Title("Lotação e chegada"); Field("Pessoas ao mesmo tempo", I(g, "maxPlayers").ToString(), 4); var spawn = Obj(g, "spawn"); Field("Ponto de chegada X", D(spawn, "x").ToString("0.#", CultureInfo.InvariantCulture), 10); Field("Ponto de chegada Z", D(spawn, "z").ToString("0.#", CultureInfo.InvariantCulture), 10);
-            Line("Criada em " + When(Date(g, "createdAt")) + "  ·  " + I(g, "adminCount") + " administrador(es)  ·  tamanho " + I(g, "size") + " m", "lv-small", "lv-muted");
-            if (editable) _page.Add(Btn("Salvar", SaveGeneral, "lv-btn-primary")); else Line("Só o dono e os administradores mudam estes dados.", "lv-small", "lv-muted");
+            var g = _general; var options = Obj(g, "options"); var editable = Flag(g, "canEdit"); var reference = S(g, "coverImageUrl"); var islandName = S(g, "name");
+            var asset = reference.StartsWith("asset:", StringComparison.Ordinal) && Guid.TryParse(reference.Substring(6), out var picked) ? picked : Guid.Empty;
+            var photo = reference.Length == 0 ? new SquarePhoto("image", 54f, "A ilha ainda não tem foto", "Ela aparece na busca de lugares, num quadrado cortado no centro da imagem.", PictureChooser.Formats)
+                : asset == Guid.Empty ? new SquarePhoto("image", 54f, "A foto não aparece", "A imagem atual é um endereço da web, que não aparece na busca. Envie um arquivo para trocar.") : new SquarePhoto("image");
+            var columns = new PhotoColumns(photo); Stage().Add(columns);
+            // as the search shows it
+            var preview = new VisualElement { name = "island-preview" }; var small = new SquarePhoto("globe", 28f); small.SetSide(64f);
+            var previewName = UiKit.Text(islandName, "lv-bold", "lv-one-line"); var previewKind = UiKit.Text("", "lv-small", "lv-muted", "lv-one-line");
+            var words = new VisualElement(); words.style.flexGrow = 1; words.style.flexShrink = 1; words.style.minWidth = 0; words.Add(previewName); words.Add(previewKind);
+            Label caption = null;
+            if (asset != Guid.Empty)
+            {
+                var direct = "/api/v1/assets/" + asset + "/download"; var shared = "/api/v1/worlds/islands/" + _island + "/assets/" + asset + "/file";
+                LoadPicture(photo, direct, shared, texture => { photo.Show(texture); caption = photo.Caption(Fields.TryGetValue("Nome", out var now) ? now.value : islandName, "Foto da ilha · é ela que aparece na busca"); small.Show(texture); });
+            }
+            In(columns.Below, () =>
+            {
+                if (editable)
+                {
+                    var choose = new List<VisualElement>
+                    {
+                        UiKit.WithIcon(Btn("Enviar do computador…", () => PictureChooser.FromComputer(_c, "Escolha a imagem da ilha", chosen => SetCover(chosen), why => Say(why, true)), "lv-btn-primary"), "image", 15f),
+                        UiKit.WithIcon(Btn("Do inventário…", () => PictureChooser.FromInventory(_c, "Imagem da ilha", chosen => SetCover(chosen))), "bag", 15f),
+                    };
+                    if (reference.Length > 0) choose.Add(UiKit.WithIcon(Btn("Tirar", () => SetCover(null)), "trash", 15f));
+                    foreach (var b in choose) b.tooltip = PictureChooser.Formats;
+                    Buttons(choose.ToArray()); columns.Below.style.paddingTop = 4;
+                }
+                var row = new VisualElement(); row.AddToClassList("lv-mini"); row.Add(small); row.Add(words);
+                In(preview, () => { Title("Como aparece na busca"); preview.Add(row); }); columns.Below.Add(preview);
+            });
+            columns.Arranged = (height, _) => preview.style.display = height >= PreviewFrom ? DisplayStyle.Flex : DisplayStyle.None;
+            In(columns.Form, () =>
+            {
+                Title("Identidade"); columns.Form.contentContainer[0].style.marginTop = 0;
+                var nameField = Field("Nome", islandName, (int)Math.Max(3, I(options, "nameLimit") is var nl && nl > 0 ? nl : 64));
+                var about = Field("Descrição", S(g, "description"), (int)(I(options, "descriptionLimit") is var dl && dl > 0 ? dl : 1000)); about.multiline = true; about.AddToClassList("lv-multi");
+                // the reference of the picture goes with the page when it is saved; it is not typed
+                var kept = Field("Imagem de capa", reference, 512); kept.style.display = DisplayStyle.None;
+                Title("Como aparece");
+                var kinds = new VisualElement(); kinds.AddToClassList("lv-pair"); columns.Form.Add(kinds);
+                DropdownField category = null;
+                In(kinds, () => { category = Choice("Categoria", OptionsOf(options, "categories"), S(g, "category")); Choice("Classificação", OptionsOf(options, "ratings"), S(g, "contentRating")); Choice("Idioma", OptionsOf(options, "languages"), S(g, "language")); });
+                var shows = new VisualElement(); shows.AddToClassList("lv-wrap"); columns.Form.Add(shows);
+                In(shows, () => { Check("Aparecer no buscador", Flag(g, "showInSearch")).style.marginRight = 18; Check("Aparecer no mapa", Flag(g, "showOnMap")); });
+                Title("Lotação e chegada"); Field("Pessoas ao mesmo tempo", I(g, "maxPlayers").ToString(), 4); var spawn = Obj(g, "spawn");
+                var point = new VisualElement(); point.AddToClassList("lv-pair"); columns.Form.Add(point);
+                In(point, () => { Field("Ponto de chegada X", D(spawn, "x").ToString("0.#", CultureInfo.InvariantCulture), 10); Field("Ponto de chegada Z", D(spawn, "z").ToString("0.#", CultureInfo.InvariantCulture), 10); });
+                Line("Criada em " + When(Date(g, "createdAt")) + "  ·  " + I(g, "adminCount") + " administrador(es)  ·  tamanho " + I(g, "size") + " m", "lv-small", "lv-muted");
+                void Kind() => previewKind.text = "Ilha · " + category.value;
+                Kind(); category.RegisterValueChangedCallback(_ => Kind());
+                nameField.RegisterValueChangedCallback(e => { previewName.text = e.newValue; if (caption != null) caption.text = e.newValue; });
+            });
+            var note = UiKit.Text(editable ? "A foto é salva na hora." : "Só o dono e os administradores mudam estes dados.", "lv-small", "lv-muted", "lv-footer-note"); columns.Footer.Add(note);
+            if (editable) { var save = Btn("Salvar", SaveGeneral, "lv-btn-primary"); save.AddToClassList("lv-wide"); columns.Footer.Add(save); }
         });
 
-        /// <summary>The picture that stands for the island: what it is now and the ways to change it. The reference is kept in a field that is not shown.</summary>
-        private void IslandPicture(string reference, bool editable)
-        {
-            Title("Imagem da ilha");
-            var kept = Field("Imagem de capa", reference, 512); kept.style.display = DisplayStyle.None;
-            if (reference.StartsWith("asset:", StringComparison.Ordinal) && Guid.TryParse(reference.Substring(6), out var asset))
-                ShowPicture(_page, "/api/v1/assets/" + asset + "/download", 160f, "/api/v1/worlds/islands/" + _island + "/assets/" + asset + "/file");
-            else Line(reference.Length == 0 ? "A ilha ainda não tem imagem. Ela aparece na busca. " + PictureChooser.Formats : "A imagem atual é um endereço da web, que não aparece na busca. Envie um arquivo para trocar.", "lv-small", "lv-muted");
-            if (!editable) return;
-            var choose = new List<VisualElement>
-            {
-                Btn("Enviar uma imagem do computador…", () => PictureChooser.FromComputer(_c, "Escolha a imagem da ilha", chosen => SetCover(chosen), why => Say(why, true)), "lv-btn-primary"),
-                Btn("Escolher uma imagem do inventário…", () => PictureChooser.FromInventory(_c, "Imagem da ilha", chosen => SetCover(chosen))),
-            };
-            if (reference.Length > 0) choose.Add(Btn("Tirar a imagem", () => SetCover(null)));
-            Buttons(choose.ToArray());
-        }
-
-        /// <summary>Changes the picture of the island and saves the page (null takes it away).</summary>
+        /// <summary>Changes the picture of the island, saves the page and draws it again (null takes the picture away).</summary>
         public void SetCover(Guid? asset)
         {
             if (!Fields.TryGetValue("Imagem de capa", out var kept)) return;
-            kept.value = asset is { } chosen ? "asset:" + chosen.ToString("D") : ""; GlobalSearchWindow.ForgetPictures(); SaveGeneral();
+            kept.value = asset is { } chosen ? "asset:" + chosen.ToString("D") : ""; GlobalSearchWindow.ForgetPictures(); Save(() => Show("geral"));
         }
 
         /// <summary>The checks before the general data is sent. Null when fine.</summary>
@@ -122,11 +155,13 @@ namespace LifeVerse.Unity.UI
             return null;
         }
 
-        public void SaveGeneral()
+        public void SaveGeneral() => Save(() => LoadSummary());
+
+        private void Save(Action then)
         {
             var problem = ValidateGeneral(Fields["Nome"].value, Fields["Pessoas ao mesmo tempo"].value, Fields["Ponto de chegada X"].value, Fields["Ponto de chegada Z"].value, out var max, out var x, out var z); if (problem != null) { Say(problem, true); return; }
             var cover = Fields["Imagem de capa"].value.Trim();
-            Send("PUT", Base + "/general", new { name = Fields["Nome"].value.Trim(), description = Fields["Descrição"].value, coverImageUrl = cover.Length == 0 ? null : cover, category = IdOf(Choices["Categoria"]), contentRating = IdOf(Choices["Classificação"]), language = IdOf(Choices["Idioma"]), maxPlayers = max, showInSearch = Toggles["Aparecer no buscador"].value, showOnMap = Toggles["Aparecer no mapa"].value, spawnX = x, spawnZ = z, expectedUpdatedAt = _generalAt }, "Dados da ilha salvos.", () => LoadSummary());
+            Send("PUT", Base + "/general", new { name = Fields["Nome"].value.Trim(), description = Fields["Descrição"].value, coverImageUrl = cover.Length == 0 ? null : cover, category = IdOf(Choices["Categoria"]), contentRating = IdOf(Choices["Classificação"]), language = IdOf(Choices["Idioma"]), maxPlayers = max, showInSearch = Toggles["Aparecer no buscador"].value, showOnMap = Toggles["Aparecer no mapa"].value, spawnX = x, spawnZ = z, expectedUpdatedAt = _generalAt }, "Dados da ilha salvos.", then);
         }
 
         // ---- Acesso ----
