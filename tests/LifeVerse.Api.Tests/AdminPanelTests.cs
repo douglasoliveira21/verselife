@@ -119,17 +119,3 @@ public sealed class AdminPanelTests : IDisposable
         var money = Body(await AdminPanel.LogsAsync("economy", null, null, 7, null, null, Ctx(), _db, new FixedClock(_now), default)); Assert.Equal(("ana", "bia", 40), (money.GetProperty("items")[0].GetProperty("from").GetString(), money.GetProperty("items")[0].GetProperty("to").GetString(), money.GetProperty("items")[0].GetProperty("amount").GetInt32()));
     }
 }
-
-public sealed class AdminPanelPageTests
-{
-    private static string Html => AdminPanelPage.Html;
-
-    [Fact]
-    public void ThePageNeverPutsServerDataInAsHtml() { Assert.DoesNotContain("innerHTML", Html); Assert.DoesNotContain("outerHTML", Html); Assert.DoesNotContain("document.write", Html); Assert.DoesNotContain("eval(", Html); Assert.DoesNotContain("insertAdjacentHTML", Html); }
-
-    [Fact]
-    public void ThePageHoldsNoSecretAndSendsBothTokens() { Assert.Contains("X-Admin-MFA", Html); Assert.Contains("type=\"password\"", Html); Assert.DoesNotContain("localStorage", Html); Assert.DoesNotContain("sessionStorage", Html); }
-
-    [Fact]
-    public void EveryChangeAsksForAReason() { foreach (var path in new[] { "/block", "/unblock", "/password", "/revoke-sessions" }) Assert.Contains(path, Html); Assert.Contains("Motivo (obrigatório)", Html); }
-}

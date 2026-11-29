@@ -79,6 +79,23 @@ public sealed class AuthService(
         return await PersistSessionAsync(user, Guid.NewGuid(), context, ct);
     }
 
+    /// <summary>
+    /// A person changes their own password: the current one is asked again, the new one follows the sign-up rule, and every other sign-in of the account ends (whoever knew the old password is out).
+    /// Null when done, else why not: <c>wrong_password</c>, <c>weak_password</c> or <c>same_password</c>.
+    /// </summary>
+    public async Task<string?> ChangePasswordAsync(Guid userId, Guid sessionId, string? current, string? wanted, CancellationToken ct)
+    {
+        var user = await db.Users.SingleOrDefaultAsync(x => x.Id == userId && x.DeletedAt == null && x.Status == "active", ct);
+        if (user is null || string.IsNullOrEmpty(current) || _passwordHasher.VerifyHashedPassword(user, user.PasswordHash, current) == PasswordVerificationResult.Failed) return "wrong_password";
+        if (AuthValidation.PasswordProblem(wanted) is not null) return "weak_password";
+        if (string.Equals(current, wanted, StringComparison.Ordinal)) return "same_password";
+        var now = timeProvider.GetUtcNow(); user.PasswordHash = _passwordHasher.HashPassword(user, wanted!); user.UpdatedAt = now;
+        var family = await db.Sessions.Where(x => x.Id == sessionId && x.UserId == userId).Select(x => x.FamilyId).SingleOrDefaultAsync(ct);
+        foreach (var other in await db.Sessions.Where(x => x.UserId == userId && x.RevokedAt == null && x.FamilyId != family).ToListAsync(ct)) other.RevokedAt = now;
+        await db.SaveChangesAsync(ct); logger.LogInformation("User {UserId} changed their password", userId);
+        return null;
+    }
+
     public async Task<AuthResponse?> RefreshAsync(string refreshToken, HttpContext context, CancellationToken ct)
     {
         var now = timeProvider.GetUtcNow();

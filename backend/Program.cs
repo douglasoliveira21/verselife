@@ -90,6 +90,8 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJw
     };
 });
 builder.Services.AddAuthorization();
+// the panel (web/panel) is served from its own address: only the addresses in Panel:Origins may call the API from a browser. Without any, no cross-origin call is allowed, as before.
+builder.Services.AddCors(options => options.AddPolicy(LifeVerse.Api.Modules.Platform.PanelOrigins.Policy, policy => LifeVerse.Api.Modules.Platform.PanelOrigins.Apply(policy, builder.Configuration["Panel:Origins"])));
 builder.Services.AddJsonCompression();
 builder.Services.AddRateLimiter(options =>
 {
@@ -126,6 +128,7 @@ if (app.Configuration.GetValue<bool>("Network:ForwardedHeaders"))
 LifeVerse.Api.Modules.Economy.EconomyFees.Configure(app.Configuration);
 app.UseExceptionHandler();
 app.UseResponseCompression();
+app.UseCors(LifeVerse.Api.Modules.Platform.PanelOrigins.Policy);
 app.Use(async (context, next) =>
 {
     var correlationId = context.Request.Headers["X-Correlation-ID"].FirstOrDefault();

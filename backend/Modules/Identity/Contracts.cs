@@ -4,6 +4,7 @@ public sealed record RegisterRequest(string Username, string Email, string Passw
 public sealed record LoginRequest(string Login, string Password);
 public sealed record RefreshRequest(string RefreshToken);
 public sealed record LogoutRequest(string RefreshToken);
+public sealed record ChangePasswordRequest(string CurrentPassword, string NewPassword);
 public sealed record AuthResponse(string AccessToken, string RefreshToken, DateTimeOffset AccessTokenExpiresAt, UserSummary User);
 public sealed record UserSummary(Guid Id, string Username, string Email, string DisplayName);
 
