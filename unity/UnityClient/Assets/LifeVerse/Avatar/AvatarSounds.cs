@@ -23,11 +23,32 @@ namespace LifeVerse.Unity.Avatar
         public float StepVolume => _steps != null ? _steps.Fade : 0f;
         public float TypingVolume => _typing != null ? _typing.Fade : 0f;
 
+        public const float SoftLoud = .22f, MediumLoud = .5f, HardLoud = .85f;
+        private BusSource _landing; private int _landingsHeard;
+        /// <summary>How many landings were sounded (for the checks).</summary>
+        public int LandingsSounded { get; private set; }
+
         private void Awake() { _view = GetComponent<AvatarView>(); }
+
+        // a thud where the feet come down, louder and lower the harder the fall
+        private void Land()
+        {
+            if (_view.Landings == _landingsHeard) return; _landingsHeard = _view.Landings;
+            if (!FootstepsEnabled || !_view.Visible || _view.Detail == AvatarDetail.Hidden || _view.Landing == Airtime.Landing.None) return;
+            if (_landing == null)
+            {
+                var host = new GameObject("Sound_landing"); host.transform.SetParent(transform, false);
+                _landing = BusSource.Make(host, Bus.Effects, SoftLoud, true, 32f); _landing.Source.clip = SoundLibrary.Thud();
+            }
+            var kind = _view.Landing;
+            _landing.Base = kind == Airtime.Landing.Hard ? HardLoud : kind == Airtime.Landing.Medium ? MediumLoud : SoftLoud;
+            _landing.Source.pitch = kind == Airtime.Landing.Hard ? .8f : kind == Airtime.Landing.Medium ? 1f : 1.2f;
+            _landing.Apply(); _landing.Source.Play(); LandingsSounded++;
+        }
 
         private void Update()
         {
-            if (_view == null) return; var motion = _view.Motion; var shown = _view.Visible && _view.Detail != AvatarDetail.Hidden;
+            if (_view == null) return; Land(); var motion = _view.Motion; var shown = _view.Visible && _view.Detail != AvatarDetail.Hidden;
             var walking = motion == NetworkMotionState.Walk || motion == NetworkMotionState.Run;
             Follow(ref _steps, ref _stepsWanted, FootstepsEnabled && walking && shown, SoundLibrary.Footsteps, StepsLoud, 28f, Vector3.zero, StepFadePerSecond);
             if (_steps != null) _steps.Source.pitch = motion == NetworkMotionState.Run ? 1.45f : 1f;

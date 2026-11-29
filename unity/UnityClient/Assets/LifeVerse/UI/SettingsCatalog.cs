@@ -44,6 +44,7 @@ namespace LifeVerse.Unity.UI
             new SettingDef("audio.parcel_music", "Audio", "Volumes", "Tocar a música dos terrenos", "Toca a música que o dono do terreno (ou da ilha) escolheu enquanto você está nele.", "Bool", "true") { Group = "Música", Keywords = new[] { "música", "terreno" } },
             new SettingDef("audio.ui_sounds", "Audio", "Volumes", "Sons da interface", "Pequenos sons ao clicar, avisar e errar.", "Bool", "true") { Group = "Música", Keywords = new[] { "cliques", "interface", "sons" } },
             new SettingDef("accessibility.large_text", "Accessibility", "Leitura", "Texto maior", "Aumenta as letras da interface.", "Bool", "false") { Group = "Leitura", Keywords = new[] { "texto", "letras", "fonte" } },
+            new SettingDef("camera.landing_motion", "Camera", "Câmera", "Movimento da câmera ao aterrissar", "A visão afunda um pouco quando você cai de alto. Reduzir movimento também desliga.", "Bool", "true") { Group = "Posição e movimento", Column = 1, Keywords = new[] { "aterrissagem", "queda", "tremor", "câmera" } },
             new SettingDef("camera.focus_double_click", "Camera", "Câmera livre", "Duplo clique foca em pessoas e objetos", "Um duplo clique em uma pessoa ou objeto põe a câmera nele. No chão, o duplo clique continua levando o avatar até o ponto.", "Bool", "false") { Group = "Câmera livre", Keywords = new[] { "duplo clique", "foco", "câmera" } },
             new SettingDef("camera.allow_detached", "Camera", "Câmera livre", "Permitir a câmera desacoplada", "ALT + V solta a câmera do avatar: as teclas de andar a movem pelo mundo e o avatar fica parado. Ela não passa do alcance abaixo. Esc ou ALT + V de novo a devolvem.", "Bool", "false") { Group = "Câmera livre", Keywords = new[] { "desacoplada", "solta", "câmera" } },
             new SettingDef("camera.detached_range", "Camera", "Câmera livre", "Alcance da câmera desacoplada", "A que distância do avatar a câmera desacoplada pode ir (metros).", "Int", "60") { Min = 5, Max = 200, Step = 5, Group = "Câmera livre", Keywords = new[] { "desacoplada", "alcance" } },
@@ -79,7 +80,7 @@ namespace LifeVerse.Unity.UI
             "interface.radial_speed", "interface.radial_tooltips", "general.keep_on_top", "general.download_update", "avatar.show_titles", "avatar.default_animations", "avatar.open_mirror", "privacy.external_media", "build.space", "build.import_collision",
             "audio.interface", "network.ping", "perf.object_lod", "perf.resource_cache", "network.download_limit", "metrics.cpu_gpu", "advanced.verify_files", "accessibility.captions",
             "interface.appearance",
-            "accessibility.keyboard", "camera.focus_double_click", "camera.allow_detached", "camera.detached_range", "camera.detached_speed",
+            "accessibility.keyboard", "camera.landing_motion", "camera.focus_double_click", "camera.allow_detached", "camera.detached_range", "camera.detached_speed",
             "privacy.online_visibility", "privacy.private_messages", "privacy.group_invites", "privacy.friend_requests", "privacy.blocked", "account.sessions",
         };
 

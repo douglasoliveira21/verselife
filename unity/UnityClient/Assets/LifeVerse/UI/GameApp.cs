@@ -1157,7 +1157,7 @@ namespace LifeVerse.Unity.UI
             // the settings of the catalog (Configurações): camera, graphics beyond the preset, toasts, build grid, footsteps, performance numbers
             SettingsEffects.Camera(Store, Follow, Settings.ReduceMotion);
             SettingsEffects.Graphics(Store, Follow != null ? Follow.Camera : null, environment != null ? (on, distance) => environment.SetShadows(on, distance) : (Action<bool, float>)null,
-                amount => { if (Effects != null) Effects.Quality = Mathf.Min(1f, GraphicsQuality.Current.RainAmount) * amount; if (environment != null) environment.RainQuality = GraphicsQuality.Current.RainAmount * amount; });
+                amount => { LifeVerse.Unity.Avatar.LandingDust.Quality = Mathf.Min(1f, GraphicsQuality.Current.RainAmount) * amount; if (Effects != null) Effects.Quality = Mathf.Min(1f, GraphicsQuality.Current.RainAmount) * amount; if (environment != null) environment.RainQuality = GraphicsQuality.Current.RainAmount * amount; });
             SettingsEffects.Effects(Store, environment, Follow != null ? Follow.Camera : null); SettingsEffects.Interface(Store, Hud, Ui);
             WorldObjects.MaxLights = Store.Int("world.max_lights"); WorldObjects.MaxLightShadows = Store.Int("world.max_light_shadows"); if (Client != null && Client.Objects != null) Client.Objects.RefreshBudget();
             SettingsEffects.World(Store, PeopleViews, _world != null ? _world.GetComponentInChildren<LifeVerse.Unity.World.OceanView>() : null, Client != null ? Client.Objects : null);

@@ -26,6 +26,7 @@ namespace LifeVerse.Unity.Avatar
     public sealed class LocalPlayer : MonoBehaviour
     {
         public const float Step = 1f / 60f;
+        private int _landingsSeen;
 
         public WorldClient Client; public TerrainView Terrain; public PlayerViews Views; public FollowCamera Follow; public VehicleViews Vehicles;
         /// <summary>True while the person types in the chat: the avatar types on a keyboard for everybody to see (set by the chat window).</summary>
@@ -163,7 +164,10 @@ namespace LifeVerse.Unity.Avatar
             if (Follow != null)
             {
                 var h = Follow.Yaw * Mathf.Deg2Rad; var strafe = State.VelocityX * Mathf.Cos(h) + State.VelocityZ * Mathf.Sin(h);   // the part of the velocity along the camera's right
-                Follow.Follow(shown, Mathf.Sqrt(State.VelocityX * State.VelocityX + State.VelocityZ * State.VelocityZ), State.Grounded, strafe, Follow.FirstPerson && view != null ? view.EyeOffset() : null);
+                if (view != null && view.Landings != _landingsSeen) { _landingsSeen = view.Landings; Follow.Land(view.Landing); }
+                var eyes = Follow.FirstPerson && view != null ? view.EyeOffset() : null;
+                if (eyes.HasValue && !Follow.LandingMotion) eyes = eyes.Value + Vector3.up * view.LandingDrop;   // asked not to move on landing: the eyes stay up
+                Follow.Follow(shown, Mathf.Sqrt(State.VelocityX * State.VelocityX + State.VelocityZ * State.VelocityZ), State.Grounded, strafe, eyes);
             }
         }
 

@@ -35,6 +35,22 @@ namespace LifeVerse.Unity.Audio
 
         public static IEnumerator LoadAll() { foreach (var name in Files.Keys) yield return Load(name); }
 
+        private static AudioClip _thud;
+        /// <summary>The thud of feet coming down, made here (no recording needed): a low knock that dies at once under a short scuff.</summary>
+        public static AudioClip Thud()
+        {
+            if (_thud != null) return _thud;
+            const int rate = 22050; var data = new float[(int)(rate * .32f)]; var random = new System.Random(41); var low = 0f; var phase = 0f;
+            for (var i = 0; i < data.Length; i++)
+            {
+                var t = i / (float)rate; phase += 2f * Mathf.PI * Mathf.Lerp(105f, 48f, Mathf.Clamp01(t / .18f)) / rate;
+                low = Mathf.Lerp(low, (float)(random.NextDouble() * 2.0 - 1.0), .22f);   // noise with the sharp edge taken off
+                var attack = Mathf.Clamp01(t / .004f);
+                data[i] = attack * (Mathf.Sin(phase) * Mathf.Exp(-t * 17f) * .75f + low * Mathf.Exp(-t * 34f) * .55f) * Mathf.Clamp01((.32f - t) / .03f);
+            }
+            _thud = AudioClip.Create("landing-thud", data.Length, 1, rate, false); _thud.SetData(data, 0); return _thud;
+        }
+
         /// <summary>A clip made of a tone, for tests and as the fallback when a recording is missing.</summary>
         public static AudioClip Tone(string name, float seconds, float hertz, float volume = .2f, int rate = 22050)
         {

@@ -12,7 +12,8 @@ namespace LifeVerse.Unity.Avatar
     /// Films the body of the game walking, drawn the old way ("Antes": one clip as recorded) and by the gait ("Depois"), side by side over a ground of one-metre squares, and measures how much a foot on the ground
     /// slides in each:
     ///   Unity.exe -batchmode -projectPath unity/UnityClient -executeMethod LifeVerse.Unity.EditorTools.EditorChecks.Play -lifeverse-editor-run OUT.log -lifeverse-locomotion C:\out\frames
-    /// writes frame-0000.jpg onwards (30 a second) and prints one line per movement. "-lifeverse-video" in <c>VideoFromFrames</c> turns the frames into a film. Needs a graphics device.
+    /// writes frame-0000.jpg onwards (30 a second) and prints one line per movement. With "-lifeverse-locomotion-air" it films jumps and falls instead, the heights and speeds coming from the island's own physics.
+    /// "-lifeverse-video" in <c>VideoFromFrames</c> turns the frames into a film. Needs a graphics device.
     /// </summary>
     public sealed class LocomotionShots : MonoBehaviour
     {
@@ -20,6 +21,7 @@ namespace LifeVerse.Unity.Avatar
         public string Folder;
         /// <summary>The name of a movement whose feet are printed frame by frame ("-lifeverse-locomotion-trace NAME"), to look into a slide.</summary>
         private string _trace;
+        private bool _air;
         /// <summary>The first moments of a movement (starting, stopping, changing direction) are counted apart from the steady rest.</summary>
         public const float ChangingSeconds = .6f;
 
@@ -29,6 +31,7 @@ namespace LifeVerse.Unity.Avatar
             var args = Environment.GetCommandLineArgs(); var index = Array.IndexOf(args, "-lifeverse-locomotion");
             if (index < 0 || index + 1 >= args.Length) return;
             var shots = new GameObject("Locomotion shots").AddComponent<LocomotionShots>(); shots.Folder = args[index + 1];
+            shots._air = Array.IndexOf(args, "-lifeverse-locomotion-air") >= 0;
             var trace = Array.IndexOf(args, "-lifeverse-locomotion-trace"); if (trace >= 0 && trace + 1 < args.Length) shots._trace = args[trace + 1];
         }
 
@@ -68,6 +71,7 @@ namespace LifeVerse.Unity.Avatar
                 if (making.Result == null) { Console.WriteLine("event=locomotion_shots result=failed reason=no_body"); CheckRun.Quit(1); yield break; }
                 bodies[i] = making.Result; bodies[i].Locomotion = i > 0; bodies[i].HoldFeet = i != 2; views[i].UseSkeleton(bodies[i]);
             }
+            if (_air) { yield return Jumps(camera, target, environment, views, bodies); yield break; }
             var heading = 0f; var centre = Vector3.zero; var velocity = new Vector2(); var frame = 0; var watched = new Vector3[3, 2]; var ankle = .1f;
             foreach (var part in Parts)
             {
@@ -106,6 +110,51 @@ namespace LifeVerse.Unity.Avatar
                 if (part.Sit) Console.WriteLine($"event=locomotion_seat hips_before_m={Number(bodies[0].BoneOf("hips").position.y)} hips_after_m={Number(bodies[1].BoneOf("hips").position.y)}");
                 string Slide(int body, int when) => Number(grounded[body, when] > 0 ? slid[body, when] / grounded[body, when] : 0);
                 Console.WriteLine($"event=locomotion_part name={part.Name} speed={Number(new Vector2(part.Ahead, part.Side).magnitude)} steady_before={Slide(0, 1)} steady_after={Slide(1, 1)} steady_pace_only={Slide(2, 1)} change_before={Slide(0, 0)} change_after={Slide(1, 0)} change_pace_only={Slide(2, 0)} ground_before_s={Number(grounded[0, 0] + grounded[0, 1])} ground_after_s={Number(grounded[1, 0] + grounded[1, 1])} rate={Number(pace.Rate)} stride={Number(pace.Stride)} run={Number(pace.Run)} back={bodies[1].Backwards} walk_natural={Number(bodies[1].WalkNatural)} run_natural={Number(bodies[1].RunNatural)} back_natural={Number(bodies[1].BackNatural)}");
+            }
+            Console.WriteLine($"event=locomotion_shots result=done frames={frame}"); CheckRun.Quit(0);
+        }
+
+        /// <summary>One jump or fall of the film: how long, from how high, whether running, and when the jump key is pressed (seconds; negative: not at all).</summary>
+        private struct Leap { public string Name; public float Seconds, Height, JumpAt; public bool Running; }
+
+        private static readonly Leap[] Leaps =
+        {
+            new Leap { Name = "pulo-parado", Seconds = 2.4f, JumpAt = .5f },
+            new Leap { Name = "pulo-correndo", Seconds = 2.6f, JumpAt = .6f, Running = true },
+            new Leap { Name = "queda-2m", Seconds = 2.2f, Height = 2.5f, JumpAt = -1f },
+            new Leap { Name = "queda-12m", Seconds = 3.4f, Height = 12f, JumpAt = -1f },
+        };
+
+        private IEnumerator Jumps(Camera camera, RenderTexture target, IslandEnvironment environment, AvatarView[] views, SkeletalBody[] bodies)
+        {
+            const float dt = 1f / Rate; var frame = 0; views[0].Dust = false; views[2].gameObject.SetActive(false);
+            foreach (var view in views) view.Ground = point => 0f;
+            foreach (var leap in Leaps)
+            {
+                var state = new AuthoritativePlayerState { Y = leap.Height, VelocityZ = leap.Running ? -AuthoritativeMovement.RunSpeed : 0f };
+                for (var i = 0; i < 2; i++) views[i].PlaceAt(new Vector3(i == 0 ? -.85f : .85f, state.Y, 0f));
+                var lowBefore = 10f; var lowAfter = 10f; var airSeconds = 0f; var landed = Airtime.Landing.None; var speed = 0f; var landings = views[1].Landings; var pressed = false;
+                for (var step = 0; step < Mathf.RoundToInt(leap.Seconds * Rate); step++)
+                {
+                    var motion = NetworkMotionState.Idle;
+                    for (var tick = 0; tick < 2; tick++)
+                    {
+                        var jump = !pressed && leap.JumpAt >= 0f && step * dt >= leap.JumpAt; if (jump) pressed = true;
+                        var flags = (leap.Running ? InputFlags.Run : InputFlags.None) | (jump ? InputFlags.Jump : InputFlags.None);
+                        motion = AuthoritativeMovement.Step(state, new MovementInput(0, 0f, leap.Running ? -1f : 0f, flags), dt * .5f);
+                    }
+                    for (var i = 0; i < 2; i++) views[i].SetPose(new Vector3(state.X + (i == 0 ? -.85f : .85f), state.Y, state.Z), 0f, new Vector3(state.VelocityX, state.VelocityY, state.VelocityZ), motion);
+                    var centre = GameSpace.ToUnity(state.X, state.Y, state.Z); var look = new Vector3(centre.x, centre.y * .6f + .85f, centre.z);
+                    camera.transform.position = look + new Vector3(4.6f, .7f, 3.1f) * (1f + centre.y * .13f); camera.transform.LookAt(look);
+                    environment.Apply(dt);
+                    yield return null;
+                    if (motion == NetworkMotionState.Jump || motion == NetworkMotionState.Fall) airSeconds += dt;
+                    if (views[1].Landings != landings) { landings = views[1].Landings; landed = views[1].Landing; speed = views[1].LandingSpeed; }
+                    if (landed != Airtime.Landing.None) { lowBefore = Mathf.Min(lowBefore, bodies[0].BoneOf("hips").position.y - views[0].transform.position.y); lowAfter = Mathf.Min(lowAfter, bodies[1].BoneOf("hips").position.y - views[1].transform.position.y); }
+                    var picture = Read(target); File.WriteAllBytes(Path.Combine(Folder, $"frame-{frame++:0000}.jpg"), picture.EncodeToJPG(92)); Destroy(picture);
+                }
+                var dust = views[1].GetComponent<LandingDust>();
+                Console.WriteLine(FormattableString.Invariant($"event=locomotion_air name={leap.Name} air_s={airSeconds:0.00} landing={landed} impact_ms={speed:0.00} hips_lowest_before_m={lowBefore:0.000} hips_lowest_after_m={lowAfter:0.000} dust={(dust != null ? dust.LastCount : 0)} puffs={(dust != null ? dust.Puffs : 0)} first_frame={frame - Mathf.RoundToInt(leap.Seconds * Rate)}"));
             }
             Console.WriteLine($"event=locomotion_shots result=done frames={frame}"); CheckRun.Quit(0);
         }

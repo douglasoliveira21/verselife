@@ -52,7 +52,11 @@ namespace LifeVerse.Unity.Avatar
         // measuring takes some milliseconds, and people with legs of the same lengths walk alike: it is done once for all of them
         private static readonly Dictionary<(SkeletonClip Clip, int Thigh, int Shin), Stats> Measured = new Dictionary<(SkeletonClip, int, int), Stats>();
 
-        private struct Foot { public bool Locked, Spent; public Vector3 At, Offset; public float Release, Ahead, Clearance; }
+        private struct Foot { public bool Locked, Spent, Settling; public Vector3 At, Offset; public float Release, Ahead, Clearance; }
+        /// <summary>Standing still, a foot held this far (metres) from where the stand wants it steps back under the body.</summary>
+        private const float SettleBeyond = .09f, SettleSeconds = .24f, SettleLift = .06f, SettleWindow = .8f;
+        // only just after moving: later, what the standing recording does with its feet is held as it is
+        private float _unsettled;
         private readonly Foot[] _feet = new Foot[2];
         private static readonly string[] Sides = { "l", "r" };
         private Vector3 _lastRoot, _velocity, _lastVelocity; private float _lastYaw, _phase, _legYaw, _planted, _stepping, _pelvis, _run, _breath, _leanForward, _leanSide, _ankle = -1f;
@@ -181,7 +185,8 @@ namespace LifeVerse.Unity.Avatar
             // the eyes go first into a turn (not seen from inside the head, where it would move the view)
             _look = Mathf.Lerp(_look, HeadHidden ? 0f : Mathf.Clamp(turning * .12f, -28f, 28f), 1f - Mathf.Exp(-7f * delta));
             Turn(pose, "neck", _look * .4f); Turn(pose, "head", _look);
-            var lean = Quaternion.AngleAxis(_leanForward, Vector3.right) * Quaternion.AngleAxis(_leanSide, Vector3.forward);
+            var bend = LandingBend(pose);
+            var lean = Quaternion.AngleAxis(_leanForward + bend, Vector3.right) * Quaternion.AngleAxis(_leanSide, Vector3.forward);
             foreach (var name in Upper) if (pose.TryGetValue(name, out var q)) pose[name] = lean * (name == "chest" || name == "spine" ? Quaternion.AngleAxis(breath, Vector3.right) : Quaternion.identity) * q;
             Apply(pose, new Vector3(0f, hips, 0f));
             if (full) PlaceFeet(delta, root, speed, pace, lift, yaw);
@@ -208,6 +213,7 @@ namespace LifeVerse.Unity.Avatar
         private void PlaceFeet(float delta, Transform root, float speed, Gait.Plan pace, Vector2 lift, float yaw)
         {
             if (!_byName.TryGetValue("hips", out var hips)) return;
+            _unsettled = speed > 0f || Landing != Airtime.Landing.None || _stepping > 0f ? SettleWindow : Mathf.Max(0f, _unsettled - delta);
             var forward = Quaternion.Euler(0f, yaw, 0f) * Vector3.right; var along = speed > 0f ? _velocity.normalized : Vector3.zero;
             var targets = new Vector3[2]; var turns = new Quaternion[2]; var found = new bool[2]; var drop = 0f; var lowest = 0f;
             for (var i = 0; i < 2; i++)
@@ -229,18 +235,22 @@ namespace LifeVerse.Unity.Avatar
                 // a held foot is let go when it lifts, when the animation has gone far from it, or when the leg would no longer reach it
                 var left = state.Locked && (new Vector2(animated.x - state.At.x, animated.z - state.At.z).magnitude > Mathf.Lerp(.42f, .24f, running)
                     || Vector3.Distance(thigh.T.position + Vector3.down * .1f, new Vector3(state.At.x, animated.y + ground, state.At.z)) > length * TwoBoneIk.Reach);
-                if (state.Locked && (!down || left)) { state.Locked = false; state.Spent = down && speed > 0f; state.Offset = state.At - animated; state.Offset.y = 0f; state.Release = 1f; }
-                else if (HoldFeet && !state.Locked && down && !state.Spent && state.Release < .35f) { state.Locked = true; state.At = state.Release > 0f ? animated + state.Offset * state.Release : animated; state.Release = 0f; }
+                // stopped or just down from a jump, the feet may be apart as in a stride: one at a time they step back to the stand
+                var settle = state.Locked && _unsettled > 0f && speed == 0f && Landing == Airtime.Landing.None && _stepping <= 0f && !_feet[1 - i].Settling && new Vector2(animated.x - state.At.x, animated.z - state.At.z).magnitude > SettleBeyond;
+                if (speed > 0f) state.Settling = false;
+                if (state.Locked && (!down || left || settle)) { state.Locked = false; state.Settling = settle; state.Spent = down && speed > 0f; state.Offset = state.At - animated; state.Offset.y = 0f; state.Release = 1f; }
+                else if (HoldFeet && !state.Locked && down && !state.Spent && state.Release < (state.Settling ? .001f : .35f)) { state.Locked = true; state.At = state.Release > 0f ? animated + state.Offset * state.Release : animated; state.Release = 0f; }
                 if (state.Locked) { target.x = state.At.x; target.z = state.At.z; }
-                else if (state.Release > 0f) { state.Release = Mathf.Max(0f, state.Release - delta / .11f); target += state.Offset * state.Release; }
-                target.y = root.position.y + height + ground + (i == 0 ? lift.x : lift.y);
+                else if (state.Release > 0f) { state.Release = Mathf.Max(0f, state.Release - delta / (state.Settling ? SettleSeconds : .11f)); target += state.Offset * state.Release; if (state.Release <= 0f) state.Settling = false; }
+                target.y = root.position.y + height + ground + (i == 0 ? lift.x : lift.y) + (state.Settling ? Mathf.Sin(state.Release * Mathf.PI) * SettleLift : 0f);
                 targets[i] = target;
                 var flat = new Vector2(target.x - thigh.T.position.x, target.z - thigh.T.position.z).magnitude;
                 var vertical = Mathf.Sqrt(Mathf.Max(0f, length * length * TwoBoneIk.Reach * TwoBoneIk.Reach - flat * flat));
                 drop = Mathf.Max(drop, thigh.T.position.y - target.y - vertical);
             }
             _pelvis = Mathf.Lerp(_pelvis, Mathf.Clamp(Mathf.Max(drop, -lowest * .6f), 0f, .22f), 1f - Mathf.Exp(-16f * delta));
-            if (_pelvis > 1e-4f) hips.T.position += Vector3.down * _pelvis;
+            // landing, the hips come down farther and the knees give, the feet staying where they are
+            if (_pelvis + LandingDrop > 1e-4f) hips.T.position += Vector3.down * (_pelvis + LandingDrop);
             for (var i = 0; i < 2; i++)
             {
                 if (!found[i]) continue; var side = Sides[i];

@@ -48,8 +48,8 @@ namespace LifeVerse.Unity.Avatar
         public int BoneCount => _bones.Count;
         public bool HasBone(string standard) => _byName.ContainsKey(standard);
         public Transform BoneOf(string standard) => _byName.TryGetValue(standard, out var bone) ? bone.T : null;
-        public string ClipName => Walking ? GaitClipName : _current?.Name ?? "";
-        public bool UsingClip => Walking || _current != null;
+        public string ClipName => InAir ? AirClipName : Walking ? GaitClipName : _current?.Name ?? "";
+        public bool UsingClip => InAir || Walking || _current != null;
         public float Scale => _unit;
         public Bounds RenderBounds { get; private set; }
         /// <summary>The loader's own animation clip (glTFast legacy clips), kept only so tests can compare the two ways of moving the bones.</summary>
@@ -208,6 +208,15 @@ namespace LifeVerse.Unity.Avatar
             }
             else if (_moment != null && (_momentLeft -= delta) <= 0f) _moment = null;
             _time += delta; _previousTime += delta;
+            if (CanFall(motion, gesture))
+            {
+                if (!InAir) { CrossFade(); Walking = false; StartFalling(); }
+                _ownState = null; _current = null; _previous = null; Fade(delta);
+                FallThrough(delta);
+                _gesture = gesture; _motion = motion; _fingers.Apply(side => HandShape.For(_motion, _gesture, side, HoldsHand != null && HoldsHand(side)), delta);
+                return;
+            }
+            if (InAir) { InAir = false; CrossFade(); }
             if (CanWalk(motion, gesture))
             {
                 if (!Walking) { CrossFade(); StartWalking(); }
@@ -217,6 +226,7 @@ namespace LifeVerse.Unity.Avatar
                 return;
             }
             if (Walking) { Walking = false; CrossFade(); }
+            LandingDrop = 0f;   // only the gait gives at the knees
             // the person's own clip for this state, else the game's
             var state = _moment ?? activity; SkeletonClip wanted; var loops = true; string mine = null;
             if (state != null && Overrides.TryGetValue(state, out var own) && own != null) { wanted = own; mine = state; loops = !LifeVerse.Shared.Avatar.AnimationStates.All.TryGetValue(state, out var repeats) || repeats; }

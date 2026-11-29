@@ -38,6 +38,16 @@ namespace LifeVerse.Unity.Avatar
         public float FieldOfView = 75f, FirstPersonFieldOfView = 75f, ZoomStep = .6f, HeightOffset, Shoulder, Smoothing = 18f; public bool Collide = true, WheelToFirstPerson;
         /// <summary>The mirror of the avatar editor: the third person camera stands in front of the avatar and looks back at it.</summary>
         public bool Mirror;
+        /// <summary>"Movimento da câmera ao aterrissar": the third person view dips a little when the person comes down hard.</summary>
+        public bool LandingMotion = true;
+        public const float MediumDip = .06f, HardDip = .14f, DipSeconds = .45f;
+        private float _dip, _dipTime = DipSeconds;
+        /// <summary>How far down the view is dipping now (metres).</summary>
+        public float Dip => LandingMotion && _dipTime < DipSeconds ? _dip * Airtime.Envelope(_dipTime / DipSeconds) : 0f;
+        public void Land(Airtime.Landing landing)
+        {
+            if (landing != Airtime.Landing.Medium && landing != Airtime.Landing.Hard) return; _dip = landing == Airtime.Landing.Hard ? HardDip : MediumDip; _dipTime = 0f;
+        }
         private Vector3 _position; private float _lastYaw;
         private readonly HeadBob _bob = new HeadBob(); private readonly CameraSway _sway = new CameraSway(); private readonly EyeStabilizer _eyes = new EyeStabilizer();
 
@@ -242,7 +252,8 @@ namespace LifeVerse.Unity.Avatar
             if (Terrain != null && Terrain.Map != null) { var game = GameSpace.ToGame(wanted); var ground = Terrain.Map.SampleHeight(game.x, game.z) + ClearGround; if (wanted.y < ground && Terrain.Map.SeaLevel < ground) wanted.y = ground; }
             _position = snap ? wanted : Vector3.Lerp(_position, wanted, 1f - Mathf.Exp(-Mathf.Max(1f, Smoothing) * Time.deltaTime));
             if (snap || Time.deltaTime <= 0f) _position = wanted;
-            camera.transform.position = _position; camera.transform.rotation = Quaternion.LookRotation(Focus - _position, Vector3.up);
+            _dipTime += dt;
+            camera.transform.position = _position + Vector3.down * Dip; camera.transform.rotation = Quaternion.LookRotation(Focus - _position, Vector3.up);
         }
     }
 }

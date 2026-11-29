@@ -537,6 +537,11 @@ namespace LifeVerse.Unity.Server
             yield return new WaitForSeconds(.5f);
             Expect(!view.Skeleton.UsingClip, "sentar não tem clipe e usa a pose procedural no esqueleto"); _checks++;
             dressed.Client.SendInput(++seq, 0f, 0f, InputFlags.Sit); yield return Until(() => view.Motion != NetworkMotionState.Sit, "o jogador levantar");
+            // a jump seen by somebody else: drawn in the air, then a soft landing
+            yield return new WaitForSeconds(.4f); var landings = view.Landings; var flew = false; var sprang = Time.realtimeSinceStartup; dressed.Client.SendInput(++seq, 0f, 0f, InputFlags.Jump);
+            while (view.Landings == landings && Time.realtimeSinceStartup - sprang < 4f) { dressed.Client.SendInput(++seq, 0f, 0f, InputFlags.None); yield return null; flew |= view.Skeleton.InAir; }
+            Expect(flew && view.Landings == landings + 1 && view.Landing == LifeVerse.Unity.Avatar.Airtime.Landing.Soft, "o outro jogador vê o pulo e a aterrissagem: no ar=" + flew + " pousos=" + (view.Landings - landings) + " " + view.Landing); _checks++;
+            yield return new WaitForSeconds(.5f);
             if (_shots != null)
             {
                 yield return new WaitForSeconds(.6f); var spot = view.GamePosition; var from = GameSpace.ToUnity(spot.x + 1.2f, spot.y + 1.3f, spot.z - 3.4f); var at = GameSpace.ToUnity(spot.x, spot.y + 1f, spot.z);

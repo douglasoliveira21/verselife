@@ -29,8 +29,9 @@ namespace LifeVerse.Unity.Tests.EditMode
                 for (var step = 0; step < 20; step++) { feet.x += .5f; follow.Follow(feet, 7.5f, false, 0f, offset); }
                 var expected = GameSpace.ToUnity(feet) + offset + Quaternion.Euler(0f, 90f, 0f) * Vector3.forward * FollowCamera.EyesForward;
                 Assert.Less(Vector3.Distance(expected, camera.transform.position), .01f, "moving fast, the eyes are still at the head: " + camera.transform.position);
-                // looking down, they come farther forward (the head bends), so the chest is not in the way of the legs
-                follow.Pitch = 80f; follow.Follow(feet, 0f, false, 0f, offset);
+                // looking down, they come farther forward (the head bends), so the chest is not in the way of the legs. A view just opened looks where the mouse points at once; one already open catches up
+                // over some frames, which here would depend on how long the editor's last frame took
+                follow.SetFirstPerson(false); follow.SetFirstPerson(true); follow.Pitch = 80f; follow.Follow(feet, 0f, false, 0f, offset);
                 var ahead = camera.transform.position.x - (GameSpace.ToUnity(feet) + offset).x;
                 Assert.AreEqual(FollowCamera.EyesForward + FollowCamera.LookDownReach * Mathf.Sin(80f * Mathf.Deg2Rad), ahead, .01f);
                 // without a body to follow, standing height

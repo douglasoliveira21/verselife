@@ -261,7 +261,7 @@ namespace LifeVerse.Unity.Avatar
         }
 
         /// <summary>Where this person starts (the spawn message), before the first snapshot.</summary>
-        public void PlaceAt(Vector3 game) { _targetGame = game; GamePosition = game; _placed = true; ApplyTransform(); }
+        public void PlaceAt(Vector3 game) { _targetGame = game; GamePosition = game; _placed = true; _airborne = false; EndLanding(); ApplyTransform(); }
 
         /// <summary>The local player places the body: position, heading (degrees), velocity and motion, all from the prediction.</summary>
         public void SetPose(Vector3 game, float headingDegrees, Vector3 velocityGame, NetworkMotionState motion)
@@ -288,6 +288,57 @@ namespace LifeVerse.Unity.Avatar
 
         private void Update() => Tick(Time.deltaTime);
 
+        // ---- jumping, falling and landing ----
+
+        /// <summary>The landing under way (None when it is over), how much of its crouch is on now and how fast the last fall was; <see cref="Landings"/> counts them.</summary>
+        public Airtime.Landing Landing { get; private set; }
+        public float LandingWeight { get; private set; }
+        public float LandingSpeed { get; private set; }
+        public int Landings { get; private set; }
+        /// <summary>Whether landings raise dust (off for a body drawn only to compare).</summary>
+        public bool Dust = true;
+        /// <summary>How far the head is down for the landing now (metres), for a view that should not dip.</summary>
+        public float LandingDrop => Skeleton != null && Skeleton.Locomotion ? Skeleton.LandingDrop : Airtime.Depth(Landing) * LandingWeight;
+        private bool _airborne, _jumped; private float _fallSpeed, _highest, _landingTime; private Vector3 _lastAt;
+
+        private bool Airborne => Motion == NetworkMotionState.Jump || Motion == NetworkMotionState.Fall;
+
+        private void TrackAir(float delta)
+        {
+            if ((GamePosition - _lastAt).sqrMagnitude > 25f) { _highest = GamePosition.y; _fallSpeed = 0f; }   // put somewhere else: that was no fall
+            _lastAt = GamePosition;
+            if (Airborne)
+            {
+                if (!_airborne) { _airborne = true; _jumped = _velocityGame.y > 1f; _fallSpeed = 0f; _highest = GamePosition.y; EndLanding(); }
+                _fallSpeed = Mathf.Max(_fallSpeed, -_velocityGame.y); _highest = Mathf.Max(_highest, GamePosition.y);
+            }
+            else if (_airborne)
+            {
+                _airborne = false;
+                if (Motion == NetworkMotionState.Idle || Motion == NetworkMotionState.Walk || Motion == NetworkMotionState.Run || Motion == NetworkMotionState.Typing)
+                {
+                    // the speed seen in the air, or what the height lost gives: the snapshots may miss the fastest moment
+                    var speed = Mathf.Max(_fallSpeed, Mathf.Sqrt(2f * Airtime.Gravity * Mathf.Max(0f, _highest - GamePosition.y))); var kind = Airtime.Classify(speed);
+                    if (kind != Airtime.Landing.None)
+                    {
+                        Landing = kind; LandingSpeed = speed; _landingTime = 0f; Landings++;
+                        if (Dust && Visible && Detail != AvatarDetail.Hidden) { var dust = GetComponent<LandingDust>(); if (dust == null) dust = gameObject.AddComponent<LandingDust>(); dust.Raise(kind); }
+                    }
+                }
+            }
+            if (Landing == Airtime.Landing.None) return;
+            var moving = Speed > 1f; _landingTime += delta / Airtime.Seconds(Landing, moving);   // the part of the landing gone by
+            if (_landingTime >= 1f) EndLanding();
+            else LandingWeight = Airtime.Envelope(_landingTime) * (moving ? Airtime.MovingShare : 1f);
+        }
+
+        private void EndLanding() { Landing = Airtime.Landing.None; LandingWeight = 0f; }
+
+        private float HeightOverGround()
+        {
+            var ground = _ground?.Invoke(transform.position); return ground.HasValue ? Mathf.Max(0f, transform.position.y - ground.Value) : 100f;
+        }
+
         /// <summary>One frame of smoothing and posing (also called by tests with a chosen step).</summary>
         public void Tick(float delta)
         {
@@ -295,11 +346,12 @@ namespace LifeVerse.Unity.Avatar
             {
                 _sinceSnapshot += delta;
                 var goal = _targetGame + _velocityGame * Mathf.Min(_sinceSnapshot, .2f);
-                if ((goal - GamePosition).sqrMagnitude > 25f) GamePosition = goal; else GamePosition = Vector3.Lerp(GamePosition, goal, 1f - Mathf.Exp(-14f * delta));
+                if ((goal - GamePosition).sqrMagnitude > 25f) { GamePosition = goal; _airborne = false; EndLanding(); } else GamePosition = Vector3.Lerp(GamePosition, goal, 1f - Mathf.Exp(-14f * delta));
                 if (new Vector2(_velocityGame.x, _velocityGame.z).sqrMagnitude > .04f) Heading = Mathf.LerpAngle(Heading, _targetYaw, 1f - Mathf.Exp(-12f * delta));
                 ApplyTransform();
             }
             Speed = new Vector2(_velocityGame.x, _velocityGame.z).magnitude;
+            TrackAir(delta);
             if (Detail == AvatarDetail.Hidden) return;   // nobody sees it: not even posed
             _poseDelta += delta;
             if (Detail == AvatarDetail.Reduced && AnimationDivisor > 1 && Time.frameCount % AnimationDivisor != 0) return;   // "Qualidade das animações": a reduced avatar is posed every few frames
@@ -383,7 +435,9 @@ namespace LifeVerse.Unity.Avatar
             var state = StateOf(motion, ActiveGesture); if (state != null && Appearance.AnimationOverrides.TryGetValue(state, out var source) && source.StartsWith(AnimationStates.BuiltinPrefix, System.StringComparison.Ordinal)) pose = Vary(pose, state + "@" + source.Substring(AnimationStates.BuiltinPrefix.Length), _phase);
             var swimming = motion == NetworkMotionState.Swim;
             if (Skeleton != null) Skeleton.Lift = swimming && Speed > .3f ? SkeletonSwimLift : 0f;   // treading water already holds the head up
+            if (Skeleton != null) { Skeleton.VerticalSpeed = _velocityGame.y; Skeleton.Jumped = _jumped; Skeleton.HeightOverGround = Airborne ? HeightOverGround() : 0f; Skeleton.Landing = Landing; Skeleton.LandingWeight = LandingWeight; }
             if (Skeleton != null && Detail >= AvatarDetail.Reduced) { Skeleton.Tick(delta, motion, ActiveGesture, Speed, _phase, pose, HeadPitch, Detail >= AvatarDetail.Full); return; }
+            pose.Drop += Airtime.Depth(Landing) * LandingWeight; pose.Pitch += Airtime.Bend(Landing) * LandingWeight * .5f;
             _bodyPitch = Ease(_bodyPitch, pose.Pitch, delta); _sitDrop = Ease(_sitDrop, pose.Drop, delta);
             _lift = Ease(_lift, swimming ? SimpleSwimLift : 0f, delta, 8f);
             _body.localRotation = Quaternion.Euler(_bodyPitch, pose.Yaw, 0f); _body.localPosition = new Vector3(0f, _lift - _sitDrop, 0f);
