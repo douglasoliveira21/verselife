@@ -57,7 +57,7 @@ namespace LifeVerse.Unity.UI
             _player = player ?? (() => null); _camera = camera ?? (() => null);
             Forward = new HoldButton("move-forward", "caret-up", "Andar para a frente"); Back = new HoldButton("move-back", "caret-down", "Andar para trás");
             TurnLeft = new HoldButton("move-left", "caret-left", "Virar para a esquerda"); TurnRight = new HoldButton("move-right", "caret-right", "Virar para a direita");
-            Jump = new HoldButton("move-jump", "chevron-up", "Pular; voando, subir", 132f, 30f, "Pular / subir"); Descend = new HoldButton("move-descend", "chevron-down", "Descer (voando ou nadando)", 132f, 30f, "Descer");
+            Jump = new HoldButton("move-jump", "chevron-up", "Pular; voando, subir", 132f, 30f, "Pular / subir"); Descend = new HoldButton("move-descend", "chevron-down", "Agachar; voando ou nadando, descer", 132f, 30f, "Agachar / descer");
             Run = UiKit.WithIcon(UiKit.Button("Correr", () => SetRunning(!Running)), "run-fast"); Fly = UiKit.WithIcon(UiKit.Button("Voar", () => _player()?.RequestFlight()), "wing"); Sit = UiKit.WithIcon(UiKit.Button("Sentar", () => _player()?.RequestSit()), "ground");
             Run.name = "move-run"; Fly.name = "move-fly"; Sit.name = "move-sit";
             var side = new VisualElement(); side.style.marginLeft = 10; side.style.flexGrow = 1; foreach (var b in new VisualElement[] { Run, Fly, Sit }) { b.style.width = 132; side.Add(b); } side.Add(Jump); side.Add(Descend);

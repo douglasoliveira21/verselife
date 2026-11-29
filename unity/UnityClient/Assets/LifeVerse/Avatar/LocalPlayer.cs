@@ -21,7 +21,7 @@ namespace LifeVerse.Unity.Avatar
     /// <see cref="AuthoritativeMovement"/>, from the shared code), so the avatar answers without waiting for the network. Every snapshot says where the server put the
     /// avatar after the last input it processed; the position the player had at that same input is compared with it, and the difference is closed (gently when small, at
     /// once when large), which is what keeps walls, other people's obstacles and a bad connection from drifting the two apart. The server decides; this only predicts.
-    /// Not yet: obstacles of built objects in the prediction (the server's correction stops the avatar), vehicles, seats, first person, gestures and the head look.
+    /// Sitting on an object is decided by the island: the game asks (<see cref="SitOnObject"/>) and draws the person where the island puts them.
     /// </summary>
     public sealed class LocalPlayer : MonoBehaviour
     {
@@ -53,7 +53,7 @@ namespace LifeVerse.Unity.Avatar
         {
             if (Scripted != null) return Scripted();
             if (Pad == null) return ReadKeyboard();
-            var pad = Pad(); if (ObjectSeat.HasValue && (ServerSeated || State.Seated) && (pad.Forward != 0f || pad.Jump)) StandUp();   // walking away stands up, as with the keys
+            var pad = Pad(); if (OnObjectSeat && (pad.Forward != 0f || pad.Jump)) StandUp();   // walking away stands up, as with the keys
             return Merge(ReadKeyboard(), pad);
         }
 
@@ -76,7 +76,7 @@ namespace LifeVerse.Unity.Avatar
         /// <summary>Walks to a point of the ground. False while sitting or driving.</summary>
         public bool WalkTo(Vector3 gamePoint)
         {
-            if (!Spawned || State.Seated || ServerSeated || ObjectSeat.HasValue || Driving != null) return false;
+            if (!Spawned || State.Seated || ServerSeated || OnObjectSeat || Driving != null) return false;
             WalkTarget = gamePoint; _nearest = float.MaxValue; _noCloser = 0f; return true;
         }
 
@@ -131,8 +131,8 @@ namespace LifeVerse.Unity.Avatar
 
         private void Update()
         {
-            if (!Typing) { if (KeyBindings.Pressed(GameAction.Fly)) _flyEdge = true; if (KeyBindings.Pressed(GameAction.Sit)) _sitEdge = true; if (KeyBindings.Pressed(GameAction.Vehicle)) ToggleVehicle(); if (ObjectSeat.HasValue && (ServerSeated || State.Seated) && (KeyBindings.Pressed(GameAction.Forward) || KeyBindings.Pressed(GameAction.Back) || KeyBindings.Pressed(GameAction.Left) || KeyBindings.Pressed(GameAction.Right) || KeyBindings.Pressed(GameAction.Jump))) StandUp(); }
-            if (Gestures.Tick(Time.deltaTime, Time.unscaledTime, KeyBindings.Held(GameAction.Forward), KeyBindings.Held(GameAction.Jump), Typing || (Follow != null && Follow.Detached), Spawned && !State.Flying && !State.Swimming && !State.Seated && !ObjectSeat.HasValue && Driving == null)) _flyEdge = true;
+            if (!Typing) { if (KeyBindings.Pressed(GameAction.Fly)) _flyEdge = true; if (KeyBindings.Pressed(GameAction.Sit)) _sitEdge = true; if (KeyBindings.Pressed(GameAction.Vehicle)) ToggleVehicle(); if (OnObjectSeat && (KeyBindings.Pressed(GameAction.Forward) || KeyBindings.Pressed(GameAction.Back) || KeyBindings.Pressed(GameAction.Left) || KeyBindings.Pressed(GameAction.Right) || KeyBindings.Pressed(GameAction.Jump))) StandUp(); }
+            if (Gestures.Tick(Time.deltaTime, Time.unscaledTime, KeyBindings.Held(GameAction.Forward), KeyBindings.Held(GameAction.Jump), Typing || (Follow != null && Follow.Detached), Spawned && !State.Flying && !State.Swimming && !State.Seated && Driving == null)) _flyEdge = true;
             GestureKeys();
             Advance(Time.deltaTime);
         }
@@ -149,21 +149,21 @@ namespace LifeVerse.Unity.Avatar
             if (Driving != null) { State.X = Driving.GamePosition.x; State.Y = Driving.GamePosition.y + LifeVerse.Shared.Vehicles.VehicleFleet.DriverHeight; State.Z = Driving.GamePosition.z; State.Seated = true; Motion = NetworkMotionState.Sit; HeadingDegrees = -Driving.Yaw * Mathf.Rad2Deg; }
             SendHeadLook();
             KeepAskingForSeat();
-            if (ObjectSeat.HasValue) { if (State.Seated || ServerSeated) { _seatSeen = true; _standing = 0f; } else if (_seatSeen && _wantSeat != true) { _standing += delta; if (_standing > .6f) ObjectSeat = null; } }   // stood up (X, or the server said so): back to the ground where the person was. A reconcile can flicker the seat, and a lost request is being asked again: neither is standing up
             _ease = Vector3.Lerp(_ease, Vector3.zero, 1f - Mathf.Exp(-14f * delta));
             DrawnPosition = Driving == null && (GamePosition - _before).sqrMagnitude < 1f ? Vector3.Lerp(_before, GamePosition, Mathf.Clamp01(_accumulator / Step)) + _ease : GamePosition;
-            var onSeat = ObjectSeat.HasValue && (State.Seated || ServerSeated && _seatSeen); var shown = onSeat ? ObjectSeat.Value : DrawnPosition; var shownHeading = onSeat ? ObjectSeatHeading : HeadingDegrees;
+            var posture = Posture; var shown = DrawnPosition; var shownHeading = HeadingDegrees;
             var view = Views != null ? Views.ViewOf(Client.SelfPeerId) : null;
             if (view != null)
             {
                 var inside = Follow != null && Follow.FirstPerson;
                 // from inside the head the body turns with the look, so that looking down shows it where it should be
-                view.External = true; view.SetPose(shown, inside && !onSeat && Driving == null ? Follow.Yaw : shownHeading, new Vector3(State.VelocityX, State.VelocityY, State.VelocityZ), Motion);
+                view.External = true; view.SetPose(shown, inside && posture != NetworkPosture.SeatedObject && Driving == null ? Follow.Yaw : shownHeading, new Vector3(State.VelocityX, State.VelocityY, State.VelocityZ), Motion, posture);
                 if (Follow != null) view.SetFirstPersonView(inside);
             }
             if (Follow != null)
             {
                 var h = Follow.Yaw * Mathf.Deg2Rad; var strafe = State.VelocityX * Mathf.Cos(h) + State.VelocityZ * Mathf.Sin(h);   // the part of the velocity along the camera's right
+                Follow.Crouched = posture == NetworkPosture.Crouching;
                 if (view != null && view.Landings != _landingsSeen) { _landingsSeen = view.Landings; Follow.Land(view.Landing); }
                 var eyes = Follow.FirstPerson && view != null ? view.EyeOffset() : null;
                 if (eyes.HasValue && !Follow.LandingMotion) eyes = eyes.Value + Vector3.up * view.LandingDrop;   // asked not to move on landing: the eyes stay up
@@ -171,10 +171,15 @@ namespace LifeVerse.Unity.Avatar
             }
         }
 
-        // ---- sitting on an object of the world: the seat belongs to the object and is known only on this computer (the island just learns that the person sits, as on the ground) ----
-        private bool _seatSeen; private float _standing;
+        // ---- sitting ----
         /// <summary>What the island last said about sitting (the prediction can flicker between a toggle and its confirmation; this does not).</summary>
         public bool ServerSeated { get; private set; }
+        /// <summary>The posture the island last told for this person.</summary>
+        public NetworkPosture ServerPosture { get; private set; }
+        /// <summary>Whether the island has this person sitting on an object.</summary>
+        public bool OnObjectSeat => ServerPosture == NetworkPosture.SeatedObject;
+        /// <summary>How the own body is held, as drawn now: what the island says for seats, the prediction for the rest.</summary>
+        public NetworkPosture Posture => Driving != null ? NetworkPosture.Driving : OnObjectSeat && State.Seated ? NetworkPosture.SeatedObject : State.Seated ? NetworkPosture.SeatedGround : State.Crouching ? NetworkPosture.Crouching : NetworkPosture.Standing;
         public int SeatRetries => _retries; public bool WantSeat => _wantSeat.HasValue;
         private bool? _wantSeat; private float _retryAt; private int _retries; private uint _askSeq, _lastProcessed; private bool _asking;
         /// <summary>A sit toggle can still be lost on the way (the island keeps one input per tick): while the island has not confirmed what was asked, ask again, a few times.</summary>
@@ -185,15 +190,11 @@ namespace LifeVerse.Unity.Avatar
             if (_retries >= 4) { _wantSeat = null; return; }
             _retries++; _retryAt = Time.realtimeSinceStartup + 1.2f; _sitEdge = true; _askSeq = 0;
         }
-        /// <summary>Where the person is drawn while sitting on an object (game space), or null.</summary>
-        public Vector3? ObjectSeat { get; private set; }
-        public float ObjectSeatHeading { get; private set; }
-
-        /// <summary>Sits on top of an object: the person sits where they are for the island and is drawn on the object. False while flying, swimming, driving or already sitting.</summary>
-        public bool SitOnObject(Vector3 topGamePosition, float headingDegrees)
+        /// <summary>Asks the island for a place on an object. False while flying, swimming, driving or already sitting (the island may still refuse: see <c>WorldClient.SeatRejected</c>).</summary>
+        public bool SitOnObject(Guid objectId)
         {
-            if (!Spawned || Client == null || State.Seated || State.Flying || State.Swimming || Driving != null) return false;
-            ObjectSeat = topGamePosition; ObjectSeatHeading = headingDegrees; _seatSeen = false; _standing = 0f; _sitEdge = true; _wantSeat = true; _retries = 0; _retryAt = Time.realtimeSinceStartup + 1.2f; return true;
+            if (!Spawned || Client == null || State.Seated || ServerSeated || State.Flying || State.Swimming || Driving != null) return false;
+            StopWalking(); _wantSeat = null; return Client.Send(new SitOnObjectMessage(objectId.ToString()));
         }
 
         /// <summary>Gets up from the seat (the same toggle as X).</summary>
@@ -277,12 +278,16 @@ namespace LifeVerse.Unity.Avatar
             if (Toward(out var tx, out var tz)) { x = tx; z = tz; }
             var length = Mathf.Sqrt(x * x + z * z); if (length > 1f) { x /= length; z /= length; }
             var flags = InputFlags.None;
+            // on the ground the key that goes down crouches
+            if (sample.Descend && !State.Flying && !State.Swimming && !State.Seated) flags |= InputFlags.Crouch;
             // moving, jumping, flying or sitting ends a gesture
             if (length > .05f || sample.Jump || sample.Fly || sample.Sit || State.Flying || State.Seated || State.Swimming) { _waveLeft = _danceLeft = 0f; Views?.ViewOf(Client.SelfPeerId)?.StopGesture(); }
             if (_waveLeft > 0f) { flags |= InputFlags.Wave; _waveLeft -= Step; } else if (_danceLeft > 0f) { flags |= InputFlags.Dance; _danceLeft -= Step; }
             if (sample.Run) flags |= InputFlags.Run; if (sample.Jump) flags |= InputFlags.Jump; if (sample.Descend) flags |= InputFlags.Descend;
             if (sample.Fly) flags |= InputFlags.Fly; if (sample.Sit) flags |= InputFlags.Sit; if (sample.Typing) flags |= InputFlags.Typing;
-            Sequence++; if (_asking) { _askSeq = Sequence; _asking = false; } Client.SendInput(Sequence, x, z, flags);
+            // the way the body faces, as everybody will see it: where it walks, or where one looks from inside the head
+            var facing = Mathf.DeltaAngle(0f, Follow != null && Follow.FirstPerson ? Follow.Yaw : HeadingDegrees) * Mathf.Deg2Rad;
+            Sequence++; if (_asking) { _askSeq = Sequence; _asking = false; } Client.SendInput(Sequence, x, z, flags, facing);
             var map = Terrain != null ? Terrain.Map : null;
             Motion = AuthoritativeMovement.Step(State, new MovementInput(Sequence, x, z, flags), Step, map != null ? map.SampleHeight : (Func<float, float, float>)null,
                 map != null ? map.SeaLevel : float.NegativeInfinity, map != null ? map.HalfExtent + TerrainMap.OceanMargin : float.PositiveInfinity, Client != null && Client.Objects != null ? Client.Objects.Obstacles : null);
@@ -311,6 +316,15 @@ namespace LifeVerse.Unity.Avatar
             if (_flightAsked > 0f) { if (serverFlying == _flightWanted || Time.realtimeSinceStartup - _flightAsked > 1.5f) { _flightAsked = 0f; State.Flying = serverFlying; } }
             else State.Flying = serverFlying;
             State.Seated = server.Motion == NetworkMotionState.Sit; ServerSeated = State.Seated; _lastProcessed = server.LastProcessedInput;
+            var was = ServerPosture; ServerPosture = server.Posture;
+            // onto a seat and off it the island puts the person somewhere else: go there at once, gliding on the screen
+            if (server.Posture == NetworkPosture.SeatedObject || was == NetworkPosture.SeatedObject)
+            {
+                var jump = served - GamePosition; State.X = server.X; State.Y = server.Y; State.Z = server.Z; State.VelocityX = State.VelocityY = State.VelocityZ = 0f;
+                _before = GamePosition; _ease -= jump; _history.Clear(); StopWalking();
+                if (server.Posture == NetworkPosture.SeatedObject) HeadingDegrees = server.Yaw * Mathf.Rad2Deg;
+                return;
+            }
             if (LastError > 3f) { StopWalking(); Shift(error, server.LastProcessedInput); _ease = Vector3.zero;State.VelocityX = server.VelocityX; State.VelocityY = server.VelocityY; State.VelocityZ = server.VelocityZ; Corrections++; return; }
             var running = State.VelocityX * State.VelocityX + State.VelocityZ * State.VelocityZ > .25f;
             if (LastError <= (running ? MovingTolerance : RestTolerance)) return;   // over the internet the island is a few centimetres off all the time: chasing that shakes the run

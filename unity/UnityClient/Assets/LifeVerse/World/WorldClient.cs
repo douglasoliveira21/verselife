@@ -99,7 +99,9 @@ namespace LifeVerse.Unity.World
         public int Snapshots { get; private set; }
 
         /// <summary>One step of movement input for the server (game space: x right, z toward the viewer).</summary>
-        public bool SendInput(uint sequence, float x, float z, InputFlags flags) => Send(new SubmitInputMessage(sequence, x, z, (byte)flags));
+        public bool SendInput(uint sequence, float x, float z, InputFlags flags, float facing = MovementInput.NoFacing) => Send(new SubmitInputMessage(sequence, x, z, (ushort)flags, facing));
+        /// <summary>The island refused a seat that was asked for ("occupied", "too_far", "not_found", "not_possible").</summary>
+        public event Action<string> SeatRejected;
 
         public bool Connect(string host, int port)
         {
@@ -129,6 +131,7 @@ namespace LifeVerse.Unity.World
             {
                 case AuthResultMessage result: Authenticated = result.Success; if (!result.Success) RejectCode = result.Code; break;
                 case ProtocolRejectedMessage rejected: ProtocolMismatch = rejected.ServerVersion; break;
+                case SeatRejectedMessage seat: SeatRejected?.Invoke(seat.Code); break;
                 case SpawnPlayerMessage spawn:
                     if (SelfPeerId < 0 && IsSelf(spawn.AvatarId, spawn.DisplayName)) SelfPeerId = spawn.PeerId;
                     PlayerSpawned?.Invoke(spawn); break;

@@ -12,7 +12,7 @@ namespace LifeVerse.Unity.Avatar
     /// Films the body of the game walking, drawn the old way ("Antes": one clip as recorded) and by the gait ("Depois"), side by side over a ground of one-metre squares, and measures how much a foot on the ground
     /// slides in each:
     ///   Unity.exe -batchmode -projectPath unity/UnityClient -executeMethod LifeVerse.Unity.EditorTools.EditorChecks.Play -lifeverse-editor-run OUT.log -lifeverse-locomotion C:\out\frames
-    /// writes frame-0000.jpg onwards (30 a second) and prints one line per movement. With "-lifeverse-locomotion-air" it films jumps and falls instead, the heights and speeds coming from the island's own physics.
+    /// writes frame-0000.jpg onwards (30 a second) and prints one line per movement. With "-lifeverse-locomotion-air" it films jumps and falls instead, the heights and speeds coming from the island's own physics; with "-lifeverse-locomotion-posture", crouching and sitting.
     /// "-lifeverse-video" in <c>VideoFromFrames</c> turns the frames into a film. Needs a graphics device.
     /// </summary>
     public sealed class LocomotionShots : MonoBehaviour
@@ -21,7 +21,7 @@ namespace LifeVerse.Unity.Avatar
         public string Folder;
         /// <summary>The name of a movement whose feet are printed frame by frame ("-lifeverse-locomotion-trace NAME"), to look into a slide.</summary>
         private string _trace;
-        private bool _air;
+        private bool _air, _posture;
         /// <summary>The first moments of a movement (starting, stopping, changing direction) are counted apart from the steady rest.</summary>
         public const float ChangingSeconds = .6f;
 
@@ -31,7 +31,7 @@ namespace LifeVerse.Unity.Avatar
             var args = Environment.GetCommandLineArgs(); var index = Array.IndexOf(args, "-lifeverse-locomotion");
             if (index < 0 || index + 1 >= args.Length) return;
             var shots = new GameObject("Locomotion shots").AddComponent<LocomotionShots>(); shots.Folder = args[index + 1];
-            shots._air = Array.IndexOf(args, "-lifeverse-locomotion-air") >= 0;
+            shots._air = Array.IndexOf(args, "-lifeverse-locomotion-air") >= 0; shots._posture = Array.IndexOf(args, "-lifeverse-locomotion-posture") >= 0;
             var trace = Array.IndexOf(args, "-lifeverse-locomotion-trace"); if (trace >= 0 && trace + 1 < args.Length) shots._trace = args[trace + 1];
         }
 
@@ -72,6 +72,7 @@ namespace LifeVerse.Unity.Avatar
                 bodies[i] = making.Result; bodies[i].Locomotion = i > 0; bodies[i].HoldFeet = i != 2; views[i].UseSkeleton(bodies[i]);
             }
             if (_air) { yield return Jumps(camera, target, environment, views, bodies); yield break; }
+            if (_posture) { yield return Postures(camera, target, environment, views, bodies); yield break; }
             var heading = 0f; var centre = Vector3.zero; var velocity = new Vector2(); var frame = 0; var watched = new Vector3[3, 2]; var ankle = .1f;
             foreach (var part in Parts)
             {
@@ -155,6 +156,66 @@ namespace LifeVerse.Unity.Avatar
                 }
                 var dust = views[1].GetComponent<LandingDust>();
                 Console.WriteLine(FormattableString.Invariant($"event=locomotion_air name={leap.Name} air_s={airSeconds:0.00} landing={landed} impact_ms={speed:0.00} hips_lowest_before_m={lowBefore:0.000} hips_lowest_after_m={lowAfter:0.000} dust={(dust != null ? dust.LastCount : 0)} puffs={(dust != null ? dust.Puffs : 0)} first_frame={frame - Mathf.RoundToInt(leap.Seconds * Rate)}"));
+            }
+            Console.WriteLine($"event=locomotion_shots result=done frames={frame}"); CheckRun.Quit(0);
+        }
+
+        /// <summary>One moment of the crouching and sitting film: how long, the posture, the speed ahead (m/s, negative backward) and whether it is on the chair (0.45 m high).</summary>
+        private struct Hold { public string Name; public float Seconds, Ahead; public NetworkPosture Posture; public bool Chair; }
+
+        private static readonly Hold[] Holds_ =
+        {
+            new Hold { Name = "parado", Seconds = 1.2f },
+            new Hold { Name = "agachar", Seconds = 1.5f, Posture = NetworkPosture.Crouching },
+            new Hold { Name = "agachado-andando", Seconds = 3f, Ahead = 1.4f, Posture = NetworkPosture.Crouching },
+            new Hold { Name = "agachado-de-costas", Seconds = 2.2f, Ahead = -1.4f, Posture = NetworkPosture.Crouching },
+            new Hold { Name = "levantar", Seconds = 1.2f },
+            new Hold { Name = "sentar-na-cadeira", Seconds = 2.8f, Posture = NetworkPosture.SeatedObject, Chair = true },
+            new Hold { Name = "levantar-da-cadeira", Seconds = 1.8f },
+            new Hold { Name = "sentar-no-chao", Seconds = 2.2f, Posture = NetworkPosture.SeatedGround },
+            new Hold { Name = "levantar-do-chao", Seconds = 1.5f },
+        };
+
+        private IEnumerator Postures(Camera camera, RenderTexture target, IslandEnvironment environment, AvatarView[] views, SkeletalBody[] bodies)
+        {
+            const float dt = 1f / Rate, seat = .45f; var frame = 0; views[2].gameObject.SetActive(false);
+            var chairs = new GameObject[2];
+            var prototype = Resources.Load<Material>("LifeVerse/ObjectMaterial"); var wood = new Material(prototype != null ? prototype : new Material(Shader.Find("HDRP/Lit"))); wood.SetColor("_BaseColor", new Color(.45f, .28f, .14f));
+            for (var i = 0; i < 2; i++)
+            {
+                views[i].Ground = point => 0f;
+                chairs[i] = GameObject.CreatePrimitive(PrimitiveType.Cube); Destroy(chairs[i].GetComponent<Collider>()); chairs[i].transform.localScale = new Vector3(.7f, seat, .42f); chairs[i].GetComponent<MeshRenderer>().sharedMaterial = wood; chairs[i].SetActive(false);
+            }
+            var centre = Vector3.zero; var speed = 0f;
+            foreach (var hold in Holds_)
+            {
+                if (hold.Name == "levantar-da-cadeira") centre += Vector3.forward * .6f;   // the island puts the person back where they stood, off the seat
+                if (hold.Chair) for (var i = 0; i < 2; i++) { chairs[i].SetActive(true); chairs[i].transform.position = centre + new Vector3(i == 0 ? -.85f : .85f, seat * .5f, -.04f); }
+                var slid = 0f; var grounded = 0f; var before = new Vector3[2];
+                for (var step = 0; step < Mathf.RoundToInt(hold.Seconds * Rate); step++)
+                {
+                    speed = Mathf.MoveTowards(speed, hold.Ahead, AuthoritativeMovement.Acceleration * dt); centre += Vector3.forward * speed * dt;
+                    var seated = hold.Posture == NetworkPosture.SeatedObject || hold.Posture == NetworkPosture.SeatedGround;
+                    var motion = seated ? NetworkMotionState.Sit : Mathf.Abs(speed) < .05f ? NetworkMotionState.Idle : NetworkMotionState.Walk;
+                    for (var i = 0; i < 2; i++)
+                    {
+                        var at = centre + new Vector3(i == 0 ? -.85f : .85f, hold.Chair ? seat : 0f, 0f);
+                        // going backward the island still says the body faces ahead (first person); drawn the old way it simply walks
+                        views[i].SetPose(GameSpace.ToGame(at), 0f, new Vector3(0f, 0f, -speed), motion, hold.Posture);
+                    }
+                    camera.transform.position = centre + new Vector3(4.4f, 1.35f, 2.3f); camera.transform.LookAt(centre + Vector3.up * .7f);
+                    environment.Apply(dt);
+                    yield return null;
+                    for (var side = 0; side < 2; side++)
+                    {
+                        var foot = bodies[1].BoneOf(side == 0 ? "foot_l" : "foot_r").position;
+                        if (step > 18 && foot.y < .15f && before[side].y < .15f) { slid += new Vector2(foot.x - before[side].x, foot.z - before[side].z).magnitude; grounded += dt; }
+                        before[side] = foot;
+                    }
+                    var picture = Read(target); File.WriteAllBytes(Path.Combine(Folder, $"frame-{frame++:0000}.jpg"), picture.EncodeToJPG(92)); Destroy(picture);
+                }
+                Console.WriteLine(FormattableString.Invariant($"event=locomotion_posture name={hold.Name} hips_before_m={bodies[0].BoneOf("hips").position.y:0.000} hips_after_m={bodies[1].BoneOf("hips").position.y:0.000} head_after_m={bodies[1].BoneOf("head").position.y:0.000} slide_ms={(grounded > 0f ? slid / grounded : 0f):0.000} clip={bodies[1].ClipName} first_frame={frame - Mathf.RoundToInt(hold.Seconds * Rate)}"));
+                if (hold.Name == "levantar-da-cadeira") foreach (var chair in chairs) chair.SetActive(false);
             }
             Console.WriteLine($"event=locomotion_shots result=done frames={frame}"); CheckRun.Quit(0);
         }

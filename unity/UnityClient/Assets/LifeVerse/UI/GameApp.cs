@@ -579,6 +579,7 @@ namespace LifeVerse.Unity.UI
             // what scripts of objects ask of the person: dialogs, permission requests and panels (the island checks every answer)
             ScriptDialogs = new ScriptDialogs(Ui) { Send = json => { if (Client != null) Client.SendScriptResponse(json); } }; ScriptPanels = new ScriptHud(Ui) { Send = json => { if (Client != null) Client.SendScriptResponse(json); } };
             Client.ScriptOperation += json => { ScriptDialogs.OnOperation(json); ScriptPanels.OnOperation(json); Context.RaiseIslandScript(json); };
+            Client.SeatRejected += code => Notices.Show(SeatRefusal(code), NoticeKind.Info);
             Context.SendToIsland = json => Client != null && Client.Connected && Client.SendScriptResponse(json);
             Builder = new BuildEditor(Context, () => Client, () => Follow != null ? Follow.Camera : null, () => Player != null ? Player.GamePosition : Vector3.zero, () => Client != null ? Client.Terrain : null);
             Builder.Attach();
@@ -794,9 +795,10 @@ namespace LifeVerse.Unity.UI
             ObjectMenu?.Close(); var at = menuAt ?? new Vector2(screen.x, Screen.height - screen.y) / Ui.Panel.scale;
             var menu = new FloatingWindow(Ui, "object-menu", state != null && state.Name.Length > 0 ? state.Name : "Objeto", 220f, -1f, at); menu.MoveTo(at); ObjectMenu = menu;
             menu.Body.Add(UiKit.Button("Tocar", () => { TouchObject(id); menu.Close(); }, "lv-btn-primary"));
-            menu.Body.Add(UiKit.Button("Sentar aqui", () => { SitOnObject(top); menu.Close(); }));
+            menu.Body.Add(UiKit.Button("Sentar aqui", () => { SitOnObject(id, top); menu.Close(); }));
             menu.Body.Add(UiKit.Button("Dar zoom", () => { ZoomTo(box); menu.Close(); }));
             menu.Body.Add(UiKit.Button("Scripts do objeto", () => { new LuaEditorWindow(Context, _island, id).Open(); menu.Close(); }));
+            if (state != null && Builder != null) menu.Body.Add(UiKit.Button("Assentos…", () => { OpenSeats(state, at); menu.Close(); }));
             if (state != null)
             {
                 var (saleType, price) = BuildEditor.SaleOf(state); var payPrice = BuildEditor.PayPriceOf(state);
@@ -834,12 +836,20 @@ namespace LifeVerse.Unity.UI
         /// <summary>Touches an object: its scripts get the on_touch event (the island decides what the touch does).</summary>
         public bool TouchObject(Guid id) => Client != null && Client.Send(new LifeVerse.Wire.TouchObjectMessage(id.ToString()));
 
-        /// <summary>Sits on top of a point (an object's top), within six metres of the person.</summary>
-        public bool SitOnObject(Vector3 topGame)
+        /// <summary>Asks for a place on an object, when it is near enough (the island checks again and chooses the free place).</summary>
+        public bool SitOnObject(Guid objectId, Vector3 topGame)
         {
-            if (Player == null || (topGame - Player.GamePosition).magnitude > 6f) { Notices.Show("Chegue mais perto para sentar.", NoticeKind.Info); return false; }
-            return Player.SitOnObject(topGame, Player.HeadingDegrees);
+            if (Player == null || (topGame - Player.GamePosition).magnitude > LifeVerse.Shared.Building.SeatRules.Reach + 2f) { Notices.Show("Chegue mais perto para sentar.", NoticeKind.Info); return false; }
+            return Player.SitOnObject(objectId);
         }
+
+        /// <summary>The seats of an object, to change them.</summary>
+        public SeatWindow OpenSeats(WorldObjectState state, Vector2 at)
+        {
+            var window = new SeatWindow(Ui, Builder, state, at); window.MoveTo(at); window.Open(); return window;
+        }
+
+        public static string SeatRefusal(string code) => code switch { "occupied" => "Os lugares deste objeto estão ocupados.", "too_far" => "Chegue mais perto para sentar.", "not_found" => "Este objeto não está mais aqui.", _ => "Não dá para sentar agora." };
 
         /// <summary>The actions of the radial menu: the gestures, flying, sitting, the car and the first person.</summary>
         public List<RadialItem> RadialItems() => new List<RadialItem>
@@ -930,7 +940,7 @@ namespace LifeVerse.Unity.UI
             if (hitObject)
             {
                 ContextTarget = "object"; var top = LifeVerse.Unity.World.GameSpace.ToGame(new Vector3(box.center.x, box.max.y, box.center.z)); var hit = box; var obj = id;
-                items.Add(new RadialItem("Tocar", () => TouchObject(obj))); items.Add(new RadialItem("Sentar aqui", () => SitOnObject(top))); items.Add(new RadialItem("Dar zoom", () => ZoomTo(hit)));
+                items.Add(new RadialItem("Tocar", () => TouchObject(obj))); items.Add(new RadialItem("Sentar aqui", () => SitOnObject(obj, top))); items.Add(new RadialItem("Dar zoom", () => ZoomTo(hit)));
                 items.Add(new RadialItem("Scripts", () => new LuaEditorWindow(Context, _island, obj).Open())); items.Add(new RadialItem("Editar", () => { if (Builder != null && !Builder.Active) ToggleBuild(); BuildPanel?.SetMode(BuildMode.Edit); Builder?.Select(new[] { obj }); }, Builder != null));
                 items.Add(new RadialItem("Mais…", () => ClickWorld(screen)));
                 return items;

@@ -5,19 +5,19 @@ using Xunit;
 
 namespace LifeVerse.Wire.Tests;
 
-/// <summary>O formato de quadro das 44 mensagens: ida e volta, rotas iguais às do protocolo 11, limites e mensagens malformadas.</summary>
+/// <summary>O formato de quadro das 46 mensagens: ida e volta, rotas iguais às do protocolo 11, limites e mensagens malformadas.</summary>
 public sealed class WireCodecTests
 {
     internal static byte[] Bytes(int length, int seed = 1) { var data = new byte[length]; new Random(seed).NextBytes(data); return data; }
 
-    /// <summary>Uma instância de cada uma das 44 mensagens, com valores que usam todos os campos.</summary>
+    /// <summary>Uma instância de cada uma das 46 mensagens, com valores que usam todos os campos.</summary>
     internal static List<IWireMessage> Samples() =>
     [
         new AuthenticateMessage("ticket.assinado", 12), new SendChatMessage("Olá, mundo! ✓"), new SetFlightMessage(true), new SubmitBuildOperationMessage("{\"op\":\"move\"}"),
         new SubmitTerrainEditMessage(2, 10.5f, -3.25f, 6f, .8f, 3), new SubmitTerrainImportMessage(Bytes(500)), new SubmitSeaLevelMessage(1.5f), new UndoTerrainMessage(), new RedoTerrainMessage(),
         new RequestTerrainMessage(), new RefreshAppearanceMessage(), new AttachmentLiveMessage("a1", [1f, 2f, 3f, 0f, 0f, 0f, 1f, 1f, 1f]), new RequestTeleportMessage("parcela-7", 12f, 34f),
         new TouchObjectMessage("obj-1"), new ScriptDialogResponseMessage("{\"ok\":true}"), new EnterVehicleMessage(4), new ExitVehicleMessage(), new GestureMessage(2),
-        new SubmitInputMessage(123456u, .5f, -1f, 0b0010_0101), new SubmitVehicleInputMessage(1f, -.5f, true), new HeadLookMessage(.3f), new SubmitVoiceMessage(88u, Bytes(120)),
+        new SubmitInputMessage(123456u, .5f, -1f, 0b1_0010_0101, -1.25f), new SitOnObjectMessage("obj-2"), new SubmitVehicleInputMessage(1f, -.5f, true), new HeadLookMessage(.3f), new SubmitVoiceMessage(88u, Bytes(120)),
 
         new AuthResultMessage(true, "ok", 4_000_000_000u), new ProtocolRejectedMessage(12),
         new SpawnPlayerMessage(7, "avatar-guid", "Douglas", "{\"hair\":\"curto\"}", 1f, 2f, 3f, 5), new DespawnPlayerMessage(7, true), new AppearanceChangedMessage(7, "Douglas", "{\"a\":1}"),
@@ -25,7 +25,7 @@ public sealed class WireCodecTests
         new BuildOperationRejectedMessage("not_owner"), new TerrainFullMessage(Bytes(2000, 2), true), new TerrainPatchedMessage(Bytes(300, 3), 42L),
         new TerrainEditedMessage(1, 5f, 6f, 4f, .5f, 2, 99L), new TerrainEditRejectedMessage("rate"), new SeaLevelChangedMessage(-.8f, 5L), new TeleportResultMessage(true, "ok", 10f, 20f, 1.57f),
         new VehicleSpawnedMessage(3, "Carro", "car", 1f, 2f, 3f, .5f), new VehicleRejectedMessage("occupied"), new GestureChangedMessage(7, 3), new SnapshotMessage(Bytes(900, 4)),
-        new VehicleSnapshotsMessage(Bytes(200, 5)), new HeadLookChangedMessage(7, -.4f), new ReceiveVoiceMessage(7, 90u, Bytes(100, 6)),
+        new VehicleSnapshotsMessage(Bytes(200, 5)), new HeadLookChangedMessage(7, -.4f), new ReceiveVoiceMessage(7, 90u, Bytes(100, 6)), new SeatRejectedMessage("occupied"),
     ];
 
     private static WireDirection DirectionOf(IWireMessage message) =>
@@ -52,25 +52,25 @@ public sealed class WireCodecTests
     }
 
     [Fact]
-    public void TheProtocolHas44MessagesAndTheSampleCoversEveryOne()
+    public void TheProtocolHas46MessagesAndTheSampleCoversEveryOne()
     {
-        Assert.Equal(44, WireCodec.Count);
-        Assert.Equal(22, WireCodec.Messages(WireDirection.ClientToServer).Count);
-        Assert.Equal(22, WireCodec.Messages(WireDirection.ServerToClient).Count);
+        Assert.Equal(46, WireCodec.Count);
+        Assert.Equal(23, WireCodec.Messages(WireDirection.ClientToServer).Count);
+        Assert.Equal(23, WireCodec.Messages(WireDirection.ServerToClient).Count);
         var registered = WireCodec.Messages(WireDirection.ClientToServer).Concat(WireCodec.Messages(WireDirection.ServerToClient)).Select(m => m.Type).ToHashSet();
         Assert.Equal(registered, Samples().Select(s => s.GetType()).ToHashSet());
-        Assert.Equal(44, Samples().Count);
+        Assert.Equal(46, Samples().Count);
     }
 
     [Fact]
     public void ChannelsAndModesAreTheOnesOfTheGodotProtocol()
     {
-        // 18 mensagens confiáveis no canal 0 em cada direção; as outras 4 nos canais 1 (cliente) e 2 (servidor): do cliente, 3 sequenciadas e a voz;
+        // 19 mensagens confiáveis no canal 0 em cada direção; as outras 4 nos canais 1 (cliente) e 2 (servidor): do cliente, 3 sequenciadas e a voz;
         // do servidor, só o olhar é sequenciado (os snapshots vão sem ordem, porque um snapshot grande são vários pacotes, e quem recebe confere o tick)
         foreach (var (direction, stateChannel, sequenced) in new[] { (WireDirection.ClientToServer, (byte)1, 3), (WireDirection.ServerToClient, (byte)2, 1) })
         {
             var routes = WireCodec.Messages(direction).Select(m => m.Route).ToList();
-            Assert.Equal(18, routes.Count(r => r is { Channel: 0, Delivery: WireDelivery.Reliable }));
+            Assert.Equal(19, routes.Count(r => r is { Channel: 0, Delivery: WireDelivery.Reliable }));
             Assert.Equal(sequenced, routes.Count(r => r.Channel == stateChannel && r.Delivery == WireDelivery.Sequenced));
             Assert.Equal(4 - sequenced, routes.Count(r => r.Channel == stateChannel && r.Delivery == WireDelivery.Unreliable));
         }
@@ -96,7 +96,8 @@ public sealed class WireCodecTests
         Assert.Equal(NetworkProtocol.MaxTerrainImportBytes, WireLimits.TerrainImport);
         Assert.Equal(VoiceSettings.MaxPacketBytes, WireLimits.Voice);
         Assert.True(WireLimits.Chat >= NetworkProtocol.MaxChatCharacters * 4);
-        Assert.Equal(NetworkProtocol.Version + 1, WireProtocol.Version);
+        Assert.Equal(13, WireProtocol.Version);   // the game protocol moves on its own;
+        Assert.Equal(11, NetworkProtocol.Version);   // the number the API stamps on tickets did not change, so the API need not be published with it
     }
 
     [Fact]

@@ -11,6 +11,8 @@ public sealed class AuthoritativePlayerState
     public bool Flying { get; set; }
     public bool Swimming { get; set; }
     public bool Seated { get; set; }
+    /// <summary>Down on the haunches: slower, lower under things, and no standing up while something is over the head.</summary>
+    public bool Crouching { get; set; }
     public bool CanFly { get; init; } = true;
     public float GroundY { get; set; }
     public bool Grounded => Y <= GroundY + .001f;
@@ -24,6 +26,7 @@ public static class AuthoritativeMovement
     public const float Acceleration = 40f;
     public const float Deceleration = 60f;
     public const float JumpVelocity = 5.2f;
+    public const float CrouchSpeed = 1.4f;
     // The avatar origin is at its feet, so it rests exactly on the terrain surface; StepDown is the largest
     // drop the avatar sticks to when walking downhill.
     public const float GroundOffset = 0f;
@@ -52,7 +55,7 @@ public static class AuthoritativeMovement
         var wasGrounded = state.Grounded;
         var jumped = false;
         if (input.Flags.HasFlag(InputFlags.Sit)) state.Seated = !state.Seated;
-        if (state.Seated) { state.VelocityX = 0; state.VelocityY = 0; state.VelocityZ = 0; return NetworkMotionState.Sit; }
+        if (state.Seated) { state.Crouching = false; state.VelocityX = 0; state.VelocityY = 0; state.VelocityZ = 0; return NetworkMotionState.Sit; }
         var length = MathF.Sqrt(input.X * input.X + input.Z * input.Z);
         var x = length > 1f ? input.X / length : input.X;
         var z = length > 1f ? input.Z / length : input.Z;
@@ -60,7 +63,13 @@ public static class AuthoritativeMovement
         var running = input.Flags.HasFlag(InputFlags.Run);
         state.Swimming = !state.Flying && seaLevel - state.GroundY >= WadeDepth;
         var floatY = seaLevel - SwimFloatDepth;
-        var speed = state.Swimming ? (running ? SwimRunSpeed : SwimSpeed) : running ? RunSpeed : WalkSpeed;
+        // crouching: only on the ground; getting up needs room over the head (a jump from a crouch too)
+        var crouch = input.Flags.HasFlag(InputFlags.Crouch);
+        bool Room() => obstacles is null || obstacles.HeadRoom(state.X, state.Y, state.Z);
+        if (state.Flying || state.Swimming) state.Crouching = false;
+        else if (crouch && state.Grounded) state.Crouching = true;
+        else if (state.Crouching && !crouch && Room()) state.Crouching = false;
+        var speed = state.Swimming ? (running ? SwimRunSpeed : SwimSpeed) : state.Crouching ? CrouchSpeed : running ? RunSpeed : WalkSpeed;
         if (state.Flying) speed = FlySpeed;
         state.VelocityX = SmoothHorizontal(state.VelocityX, x * speed, delta);
         state.VelocityZ = SmoothHorizontal(state.VelocityZ, z * speed, delta);
@@ -73,7 +82,7 @@ public static class AuthoritativeMovement
         }
         else
         {
-            if (input.Flags.HasFlag(InputFlags.Jump) && state.Grounded) { state.VelocityY = JumpVelocity; jumped = true; }
+            if (input.Flags.HasFlag(InputFlags.Jump) && state.Grounded && (!state.Crouching || Room())) { state.VelocityY = JumpVelocity; jumped = true; state.Crouching = false; }
             state.VelocityY -= 9.8f * delta;
         }
         var previousY = state.Y;
@@ -89,13 +98,14 @@ public static class AuthoritativeMovement
         var followsGround = !state.Flying && wasGrounded && !jumped && state.VelocityY <= 0f && state.Y - ground <= StepDown;
         state.GroundY = ground;
         if (state.Y <= ground || followsGround) { state.Y = ground; state.VelocityY = Math.Max(0f, state.VelocityY); if (state.Flying && input.Flags.HasFlag(InputFlags.Descend)) state.Flying = false; }
+        if (state.Crouching && !state.Grounded && Room()) state.Crouching = false;   // walked off a ledge: nothing keeps the person down
         if (input.Flags.HasFlag(InputFlags.Wave)) return NetworkMotionState.Wave;
         if (input.Flags.HasFlag(InputFlags.Dance)) return NetworkMotionState.Dance;
         if (state.Flying) return NetworkMotionState.Fly;
         if (state.Swimming) return NetworkMotionState.Swim;
         if (!state.Grounded) return state.VelocityY > 0 ? NetworkMotionState.Jump : NetworkMotionState.Fall;
         if (length < .05f) return input.Flags.HasFlag(InputFlags.Typing) ? NetworkMotionState.Typing : NetworkMotionState.Idle;
-        return input.Flags.HasFlag(InputFlags.Run) ? NetworkMotionState.Run : NetworkMotionState.Walk;
+        return input.Flags.HasFlag(InputFlags.Run) && !state.Crouching ? NetworkMotionState.Run : NetworkMotionState.Walk;
     }
 
     private static float MoveToward(float from, float to, float amount) => from < to ? Math.Min(from + amount, to) : Math.Max(from - amount, to);

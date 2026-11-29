@@ -9,6 +9,8 @@ namespace LifeVerse.IslandServer.Scripts;
 /// <summary>An object as the physics simulation needs it: where it is, how big, and its physics settings.</summary>
 public sealed record PhysicsBodyDefinition(Guid Id, string PrimitiveType, Vec3 Position, Vec3 Rotation, Vec3 Scale, string PhysicsJson, bool Blocks);
 
+public sealed record SeatObject(System.Numerics.Vector3 Position, System.Numerics.Vector3 Rotation, System.Numerics.Vector3 Scale, string PhysicsJson);
+
 public sealed record AvatarPresence(int PeerId, Guid AvatarId, Guid UserId, string Name, float X, float Y, float Z);
 
 /// Connects the Lua script host to this island: loads its objects and scripts from the API, turns avatar actions
@@ -41,6 +43,14 @@ public sealed partial class IslandScripting : IScriptWorld
     public IEnumerable<PhysicsBodyDefinition> Bodies() => _objects.Values.Select(o => new PhysicsBodyDefinition(o.Id, o.PrimitiveType, o.Position, o.Rotation, o.Scale, o.PhysicsJson, ObstacleField.Blocks(o.PhysicsJson, o.PrimitiveType)));
 
     private void UpdateObstacle(CachedObject o) { ObjectsVersion++; UpdateObstacleCore(o); }
+
+    /// <summary>What sitting on an object needs to know about it. False when the island has no such object.</summary>
+    public bool TryGetSeatObject(Guid id, out SeatObject thing)
+    {
+        thing = default!; if (!_objects.TryGetValue(id, out var o)) return false;
+        thing = new SeatObject(new System.Numerics.Vector3(o.Position.X, o.Position.Y, o.Position.Z), new System.Numerics.Vector3(o.Rotation.X, o.Rotation.Y, o.Rotation.Z), new System.Numerics.Vector3(o.Scale.X, o.Scale.Y, o.Scale.Z), o.PhysicsJson);
+        return true;
+    }
 
     private void UpdateObstacleCore(CachedObject o) =>
         Obstacles.Set(o.Id, ObstacleField.Blocks(o.PhysicsJson, o.PrimitiveType) ? ObstacleField.For(o.PrimitiveType, new System.Numerics.Vector3(o.Position.X, o.Position.Y, o.Position.Z), new System.Numerics.Vector3(o.Rotation.X, o.Rotation.Y, o.Rotation.Z), new System.Numerics.Vector3(o.Scale.X, o.Scale.Y, o.Scale.Z)) : null);

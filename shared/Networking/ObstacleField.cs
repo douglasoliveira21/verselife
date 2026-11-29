@@ -22,6 +22,8 @@ public sealed class ObstacleField
     public const float Radius = .45f;      // the avatar's body: the same capsule as the player scene (radius 0.45, height 1.8)
     public const float Height = 1.8f;
     public const float StepUp = .4f;       // the highest ledge walked onto without jumping
+    public const float CrouchHeight = 1.15f;
+    private const float HeadRadius = .3f;  // narrower than the body, so a wall one stands against is not taken for a ceiling
 
     private readonly Dictionary<Guid, Obstacle> _items = [];
     public int Count => _items.Count;
@@ -80,7 +82,8 @@ public sealed class ObstacleField
     public void Resolve(AuthoritativePlayerState state)
     {
         if (_items.Count == 0) return;
-        Span<float> offsets = [Radius, Height / 2f, Height - Radius];
+        var tall = state.Crouching ? CrouchHeight : Height;
+        Span<float> offsets = [Radius, tall / 2f, tall - Radius];
         for (var pass = 0; pass < 2; pass++)
         {
             var pushed = false;
@@ -92,7 +95,7 @@ public sealed class ObstacleField
                 foreach (var offset in offsets)
                 {
                     var center = new Vector3(state.X, state.Y + offset, state.Z);
-                    if (!Contact(obstacle, center, out var normal, out var depth, out var contactHeight)) continue;
+                    if (!Contact(obstacle, center, Radius, out var normal, out var depth, out var contactHeight)) continue;
                     if (contactHeight <= state.Y + StepUp) continue; // a ledge to step onto, not a wall
                     state.X += normal.X * depth; state.Z += normal.Z * depth;
                     if (normal.Y < -.3f) { state.Y += normal.Y * depth; if (state.VelocityY > 0) state.VelocityY = 0; } // a ceiling
@@ -105,8 +108,21 @@ public sealed class ObstacleField
         }
     }
 
-    /// <summary>Does a sphere of the avatar's radius touch the obstacle? If so, which way to push it out, how far, and the height of the touching point.</summary>
-    private static bool Contact(Obstacle o, Vector3 sphere, out Vector3 normal, out float depth, out float contactHeight)
+    /// <summary>Whether a person with their feet here could stand up: nothing solid where the upper body and the head would go.</summary>
+    public bool HeadRoom(float x, float feetY, float z)
+    {
+        Span<float> offsets = [CrouchHeight, (CrouchHeight + Height - HeadRadius) / 2f, Height - HeadRadius];
+        foreach (var obstacle in _items.Values)
+        {
+            var dx = x - obstacle.Center.X; var dz = z - obstacle.Center.Z; var reach = obstacle.Reach + Radius + 1f;
+            if (dx * dx + dz * dz > reach * reach) continue;
+            foreach (var offset in offsets) if (Contact(obstacle, new Vector3(x, feetY + offset, z), HeadRadius, out _, out _, out var contactHeight) && contactHeight > feetY + StepUp) return false;
+        }
+        return true;
+    }
+
+    /// <summary>Does a sphere touch the obstacle? If so, which way to push it out, how far, and the height of the touching point.</summary>
+    private static bool Contact(Obstacle o, Vector3 sphere, float radius, out Vector3 normal, out float depth, out float contactHeight)
     {
         normal = Vector3.UnitY; depth = 0; contactHeight = 0;
         var inverse = Quaternion.Inverse(o.Rotation);
@@ -117,10 +133,10 @@ public sealed class ObstacleField
             case ObstacleShape.Sphere:
             {
                 var length = local.Length();
-                if (length >= o.Radius + Radius) return false;
+                if (length >= o.Radius + radius) return false;
                 closest = length < 1e-5f ? Vector3.Zero : local / length * MathF.Min(length, o.Radius);
                 away = length < 1e-5f ? Vector3.UnitY : local / length;
-                depth = o.Radius + Radius - length;
+                depth = o.Radius + radius - length;
                 break;
             }
             case ObstacleShape.Cylinder:
@@ -129,13 +145,13 @@ public sealed class ObstacleField
                 var cy = Math.Clamp(local.Y, -o.Half.Y, o.Half.Y); var scale = radial > o.Radius ? o.Radius / radial : 1f;
                 closest = new Vector3(local.X * scale, cy, local.Z * scale);
                 var delta = local - closest; var distance = delta.Length();
-                if (distance >= Radius) return false;
-                if (distance > 1e-5f) { away = delta / distance; depth = Radius - distance; }
+                if (distance >= radius) return false;
+                if (distance > 1e-5f) { away = delta / distance; depth = radius - distance; }
                 else
                 {
                     var penRadial = o.Radius - radial; var penTop = o.Half.Y - MathF.Abs(local.Y);
-                    if (penTop < penRadial) { away = new Vector3(0, local.Y >= 0 ? 1 : -1, 0); depth = penTop + Radius; closest = new Vector3(local.X, local.Y >= 0 ? o.Half.Y : -o.Half.Y, local.Z); }
-                    else { away = radial < 1e-5f ? Vector3.UnitX : new Vector3(local.X / radial, 0, local.Z / radial); depth = penRadial + Radius; closest = new Vector3(away.X * o.Radius, local.Y, away.Z * o.Radius); }
+                    if (penTop < penRadial) { away = new Vector3(0, local.Y >= 0 ? 1 : -1, 0); depth = penTop + radius; closest = new Vector3(local.X, local.Y >= 0 ? o.Half.Y : -o.Half.Y, local.Z); }
+                    else { away = radial < 1e-5f ? Vector3.UnitX : new Vector3(local.X / radial, 0, local.Z / radial); depth = penRadial + radius; closest = new Vector3(away.X * o.Radius, local.Y, away.Z * o.Radius); }
                 }
                 break;
             }
@@ -143,14 +159,14 @@ public sealed class ObstacleField
             {
                 closest = Vector3.Clamp(local, -o.Half, o.Half);
                 var delta = local - closest; var distance = delta.Length();
-                if (distance >= Radius) return false;
-                if (distance > 1e-5f) { away = delta / distance; depth = Radius - distance; }
+                if (distance >= radius) return false;
+                if (distance > 1e-5f) { away = delta / distance; depth = radius - distance; }
                 else
                 {
                     var pen = o.Half - Vector3.Abs(local);
-                    if (pen.X <= pen.Y && pen.X <= pen.Z) { away = new Vector3(local.X >= 0 ? 1 : -1, 0, 0); depth = pen.X + Radius; closest = new Vector3(local.X >= 0 ? o.Half.X : -o.Half.X, local.Y, local.Z); }
-                    else if (pen.Y <= pen.Z) { away = new Vector3(0, local.Y >= 0 ? 1 : -1, 0); depth = pen.Y + Radius; closest = new Vector3(local.X, local.Y >= 0 ? o.Half.Y : -o.Half.Y, local.Z); }
-                    else { away = new Vector3(0, 0, local.Z >= 0 ? 1 : -1); depth = pen.Z + Radius; closest = new Vector3(local.X, local.Y, local.Z >= 0 ? o.Half.Z : -o.Half.Z); }
+                    if (pen.X <= pen.Y && pen.X <= pen.Z) { away = new Vector3(local.X >= 0 ? 1 : -1, 0, 0); depth = pen.X + radius; closest = new Vector3(local.X >= 0 ? o.Half.X : -o.Half.X, local.Y, local.Z); }
+                    else if (pen.Y <= pen.Z) { away = new Vector3(0, local.Y >= 0 ? 1 : -1, 0); depth = pen.Y + radius; closest = new Vector3(local.X, local.Y >= 0 ? o.Half.Y : -o.Half.Y, local.Z); }
+                    else { away = new Vector3(0, 0, local.Z >= 0 ? 1 : -1); depth = pen.Z + radius; closest = new Vector3(local.X, local.Y, local.Z >= 0 ? o.Half.Z : -o.Half.Z); }
                 }
                 break;
             }

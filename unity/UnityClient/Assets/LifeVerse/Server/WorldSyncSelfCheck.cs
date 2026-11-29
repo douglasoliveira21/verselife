@@ -455,11 +455,35 @@ namespace LifeVerse.Unity.Server
             Expect(remote.ActiveGesture == AvatarView.Gesture.None, "andar interrompe o gesto"); _checks++;
             Expect(remote.NameTag != null && remote.NameTag.GetComponent<TextMesh>().text == "editor", "o nome do jogador flutua sobre o corpo"); _checks++;
 
-            // an object of the world as a seat: the island only learns that the person sits; this computer draws them on top of the object (and the object can be picked by a ray)
-            var seatTop = new Vector3(local.GamePosition.x + 2f, local.GamePosition.y + 1.2f, local.GamePosition.z);
-            Expect(local.SitOnObject(seatTop, 90f), "sentar num objeto é aceito parado"); yield return Until(() => viewer.Views.TryGetSnapshot(peer, out var s) && s.Motion == NetworkMotionState.Sit, "o outro jogador ver a pessoa sentada");
-            yield return new WaitForSeconds(.4f); Expect(Vector3.Distance(editor.Views.ViewOf(peer).GamePosition, seatTop) < .05f && local.ObjectSeat.HasValue, "o próprio corpo é desenhado sobre o objeto: " + editor.Views.ViewOf(peer).GamePosition + " assento " + seatTop + " sentado=" + local.State.Seated + " objeto=" + local.ObjectSeat.HasValue + " servidor=" + local.ServerSeated + " tentativas=" + local.SeatRetries + " querer=" + local.WantSeat);
-            local.StandUp(); yield return Until(() => !local.State.Seated && !local.ObjectSeat.HasValue, "levantar do assento do objeto: sentado=" + local.State.Seated + " assento=" + local.ObjectSeat.HasValue + " servidor=" + (viewer.Views.TryGetSnapshot(peer, out var ss) ? ss.Motion.ToString() : "?")); yield return new WaitForSeconds(.3f); Expect(!local.State.Seated, "de pé de novo"); _checks++;
+            // an object of the world as a seat: the island puts the person on it, and everybody sees them there
+            {
+                local.Scripted = () => default; yield return new WaitForSeconds(.4f); var home = local.GamePosition;
+                var bench = new LifeVerse.Unity.World.WorldObjectState { Name = "Banco do teste", PrimitiveType = "cube", PositionX = home.x + 2f, PositionY = home.y + .225f, PositionZ = home.z, ScaleX = 1.6f, ScaleY = .45f, ScaleZ = .5f, PhysicsJson = LifeVerse.Shared.Building.SeatRules.Write("{}", new LifeVerse.Shared.Building.SeatSettings(2, .45f)) };
+                editor.Client.Send(new SubmitBuildOperationMessage(LifeVerse.Unity.UI.BuildCommands.Command("create", Guid.Empty, 0, LifeVerse.Unity.UI.BuildCommands.Payload(bench))));
+                var benchId = Guid.Empty;
+                yield return Until(() => { foreach (var id in viewer.Client.Objects.Ids) if (viewer.Client.Objects.StateOf(id).Name == bench.Name) benchId = id; return benchId != Guid.Empty; }, "o banco aparecer na ilha");
+                Expect(local.SitOnObject(benchId), "pedir um lugar no banco é aceito parado");
+                yield return Until(() => viewer.Views.TryGetSnapshot(peer, out var s) && s.Posture == NetworkPosture.SeatedObject && local.OnObjectSeat, "o outro jogador ver a pessoa sentada no banco");
+                yield return new WaitForSeconds(1.3f); viewer.Views.TryGetSnapshot(peer, out seen); var drawn = editor.Views.ViewOf(peer);
+                Expect(Mathf.Abs(seen.Y - (home.y + .45f)) < .03f && Mathf.Abs(seen.Z - home.z) < .03f && Mathf.Abs(Mathf.Abs(seen.X - (home.x + 2f)) - .4f) < .03f, "o lugar é decidido pela ilha: um dos dois do banco, a 0,45 m do chão: " + seen.X + " " + seen.Y + " " + seen.Z + " casa " + home);
+                Expect(Vector3.Distance(drawn.GamePosition, new Vector3(seen.X, seen.Y, seen.Z)) < .06f && drawn.Posture == NetworkPosture.SeatedObject && Vector3.Distance(remote.GamePosition, new Vector3(seen.X, seen.Y, seen.Z)) < .15f && remote.Posture == NetworkPosture.SeatedObject, "o próprio corpo e o que o outro vê estão no mesmo lugar: " + drawn.GamePosition + " " + remote.GamePosition); _checks++;
+                local.StandUp(); yield return Until(() => !local.State.Seated && !local.OnObjectSeat, "levantar do banco: sentado=" + local.State.Seated + " postura=" + local.ServerPosture);
+                yield return new WaitForSeconds(1f); Expect(Vector3.Distance(local.GamePosition, home) < .6f && viewer.Views.TryGetSnapshot(peer, out seen) && seen.Posture == NetworkPosture.Standing, "de pé de novo onde estava: " + local.GamePosition + " casa " + home); _checks++;
+                editor.Client.Send(new SubmitBuildOperationMessage(LifeVerse.Unity.UI.BuildCommands.Command("delete", benchId, viewer.Client.Objects.StateOf(benchId).Revision, null)));
+                yield return Until(() => viewer.Client.Objects.StateOf(benchId) == null && editor.Client.Objects.StateOf(benchId) == null, "o banco sair da ilha");
+            }
+
+            // crouching: held down, slower, and seen by the other player; facing where one looks is seen too
+            {
+                local.Scripted = () => new PlayerInputSample { Descend = true, Forward = 1f }; yield return new WaitForSeconds(.9f);
+                viewer.Views.TryGetSnapshot(peer, out seen); var pace = Mathf.Sqrt(seen.VelocityX * seen.VelocityX + seen.VelocityZ * seen.VelocityZ);
+                Expect(local.State.Crouching && seen.Posture == NetworkPosture.Crouching && pace > .8f && pace < 1.6f && remote.Posture == NetworkPosture.Crouching, "agachado anda devagar e o outro vê: " + seen.Posture + " " + pace); _checks++;
+                local.Scripted = () => default; yield return Until(() => viewer.Views.TryGetSnapshot(peer, out var s) && s.Posture == NetworkPosture.Standing && !local.State.Crouching, "levantar ao soltar a tecla");
+                local.Scripted = () => new PlayerInputSample { Right = 1f }; follow.SetFirstPerson(true); yield return new WaitForSeconds(.8f);
+                viewer.Views.TryGetSnapshot(peer, out seen); var going = Mathf.Atan2(seen.VelocityX, -seen.VelocityZ) * Mathf.Rad2Deg; var looking = seen.Yaw * Mathf.Rad2Deg;
+                Expect(Mathf.Abs(Mathf.DeltaAngle(looking, going)) > 60f && Mathf.Abs(Mathf.DeltaAngle(looking, follow.Yaw)) < 5f, "andando de lado em primeira pessoa, o outro vê o corpo virado para onde se olha: olha " + looking + " vai " + going); _checks++;
+                local.Scripted = () => default; follow.SetFirstPerson(false); yield return new WaitForSeconds(.4f);
+            }
 
             // first person: the body is not drawn from the inside and the eyes are at head height
             follow.SetFirstPerson(true); yield return new WaitForSeconds(.4f);

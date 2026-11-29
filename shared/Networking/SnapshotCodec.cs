@@ -5,7 +5,7 @@ namespace LifeVerse.Shared.Networking;
 public static class SnapshotCodec
 {
     private const int HeaderSize = 6;
-    private const int PlayerSize = 23;
+    private const int PlayerSize = 24;
 
     public static byte[] Encode(uint serverTick, IReadOnlyCollection<PlayerSnapshot> players)
     {
@@ -26,6 +26,7 @@ public static class SnapshotCodec
             WriteScaled(span, ref offset, player.VelocityZ, NetworkProtocol.VelocityScale);
             BinaryPrimitives.WriteInt16LittleEndian(span[offset..], QuantizeAngle(player.Yaw)); offset += 2;
             span[offset++] = (byte)player.Motion;
+            span[offset++] = (byte)player.Posture;
             BinaryPrimitives.WriteUInt32LittleEndian(span[offset..], player.LastProcessedInput); offset += 4;
         }
         return data;
@@ -51,9 +52,10 @@ public static class SnapshotCodec
             var vz = ReadScaled(data, ref offset, NetworkProtocol.VelocityScale);
             var yaw = DequantizeAngle(BinaryPrimitives.ReadInt16LittleEndian(data[offset..])); offset += 2;
             var motion = (NetworkMotionState)data[offset++];
+            var posture = (NetworkPosture)data[offset++];
             var ack = BinaryPrimitives.ReadUInt32LittleEndian(data[offset..]); offset += 4;
-            if (!Enum.IsDefined(motion)) return false;
-            players[i] = new PlayerSnapshot(peer, x, y, z, vx, vy, vz, yaw, motion, ack);
+            if (!Enum.IsDefined(motion) || !Enum.IsDefined(posture)) return false;
+            players[i] = new PlayerSnapshot(peer, x, y, z, vx, vy, vz, yaw, motion, ack, posture);
         }
         snapshot = new WorldSnapshot(tick, players);
         return true;

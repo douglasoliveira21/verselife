@@ -256,7 +256,7 @@ namespace LifeVerse.Unity.Avatar
         public void ApplySnapshot(PlayerSnapshot snapshot)
         {
             _targetGame = new Vector3(snapshot.X, snapshot.Y, snapshot.Z); _velocityGame = new Vector3(snapshot.VelocityX, snapshot.VelocityY, snapshot.VelocityZ);
-            _targetYaw = snapshot.Yaw * Mathf.Rad2Deg; _sinceSnapshot = 0f; Motion = snapshot.Motion;
+            _targetYaw = snapshot.Yaw * Mathf.Rad2Deg; _sinceSnapshot = 0f; Motion = snapshot.Motion; Posture = snapshot.Posture;
             if (!_placed) { _placed = true; GamePosition = _targetGame; Heading = _targetYaw; ApplyTransform(); }
         }
 
@@ -264,10 +264,16 @@ namespace LifeVerse.Unity.Avatar
         public void PlaceAt(Vector3 game) { _targetGame = game; GamePosition = game; _placed = true; _airborne = false; EndLanding(); ApplyTransform(); }
 
         /// <summary>The local player places the body: position, heading (degrees), velocity and motion, all from the prediction.</summary>
-        public void SetPose(Vector3 game, float headingDegrees, Vector3 velocityGame, NetworkMotionState motion)
+        public void SetPose(Vector3 game, float headingDegrees, Vector3 velocityGame, NetworkMotionState motion, NetworkPosture posture = NetworkPosture.Standing)
         {
-            GamePosition = game; _targetGame = game; Heading = headingDegrees; _velocityGame = velocityGame; Motion = motion; ApplyTransform();
+            GamePosition = game; _targetGame = game; Heading = headingDegrees; _velocityGame = velocityGame; Motion = motion; Posture = posture; ApplyTransform();
         }
+
+        /// <summary>How the body is held (standing, crouched, seated, at the wheel), as the island says.</summary>
+        public NetworkPosture Posture { get; private set; }
+        /// <summary>How far the simple body comes down at the wheel (the car is built around this).</summary>
+        public const float DrivingDrop = .5f;
+        private float TagHeight => Posture == NetworkPosture.Crouching ? 1.55f : Posture == NetworkPosture.SeatedGround ? 1.35f : 2.05f;
 
         /// <summary>The head leans as far as the person looks (radians, up positive); a head never bends farther than <see cref="HeadLook.MaxPitch"/>.</summary>
         public void ApplyHeadLook(float pitch) { HeadPitch = HeadLook.Drawn(pitch); }
@@ -347,7 +353,7 @@ namespace LifeVerse.Unity.Avatar
                 _sinceSnapshot += delta;
                 var goal = _targetGame + _velocityGame * Mathf.Min(_sinceSnapshot, .2f);
                 if ((goal - GamePosition).sqrMagnitude > 25f) { GamePosition = goal; _airborne = false; EndLanding(); } else GamePosition = Vector3.Lerp(GamePosition, goal, 1f - Mathf.Exp(-14f * delta));
-                if (new Vector2(_velocityGame.x, _velocityGame.z).sqrMagnitude > .04f) Heading = Mathf.LerpAngle(Heading, _targetYaw, 1f - Mathf.Exp(-12f * delta));
+                Heading = Mathf.LerpAngle(Heading, _targetYaw, 1f - Mathf.Exp(-12f * delta));   // the island says where the body faces, moving or not
                 ApplyTransform();
             }
             Speed = new Vector2(_velocityGame.x, _velocityGame.z).magnitude;
@@ -435,7 +441,10 @@ namespace LifeVerse.Unity.Avatar
             var state = StateOf(motion, ActiveGesture); if (state != null && Appearance.AnimationOverrides.TryGetValue(state, out var source) && source.StartsWith(AnimationStates.BuiltinPrefix, System.StringComparison.Ordinal)) pose = Vary(pose, state + "@" + source.Substring(AnimationStates.BuiltinPrefix.Length), _phase);
             var swimming = motion == NetworkMotionState.Swim;
             if (Skeleton != null) Skeleton.Lift = swimming && Speed > .3f ? SkeletonSwimLift : 0f;   // treading water already holds the head up
-            if (Skeleton != null) { Skeleton.VerticalSpeed = _velocityGame.y; Skeleton.Jumped = _jumped; Skeleton.HeightOverGround = Airborne ? HeightOverGround() : 0f; Skeleton.Landing = Landing; Skeleton.LandingWeight = LandingWeight; }
+            if (Posture == NetworkPosture.Crouching) { pose.Drop = .32f; pose.Pitch = 22f; if (walking) { pose.LegL = pose.LegL * .6f - 35f; pose.LegR = pose.LegR * .6f - 35f; } else pose.LegL = pose.LegR = -40f; }
+            else if (Posture == NetworkPosture.Driving) pose.Drop = DrivingDrop;
+            if (_tag != null) _tag.transform.localPosition = new Vector3(0f, Mathf.MoveTowards(_tag.transform.localPosition.y, TagHeight, delta * 3f), 0f);
+            if (Skeleton != null) { Skeleton.Posture = Posture; Skeleton.VerticalSpeed = _velocityGame.y; Skeleton.Jumped = _jumped; Skeleton.HeightOverGround = Airborne ? HeightOverGround() : 0f; Skeleton.Landing = Landing; Skeleton.LandingWeight = LandingWeight; }
             if (Skeleton != null && Detail >= AvatarDetail.Reduced) { Skeleton.Tick(delta, motion, ActiveGesture, Speed, _phase, pose, HeadPitch, Detail >= AvatarDetail.Full); return; }
             pose.Drop += Airtime.Depth(Landing) * LandingWeight; pose.Pitch += Airtime.Bend(Landing) * LandingWeight * .5f;
             _bodyPitch = Ease(_bodyPitch, pose.Pitch, delta); _sitDrop = Ease(_sitDrop, pose.Drop, delta);

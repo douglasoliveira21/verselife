@@ -57,6 +57,13 @@ namespace LifeVerse.Unity.Avatar
             return new Plan(Smooth(StillSpeed, MovingSpeed, speed), 0f, rate, stride);
         }
 
+        /// <summary>The plan for moving crouched: one recording, whatever the way gone.</summary>
+        public static Plan Crouched(float speed, float natural)
+        {
+            var (rate, stride) = Split(speed / Mathf.Max(.3f, natural), MaxWalkRate, MaxWalkStride);
+            return new Plan(Smooth(StillSpeed, MovingSpeed, speed), 0f, rate, stride);
+        }
+
         /// <summary>The ground speed a plan's feet cover (what is left of the real speed is closed by holding the planted foot).</summary>
         public static float Covered(Plan plan, float walkNatural, float runNatural) => Mathf.Lerp(walkNatural, runNatural, plan.Run) * plan.Rate * plan.Stride;
     }

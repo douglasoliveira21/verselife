@@ -48,8 +48,8 @@ namespace LifeVerse.Unity.Avatar
         public int BoneCount => _bones.Count;
         public bool HasBone(string standard) => _byName.ContainsKey(standard);
         public Transform BoneOf(string standard) => _byName.TryGetValue(standard, out var bone) ? bone.T : null;
-        public string ClipName => InAir ? AirClipName : Walking ? GaitClipName : _current?.Name ?? "";
-        public bool UsingClip => InAir || Walking || _current != null;
+        public string ClipName => OnChair ? DefaultClips.For("SitIdle")?.Name ?? "" : GettingUp ? DefaultClips.For("SitExit")?.Name ?? "" : InAir ? AirClipName : Walking ? GaitClipName : _current?.Name ?? "";
+        public bool UsingClip => OnChair || GettingUp || InAir || Walking || _current != null;
         public float Scale => _unit;
         public Bounds RenderBounds { get; private set; }
         /// <summary>The loader's own animation clip (glTFast legacy clips), kept only so tests can compare the two ways of moving the bones.</summary>
@@ -217,6 +217,22 @@ namespace LifeVerse.Unity.Avatar
                 return;
             }
             if (InAir) { InAir = false; CrossFade(); }
+            if (CanSitOnChair(motion))
+            {
+                _ownState = null; _current = null; _previous = null; Fade(delta);
+                SitOnChair(delta, fullClips);
+                _gesture = gesture; _motion = motion; _fingers.Apply(side => HandShape.For(_motion, _gesture, side, HoldsHand != null && HoldsHand(side)), delta);
+                return;
+            }
+            if (OnChair) StartGettingUp();
+            if (_gettingUp > 0f && motion == NetworkMotionState.Idle && gesture == AvatarView.Gesture.None)
+            {
+                _ownState = null; _current = null; _previous = null; _moment = null; Walking = false; Fade(delta);
+                GetUp(delta, fullClips);
+                _gesture = gesture; _motion = motion; _fingers.Apply(side => HandShape.For(_motion, _gesture, side, HoldsHand != null && HoldsHand(side)), delta);
+                return;
+            }
+            _gettingUp = 0f;   // walking off cuts it short
             if (CanWalk(motion, gesture))
             {
                 if (!Walking) { CrossFade(); StartWalking(); }
@@ -252,7 +268,8 @@ namespace LifeVerse.Unity.Avatar
             {
                 // seated, this body comes down by its own height: the hips end just over the surface sat on, however tall the person is
                 var seated = motion == NetworkMotionState.Sit || gesture == AvatarView.Gesture.SitFloor;
-                var drop = !seated ? pose.Drop : Locomotion ? Mathf.Max(0f, HipsRestHeight() - SeatedHipsHeight) : .5f;   // .5: as it was, floating (to compare)
+                // at the wheel the car is built around the higher seat; .5 also keeps the old floating seat, to compare
+                var drop = !seated ? pose.Drop : Posture == NetworkPosture.Driving || !Locomotion ? AvatarView.DrivingDrop : Mathf.Max(0f, HipsRestHeight() - SeatedHipsHeight);
                 deltas = Procedural(pose, headPitch); hipsOffset = new Vector3(0f, -drop / Mathf.Max(_unit, 1e-4f), 0f);
             }
             _lifted = Mathf.MoveTowards(_lifted, Lift, delta * 1.5f); hipsOffset.y += _lifted / Mathf.Max(_unit, 1e-4f);

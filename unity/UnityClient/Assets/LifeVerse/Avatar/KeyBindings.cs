@@ -38,7 +38,7 @@ namespace LifeVerse.Unity.Avatar
             switch (action)
             {
                 case GameAction.Forward: return "Andar para a frente"; case GameAction.Back: return "Andar para trás"; case GameAction.Left: return "Andar para a esquerda"; case GameAction.Right: return "Andar para a direita"; case GameAction.Jump: return "Pular";
-                case GameAction.Run: return "Correr"; case GameAction.Descend: return "Descer (voando ou na água)"; case GameAction.Fly: return "Voar"; case GameAction.Sit: return "Sentar ou levantar"; case GameAction.Vehicle: return "Entrar ou sair do carro";
+                case GameAction.Run: return "Correr"; case GameAction.Descend: return "Agachar; voando ou na água, descer"; case GameAction.Fly: return "Voar"; case GameAction.Sit: return "Sentar ou levantar"; case GameAction.Vehicle: return "Entrar ou sair do carro";
                 case GameAction.FirstPerson: return "Primeira pessoa"; case GameAction.Radial: return "Menu radial"; case GameAction.Chat: return "Abrir o chat"; case GameAction.Performance: return "Desempenho"; case GameAction.Build: return "Modo de construção";
                 case GameAction.Terrain: return "Editar terreno"; case GameAction.Talk: return "Falar (segurar)"; case GameAction.Wave: return "Gesto: acenar"; case GameAction.Dance: return "Gesto: dançar"; case GameAction.Applaud: return "Gesto: aplaudir";
                 case GameAction.CameraReset: return "Redefinir a câmera"; case GameAction.Point: return "Gesto: apontar"; case GameAction.Greet: return "Gesto: cumprimentar"; default: return "Gesto: rir";

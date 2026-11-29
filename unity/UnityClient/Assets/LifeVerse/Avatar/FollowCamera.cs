@@ -38,6 +38,8 @@ namespace LifeVerse.Unity.Avatar
         public float FieldOfView = 75f, FirstPersonFieldOfView = 75f, ZoomStep = .6f, HeightOffset, Shoulder, Smoothing = 18f; public bool Collide = true, WheelToFirstPerson;
         /// <summary>The mirror of the avatar editor: the third person camera stands in front of the avatar and looks back at it.</summary>
         public bool Mirror;
+        /// <summary>Crouched, the third person view looks lower (eased).</summary>
+        public bool Crouched; private float _lowered; public const float CrouchLower = .45f;
         /// <summary>"Movimento da câmera ao aterrissar": the third person view dips a little when the person comes down hard.</summary>
         public bool LandingMotion = true;
         public const float MediumDip = .06f, HardDip = .14f, DipSeconds = .45f;
@@ -245,7 +247,8 @@ namespace LifeVerse.Unity.Avatar
                 _position = eye; camera.transform.position = eye; camera.transform.rotation = rotation * Quaternion.Euler(0f, 0f, Mathf.Rad2Deg * Roll); return;
             }
             if (_near >= 0f) { camera.nearClipPlane = _near; _near = -1f; }
-            Focus = ZoomTarget ?? GameSpace.ToUnity(gamePosition) + Vector3.up * (HeadHeight + HeightOffset) + Quaternion.Euler(0f, Yaw, 0f) * Vector3.right * Shoulder; Roll = 0f;
+            _lowered = snap ? 0f : Mathf.Lerp(_lowered, Crouched ? CrouchLower : 0f, 1f - Mathf.Exp(-8f * dt));
+            Focus = ZoomTarget ?? GameSpace.ToUnity(gamePosition) + Vector3.up * (HeadHeight + HeightOffset - _lowered) + Quaternion.Euler(0f, Yaw, 0f) * Vector3.right * Shoulder; Roll = 0f;
             var back = -(Quaternion.Euler(Pitch, Yaw, 0f) * Vector3.forward); if (Mirror && !ZoomTarget.HasValue) back = new Vector3(-back.x, back.y, -back.z); var distance = ZoomTarget.HasValue ? ZoomDistance : Distance;
             if (Collide && Terrain != null && Terrain.Map != null && Terrain.Raycast(new Ray(Focus, back), distance) is { } hit) distance = Mathf.Max(MinDistance * .5f, Vector3.Distance(Focus, hit) - .25f);
             var wanted = Focus + back * distance;

@@ -9,7 +9,7 @@ public readonly record struct WireDecodeResult(IWireMessage? Message, string? Er
 }
 
 /// <summary>
-/// Quadro = [1 byte: tipo][campos]. Ids de 0x01 a 0x16 vão do cliente ao servidor e de 0x81 a 0x96 do servidor ao cliente.
+/// Quadro = [1 byte: tipo][campos]. Ids de 0x01 a 0x17 vão do cliente ao servidor e de 0x81 a 0x97 do servidor ao cliente.
 /// Quem recebe só aceita a direção que lhe cabe, recusa bytes sobrando e nunca lança por conteúdo malformado.
 /// </summary>
 public static class WireCodec
@@ -19,7 +19,7 @@ public static class WireCodec
     private static readonly Dictionary<byte, Entry> ById = new();
     private static readonly Dictionary<Type, Entry> ByType = new();
 
-    /// <summary>Quantidade de mensagens definidas (44).</summary>
+    /// <summary>Quantidade de mensagens definidas (46).</summary>
     public static int Count => ById.Count;
 
     /// <summary>Os tipos de mensagem de uma direção, com o id e a rota de cada um.</summary>
@@ -69,14 +69,17 @@ public static class WireCodec
         Define<ExitVehicleMessage>(0x11, C2S, 0, Rel, (w, m) => { }, (ref WireReader r) => new ExitVehicleMessage());
         Define<GestureMessage>(0x12, C2S, 0, Rel, (w, m) => w.Int(m.GestureId),
             (ref WireReader r) => new GestureMessage(r.Int()));
-        Define<SubmitInputMessage>(0x13, C2S, 1, Seq, (w, m) => { w.UInt(m.Sequence); w.Float(m.X); w.Float(m.Z); w.Byte(m.Flags); },
-            (ref WireReader r) => { var sequence = r.UInt(); var x = r.Float(); var z = r.Float(); var flags = r.Byte(); return new SubmitInputMessage(sequence, x, z, flags); });
+        Define<SubmitInputMessage>(0x13, C2S, 1, Seq, (w, m) => { w.UInt(m.Sequence); w.Float(m.X); w.Float(m.Z); w.Byte((byte)m.Flags); w.Byte((byte)(m.Flags >> 8)); w.Float(m.Facing); },
+            (ref WireReader r) => { var sequence = r.UInt(); var x = r.Float(); var z = r.Float(); var low = r.Byte(); var high = r.Byte(); var facing = r.Float(); return new SubmitInputMessage(sequence, x, z, (ushort)(low | high << 8), facing); });
         Define<SubmitVehicleInputMessage>(0x14, C2S, 1, Seq, (w, m) => { w.Float(m.Throttle); w.Float(m.Steer); w.Bool(m.Brake); },
             (ref WireReader r) => { var throttle = r.Float(); var steer = r.Float(); var brake = r.Bool(); return new SubmitVehicleInputMessage(throttle, steer, brake); });
         Define<HeadLookMessage>(0x15, C2S, 1, Seq, (w, m) => w.Float(m.Pitch),
             (ref WireReader r) => new HeadLookMessage(r.Float()));
         Define<SubmitVoiceMessage>(0x16, C2S, 1, Unrel, (w, m) => { w.UInt(m.Sequence); w.Bytes(m.Data); },
             (ref WireReader r) => { var sequence = r.UInt(); var data = r.Bytes(WireLimits.Voice); return new SubmitVoiceMessage(sequence, data); });
+
+        Define<SitOnObjectMessage>(0x17, C2S, 0, Rel, (w, m) => w.String(m.ObjectId),
+            (ref WireReader r) => new SitOnObjectMessage(r.String(WireLimits.Id)));
 
         // ---- servidor → cliente -------------------------------------------------------------------------------------------------------
         // Os snapshots vão sem ordem garantida: um snapshot grande são vários pacotes do mesmo tick, e a entrega "sequenced" jogaria fora o que chegasse depois do irmão.
@@ -125,6 +128,8 @@ public static class WireCodec
             (ref WireReader r) => { var peer = r.Int(); var pitch = r.Float(); return new HeadLookChangedMessage(peer, pitch); });
         Define<ReceiveVoiceMessage>(0x96, S2C, 2, Unrel, (w, m) => { w.Int(m.SpeakerPeer); w.UInt(m.Sequence); w.Bytes(m.Data); },
             (ref WireReader r) => { var speaker = r.Int(); var sequence = r.UInt(); var data = r.Bytes(WireLimits.Voice); return new ReceiveVoiceMessage(speaker, sequence, data); });
+        Define<SeatRejectedMessage>(0x97, S2C, 0, Rel, (w, m) => w.String(m.Code),
+            (ref WireReader r) => new SeatRejectedMessage(r.String(WireLimits.Code)));
     }
 
     /// <summary>O canal e o modo de entrega da mensagem.</summary>

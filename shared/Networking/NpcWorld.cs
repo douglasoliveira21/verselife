@@ -198,5 +198,5 @@ public sealed class NpcWorld
 
     /// <summary>The snapshots of the NPCs near a player (the same ones the players get).</summary>
     public IEnumerable<PlayerSnapshot> Snapshots(float x, float y, float z, float radius) => _npcs.Values.Where(n => (n.X - x) * (n.X - x) + (n.Y - y) * (n.Y - y) + (n.Z - z) * (n.Z - z) <= radius * radius)
-        .Select(n => new PlayerSnapshot(n.PeerId, n.X, n.Y, n.Z, 0, 0, 0, n.Yaw, n.Motion, 0));
+        .Select(n => new PlayerSnapshot(n.PeerId, n.X, n.Y, n.Z, 0, 0, 0, MathF.IEEERemainder(MathF.PI - n.Yaw, 2f * MathF.PI), n.Motion, 0));   // here a yaw looks along (sin, cos); the snapshots' looks along (sin, -cos)
 }

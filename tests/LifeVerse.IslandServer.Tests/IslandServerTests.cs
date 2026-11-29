@@ -59,7 +59,7 @@ public class IslandServerTests(Xunit.Abstractions.ITestOutputHelper output)
         var health = await island.HealthAsync();
         Assert.StartsWith("HTTP/1.1 200 OK", health);
         Assert.Contains("\"status\":\"healthy\"", health);
-        Assert.Contains("\"wire\":12", health);
+        Assert.Contains("\"wire\":13", health);
         Assert.Contains("server_started", island.Logs.ToString());
     }
 

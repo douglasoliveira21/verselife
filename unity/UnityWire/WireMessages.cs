@@ -1,6 +1,6 @@
 namespace LifeVerse.Wire;
 
-// As 44 mensagens do jogo: 22 do cliente para o servidor e 22 do servidor para o cliente. Mesmos nomes e a mesma ordem de argumentos dos 44 RPCs do
+// As 46 mensagens do jogo: 23 do cliente para o servidor e 23 do servidor para o cliente. Mesmos nomes e a mesma ordem de argumentos dos 44 RPCs do
 // protocolo 11 (ver docs/unity-migration/MIGRATION_AUDIT.md, seção 6.1). Dois tipos ficaram mais justos porque o valor sempre coube neles:
 // sequências e o tick do servidor são uint (eram long) e as flags de entrada são byte (InputFlags já é um byte).
 
@@ -24,10 +24,12 @@ public sealed record ScriptDialogResponseMessage(string Json) : IWireMessage;
 public sealed record EnterVehicleMessage(int VehicleId) : IWireMessage;
 public sealed record ExitVehicleMessage : IWireMessage;
 public sealed record GestureMessage(int GestureId) : IWireMessage;
-public sealed record SubmitInputMessage(uint Sequence, float X, float Z, byte Flags) : IWireMessage;
+/// <summary>Facing: para onde o corpo olha, em radianos; fora de −2π..2π (o padrão), para onde anda.</summary>
+public sealed record SubmitInputMessage(uint Sequence, float X, float Z, ushort Flags, float Facing = 100f) : IWireMessage;
 public sealed record SubmitVehicleInputMessage(float Throttle, float Steer, bool Brake) : IWireMessage;
 public sealed record HeadLookMessage(float Pitch) : IWireMessage;
 public sealed record SubmitVoiceMessage(uint Sequence, byte[] Data) : IWireMessage;
+public sealed record SitOnObjectMessage(string ObjectId) : IWireMessage;
 
 // ---- servidor → cliente ----------------------------------------------------------------------------------------------------------------
 
@@ -53,3 +55,4 @@ public sealed record SnapshotMessage(byte[] Payload) : IWireMessage;
 public sealed record VehicleSnapshotsMessage(byte[] Payload) : IWireMessage;
 public sealed record HeadLookChangedMessage(int PeerId, float Pitch) : IWireMessage;
 public sealed record ReceiveVoiceMessage(int SpeakerPeer, uint Sequence, byte[] Data) : IWireMessage;
+public sealed record SeatRejectedMessage(string Code) : IWireMessage;

@@ -74,6 +74,7 @@ public sealed class SkeletonClip
         _order = TopologicalOrder(parents);
         _restGlobal = new Quaternion[parents.Length];
         foreach (var node in _order) _restGlobal[node] = parents[node] < 0 ? restLocal[node] : Quaternion.Normalize(_restGlobal[parents[node]] * restLocal[node]);
+        if (nodeOfBone.TryGetValue("hips", out var hipsNode)) RestHipsHeight = MathF.Abs((parents[hipsNode] < 0 ? hipsRest : Vector3.Transform(hipsRest, _restGlobal[parents[hipsNode]])).Y);
     }
 
     private static int[] TopologicalOrder(int[] parents)
@@ -115,8 +116,18 @@ public sealed class SkeletonClip
         return result;
     }
 
-    /// <summary>How far the hips are from where they rest, in the units of the file (the up-and-down bob of a step).</summary>
+    /// <summary>How high the hips rest over the ground of the file, in its units (0 when the file does not say).</summary>
+    public float RestHipsHeight { get; private set; }
+
+    /// <summary>How far the hips are from where they rest, in the units of the file and in the space of the model: Y is up even when the file stands its skeleton another way.</summary>
     public Vector3 SampleHipsOffset(float time, bool loop = true)
+    {
+        var offset = SampleHipsLocal(time, loop);
+        if (!_nodeOfBone.TryGetValue("hips", out var node) || _parents[node] < 0) return offset;
+        return Vector3.Transform(offset, _restGlobal[_parents[node]]);
+    }
+
+    private Vector3 SampleHipsLocal(float time, bool loop)
     {
         if (_hips is null || _hipsValues is null) return Vector3.Zero;
         time = loop && Duration > 0 ? time % Duration : Math.Clamp(time, 0, Duration);

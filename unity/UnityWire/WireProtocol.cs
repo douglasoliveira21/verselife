@@ -5,9 +5,10 @@ public static class WireProtocol
 {
     /// <summary>
     /// Versão do protocolo de jogo, enviada em <see cref="AuthenticateMessage"/> e conferida pelo servidor (como no protocolo 11 do Godot).
-    /// 12 = primeiro protocolo LifeVerse Wire. O cliente Godot (11) e o cliente Unity (12) não se falam; a API emite o ticket com a versão da ilha.
+    /// 12 = primeiro protocolo LifeVerse Wire. 13 = agachar (as teclas passam a 16 bits), a direção do corpo na entrada, a postura de cada pessoa nos snapshots e sentar em objetos (SitOnObject / SeatRejected).
+    /// Jogo e servidor de ilha precisam ser da mesma versão: o outro lado é recusado com a versão que o servidor exige. A API emite o ticket com a versão da ilha (NetworkProtocol.Version), que não mudou.
     /// </summary>
-    public const int Version = 12;
+    public const int Version = 13;
 
     /// <summary>Chave de conexão do LiteNetLib. Só muda se o formato de quadro mudar; a versão do jogo é conferida depois, em Authenticate, para o cliente poder mostrar "o servidor exige o protocolo N".</summary>
     public const string ConnectionKey = "LifeVerse.Wire";

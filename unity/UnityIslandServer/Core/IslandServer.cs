@@ -40,6 +40,8 @@ public sealed partial class IslandServer : IDisposable
         public MovementInput LatestInput;
         public uint LastProcessedInput;
         public NetworkMotionState Motion;
+        public float Facing;
+        public Seat? Seat;
         public readonly Queue<DateTimeOffset> ChatTimes = new();
         public DateTimeOffset? LastGesture, LastHeadLook;
         public readonly Queue<DateTimeOffset> TerrainTimes = new(), BuildTimes = new();
@@ -199,10 +201,11 @@ public sealed partial class IslandServer : IDisposable
             if (!player.Authenticated) continue;
             if (PinDriver(player)) continue;
             player.Motion = AuthoritativeMovement.Step(player.State, player.LatestInput, dt, _terrain.SampleHeight, _terrain.SeaLevel, _terrain.HalfExtent + TerrainMap.OceanMargin, _scripting?.Obstacles);
+            KeepSeat(player); UpdateFacing(player);
             ApplyScriptGesture(player);
             if (_access.HasZones) KeepOutOfClosedLand(player);
             player.LastProcessedInput = player.LatestInput.Sequence;
-            player.LatestInput = player.LatestInput with { Flags = player.LatestInput.Flags & (InputFlags.Run | InputFlags.Descend) };
+            player.LatestInput = player.LatestInput with { Flags = player.LatestInput.Flags & (InputFlags.Run | InputFlags.Descend | InputFlags.Crouch) };
         }
         _snapshotAccumulator += delta; _locationAccumulator += delta; _worldSaveAccumulator += delta;
         if (_snapshotAccumulator >= 1.0 / _config.SnapshotRate) { _snapshotAccumulator = 0; BroadcastSnapshots(); BroadcastVehicles(); }
@@ -320,6 +323,7 @@ public sealed partial class IslandServer : IDisposable
             case SubmitVoiceMessage voice: OnVoice(player, voice); break;
             case GestureMessage gesture: OnGesture(player, gesture.GestureId); break;
             case HeadLookMessage look: OnHeadLook(player, look.Pitch); break;
+            case SitOnObjectMessage sit: OnSitOnObject(player, sit.ObjectId); break;
             case RequestTerrainMessage: OnRequestTerrain(player); break;
             case SubmitTerrainEditMessage edit: OnTerrainEdit(player, edit); break;
             case SubmitSeaLevelMessage sea: OnSeaLevel(player, sea.Level); break;
@@ -369,8 +373,9 @@ public sealed partial class IslandServer : IDisposable
         if (!_players.TryGetValue(player.PeerId, out var current) || !ReferenceEquals(current, player) || _stopping) return;
         if (admission is null) { Reject(player, "invalid_ticket"); return; }
         if (admission.ProtocolVersion != _config.TicketProtocolVersion || !_usedTickets.Add(admission.TokenId)) { Reject(player, "ticket_reused_or_invalid"); return; }
-        if (_suspended.Remove(admission.AvatarId, out var suspended)) player.State = suspended.Player.State;
+        if (_suspended.Remove(admission.AvatarId, out var suspended)) { player.State = suspended.Player.State; player.Facing = suspended.Player.Facing; player.Seat = suspended.Player.Seat; player.AvatarId = admission.AvatarId; }
         else PlaceArriving(player, admission); // onde estava da última vez nesta ilha, ou ao redor do ponto de entrada
+        if (player.Seat is { } held && Taken(held.Object, held.Index, player)) StandFromSeat(player);
         player.CanEditTerrain = admission.CanEditTerrain;
         player.Admitting = false; player.Authenticated = true;
         player.UserId = admission.UserId; player.AvatarId = admission.AvatarId; player.SessionId = admission.SessionId;
@@ -434,14 +439,14 @@ public sealed partial class IslandServer : IDisposable
 
     // ---- gameplay ----
 
-    private const InputFlags AllowedFlags = InputFlags.Run | InputFlags.Jump | InputFlags.Fly | InputFlags.Descend | InputFlags.Sit | InputFlags.Wave | InputFlags.Dance | InputFlags.Typing;
+    private const InputFlags AllowedFlags = InputFlags.Run | InputFlags.Jump | InputFlags.Fly | InputFlags.Descend | InputFlags.Sit | InputFlags.Wave | InputFlags.Dance | InputFlags.Typing | InputFlags.Crouch;
 
     private static void OnInput(Player player, SubmitInputMessage input)
     {
         if (input.Sequence <= player.LatestInput.Sequence || !float.IsFinite(input.X) || !float.IsFinite(input.Z)) return;
         // the client steps 60 times a second and the island uses only the latest input at each of its ticks: a sit toggle or a jump sent in a step that the next input replaced before the tick would be lost, so they are carried over
         var carried = player.LatestInput.Flags & (InputFlags.Sit | InputFlags.Jump);
-        player.LatestInput = new MovementInput(input.Sequence, Math.Clamp(input.X, -1f, 1f), Math.Clamp(input.Z, -1f, 1f), ((InputFlags)input.Flags & AllowedFlags) | carried);
+        player.LatestInput = new MovementInput(input.Sequence, Math.Clamp(input.X, -1f, 1f), Math.Clamp(input.Z, -1f, 1f), ((InputFlags)input.Flags & AllowedFlags) | carried, input.Facing);
     }
 
     /// <summary>Confiável e idempotente: voar é um estado, não uma entrada por quadro.</summary>
@@ -509,7 +514,7 @@ public sealed partial class IslandServer : IDisposable
             {
                 if (!other.Authenticated || DistanceSquared(target, other) > radius2) continue;
                 var s = other.State;
-                _visible.Add(new PlayerSnapshot(other.PeerId, s.X, s.Y, s.Z, s.VelocityX, s.VelocityY, s.VelocityZ, YawOf(other), other.Motion, other.LastProcessedInput));
+                _visible.Add(new PlayerSnapshot(other.PeerId, s.X, s.Y, s.Z, s.VelocityX, s.VelocityY, s.VelocityZ, YawOf(other), other.Motion, other.LastProcessedInput, PostureOf(other)));
             }
             // Um snapshot é um datagrama sem fragmentação (LiteNetLib: ~1020 bytes). Com muita gente por perto ele vai em vários pacotes do MESMO tick;
             // o próprio jogador vai sempre no primeiro, para a confirmação das suas entradas (LastProcessedInput) não depender de um pacote que se perca.
@@ -529,7 +534,7 @@ public sealed partial class IslandServer : IDisposable
     /// <summary>6 bytes de cabeçalho + 28 por veículo: 32 veículos = 902 bytes.</summary>
     public const int VehiclesPerPacket = 32;
 
-    /// <summary>6 bytes de cabeçalho + 23 por jogador: 40 jogadores = 926 bytes, abaixo do limite de um pacote do LiteNetLib.</summary>
+    /// <summary>6 bytes de cabeçalho + 24 por jogador: 40 jogadores = 966 bytes, abaixo do limite de um pacote do LiteNetLib.</summary>
     public const int SnapshotPlayersPerPacket = 40;
 
     private void SendSpawn(int targetPeer, Player player) => _wire.Send(targetPeer, new SpawnPlayerMessage(player.PeerId, player.AvatarId.ToString(), player.DisplayName,
@@ -649,6 +654,7 @@ public sealed partial class IslandServer : IDisposable
     private bool PinDriver(Player player)
     {
         if (_fleet.VehicleOf(player.PeerId) is not { } car) return false;
+        player.Seat = null; player.State.Crouching = false; player.Facing = -car.State.Yaw;
         var forwardX = -MathF.Sin(car.State.Yaw); var forwardZ = -MathF.Cos(car.State.Yaw);
         player.State.X = car.State.X; player.State.Y = car.State.Y + VehicleFleet.DriverHeight; player.State.Z = car.State.Z;
         player.State.VelocityX = forwardX * car.State.Speed; player.State.VelocityY = 0; player.State.VelocityZ = forwardZ * car.State.Speed;
@@ -658,8 +664,10 @@ public sealed partial class IslandServer : IDisposable
         return true;
     }
 
-    /// <summary>The yaw other players see: the car's heading for a driver, the walking direction for everyone else.</summary>
-    private float YawOf(Player player) => _fleet.VehicleOf(player.PeerId) is { } car ? -car.State.Yaw : MathF.Atan2(player.State.VelocityX, -player.State.VelocityZ);
+    /// <summary>The way others see the body face: the car's heading for a driver, the seat's for whoever sits on an object, what the person's game says (else the walking direction) for everyone else.</summary>
+    private float YawOf(Player player) => _fleet.VehicleOf(player.PeerId) is { } car ? -car.State.Yaw : Wrap(player.Facing);
+
+    private static float Wrap(float radians) { radians %= 2f * MathF.PI; return radians > MathF.PI ? radians - 2f * MathF.PI : radians < -MathF.PI ? radians + 2f * MathF.PI : radians; }
 
     private void BroadcastVehicles()
     {
@@ -685,7 +693,7 @@ public sealed partial class IslandServer : IDisposable
         if (!_fleet.Exit(player.PeerId, _terrain.SampleHeight, out var x, out var y, out var z)) return;
         if (left is not null) _scripting?.VehicleSeat(left, false, PresenceOf(player));
         player.State.X = x; player.State.Y = y + AuthoritativeMovement.GroundOffset; player.State.Z = z;
-        player.State.VelocityX = player.State.VelocityY = player.State.VelocityZ = 0; player.State.Seated = false;
+        player.State.VelocityX = player.State.VelocityY = player.State.VelocityZ = 0; player.State.Seated = false; player.Seat = null;
         _log.Write("vehicle_exited", new { player.PeerId });
     }
 

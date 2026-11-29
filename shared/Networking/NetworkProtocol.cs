@@ -11,6 +11,8 @@ public static class NetworkProtocol
     // movement inputs remain unreliable/ordered so packet loss cannot toggle flight.
     // v10 adds answers to dialogs and permission requests that scripts show to players (ScriptDialogResponse).
     // v11 adds the extra gestures (applaud, point, greet, laugh, sit on the floor): Gesture / GestureChanged.
+    // The game itself talks LifeVerse Wire (see WireProtocol.Version). Wire 13 adds crouching, the way the body faces, the posture of everybody and sitting on objects; this number, which the API
+    // stamps on entry tickets, did not change, so the API does not need to be published with it.
     public const int Version = 11;
     public const int MaxVehicles = 64;
     public const int MaxTerrainEditsPerSecond = 20;
@@ -23,7 +25,7 @@ public static class NetworkProtocol
 }
 
 [Flags]
-public enum InputFlags : byte
+public enum InputFlags : ushort
 {
     None = 0,
     Run = 1,
@@ -34,8 +36,16 @@ public enum InputFlags : byte
     Wave = 32,
     Dance = 64,
     /// <summary>The person is typing in the chat: standing still, the avatar types on a keyboard for everybody to see.</summary>
-    Typing = 128
+    Typing = 128,
+    /// <summary>Held: crouching, on the ground. The island keeps the person down while something low is over them.</summary>
+    Crouch = 256
 }
+
+/// <summary>
+/// How the body is held, apart from what moves it (<see cref="NetworkMotionState"/>) and from what the person asks (<see cref="InputFlags"/>): standing, crouched, sitting on the ground, sitting on an
+/// object or at the wheel. The island decides it.
+/// </summary>
+public enum NetworkPosture : byte { Standing, Crouching, SeatedGround, SeatedObject, Driving }
 
 public enum NetworkMotionState : byte
 {
@@ -53,7 +63,11 @@ public enum NetworkMotionState : byte
     Typing
 }
 
-public readonly record struct MovementInput(uint Sequence, float X, float Z, InputFlags Flags);
+/// <summary><c>Facing</c> is the way the body looks (radians, forward is (sin, 0, -cos)); outside −2π..2π (the default) the body looks where it walks.</summary>
+public readonly record struct MovementInput(uint Sequence, float X, float Z, InputFlags Flags, float Facing = MovementInput.NoFacing)
+{
+    public const float NoFacing = 100f;
+}
 
 public readonly record struct PlayerSnapshot(
     int PeerId,
@@ -65,6 +79,7 @@ public readonly record struct PlayerSnapshot(
     float VelocityZ,
     float Yaw,
     NetworkMotionState Motion,
-    uint LastProcessedInput);
+    uint LastProcessedInput,
+    NetworkPosture Posture = NetworkPosture.Standing);
 
 public sealed record WorldSnapshot(uint ServerTick, IReadOnlyList<PlayerSnapshot> Players);

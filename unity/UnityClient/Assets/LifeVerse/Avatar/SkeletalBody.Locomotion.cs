@@ -36,16 +36,19 @@ namespace LifeVerse.Unity.Avatar
         private const float StartPhase = .82f;
         /// <summary>How fast the legs turn toward a new way of going (degrees a second).</summary>
         private const float LegTurnSpeed = 600f;
-        /// <summary>The backward recording barely lifts the swinging foot, which then brushes the ground: it is raised by up to this (metres).</summary>
+        /// <summary>The backward and the crouched recordings barely lift the swinging foot, which then brushes the ground: it is raised by up to this (metres).</summary>
         private const float BackClearance = .06f;
-        private float _backMix, _look;
+        private float _backMix, _look, _wholeTurn;
+        private bool _crouched;
+        /// <summary>Whether the gait is drawing a crouch now.</summary>
+        public bool Crouched => Walking && _crouched;
         public float MoveAngle { get; private set; }
         public bool Backwards { get; private set; }
         /// <summary>How many feet are held to the ground now (for the checks).</summary>
         public int PlantedFeet => (_feet[0].Locked ? 1 : 0) + (_feet[1].Locked ? 1 : 0);
 
         // while the gait mixes recordings, the one that weighs most is the one "playing"
-        private string GaitClipName => DefaultClips.For(Pace.Move < .5f ? "Idle" : Backwards ? "WalkBack" : _run > .5f ? "Run" : "Walk")?.Name ?? "";
+        private string GaitClipName => DefaultClips.For(_crouched ? (Pace.Move < .5f ? "CrouchIdle" : "CrouchWalk") : Pace.Move < .5f ? "Idle" : Backwards ? "WalkBack" : _run > .5f ? "Run" : "Walk")?.Name ?? "";
 
         /// <summary>What a recording does on this body: the ground speed of its feet and where in its cycle the left foot lands.</summary>
         public readonly struct Stats { public readonly float Speed, LeftStrike; public Stats(float speed, float leftStrike) { Speed = speed; LeftStrike = leftStrike; } }
@@ -105,12 +108,12 @@ namespace LifeVerse.Unity.Avatar
         /// <summary>Whether this frame is drawn by the gait: on foot, with the game's clips read, and nothing else asking for the body (a gesture, a moment, or the person's own recording for this state, which plays as it was made).</summary>
         private bool CanWalk(NetworkMotionState motion, AvatarView.Gesture gesture) => Locomotion && gesture == AvatarView.Gesture.None && _moment == null
             && (motion == NetworkMotionState.Idle || motion == NetworkMotionState.Walk || motion == NetworkMotionState.Run)
-            && !(Overrides.TryGetValue(motion.ToString(), out var own) && own != null)
+            && !(Posture != NetworkPosture.Crouching && Overrides.TryGetValue(motion.ToString(), out var own) && own != null)   // one's own walk is a standing one
             && DefaultClips.For("Idle") != null && DefaultClips.For("Walk") != null && DefaultClips.For("Run") != null;
 
         private void StartWalking()
         {
-            Walking = true; Pace = default; Backwards = false; _run = 0f; _ankle = -1f; _tracking = false; _phase = StartPhase; _backMix = 0f; _legYaw = 0f; _stepping = 0f; _pelvis = 0f; _leanForward = _leanSide = 0f; _velocity = _lastVelocity = Vector3.zero;
+            Walking = true; _crouched = false; _wholeTurn = 0f; Pace = default; Backwards = false; _run = 0f; _ankle = -1f; _tracking = false; _phase = StartPhase; _backMix = 0f; _legYaw = 0f; _stepping = 0f; _pelvis = 0f; _leanForward = _leanSide = 0f; _velocity = _lastVelocity = Vector3.zero;
             _feet[0] = default; _feet[1] = default;
         }
 
@@ -127,9 +130,12 @@ namespace LifeVerse.Unity.Avatar
             var speed = _velocity.magnitude; if (speed < Gait.StillSpeed) speed = 0f;
             // ---- which way, against where the body faces ----
             var angle = speed > .25f ? Vector3.SignedAngle(Quaternion.Euler(0f, yaw, 0f) * Vector3.forward, _velocity, Vector3.up) : 0f; MoveAngle = angle;
-            var back = DefaultClips.For("WalkBack");
+            var crouched = Posture == NetworkPosture.Crouching && DefaultClips.For("CrouchIdle") != null && DefaultClips.For("CrouchWalk") != null;
+            if (crouched != _crouched) { _crouched = crouched; CrossFade(); }
+            var back = crouched ? null : DefaultClips.For("WalkBack");   // there is no recording of a crouch going backward: crouched, the whole body turns to the way gone
             Backwards = back != null && speed > .25f && Mathf.Abs(angle) > (Backwards ? 98f : 112f);
-            var legsToward = Backwards ? angle - 180f * Mathf.Sign(angle) : Mathf.Clamp(angle, -95f, 95f);
+            var legsToward = Backwards ? angle - 180f * Mathf.Sign(angle) : crouched ? angle : Mathf.Clamp(angle, -95f, 95f);
+            _wholeTurn = Mathf.MoveTowards(_wholeTurn, crouched && Mathf.Abs(angle) > 100f ? 1f : 0f, delta * 5f);
             _legYaw = Mathf.MoveTowardsAngle(_legYaw, legsToward, LegTurnSpeed * delta);
             // ---- standing: the feet stay where they are while the body turns, and step round when it has turned too far ----
             var twisted = 0f; var lift = Vector2.zero;
@@ -147,25 +153,27 @@ namespace LifeVerse.Unity.Avatar
                 twisted = Mathf.Clamp(Mathf.DeltaAngle(yaw, _planted), -75f, 75f);
             }
             // ---- the pace ----
-            var idle = DefaultClips.For("Idle"); var walk = DefaultClips.For("Walk"); var run = DefaultClips.For("Run");
+            var idle = DefaultClips.For(crouched ? "CrouchIdle" : "Idle"); var walk = DefaultClips.For(crouched ? "CrouchWalk" : "Walk"); var run = crouched ? walk : DefaultClips.For("Run");
             var walkStats = Measure(walk); var runStats = Measure(run); var backStats = back != null ? Measure(back) : default;
             WalkNatural = walkStats.Speed; RunNatural = runStats.Speed; BackNatural = backStats.Speed;
-            var pace = Backwards ? Gait.Backward(speed, backStats.Speed) : Gait.Forward(speed, walkStats.Speed, runStats.Speed, AuthoritativeMovement.WalkSpeed);
+            var pace = crouched ? Gait.Crouched(speed, walkStats.Speed) : Backwards ? Gait.Backward(speed, backStats.Speed) : Gait.Forward(speed, walkStats.Speed, runStats.Speed, AuthoritativeMovement.WalkSpeed);
             Pace = pace; _run = Mathf.MoveTowards(_run, pace.Run, delta * 4f);
             _backMix = back == null ? 0f : Mathf.MoveTowards(_backMix, Backwards ? 1f : 0f, delta / ChangeOverSeconds);
             var duration = Mathf.Lerp(walk.Duration, run.Duration, _run); if (_backMix > 0f) duration = Mathf.Lerp(duration, back.Duration, _backMix);
             if (speed > 0f) _phase = Mathf.Repeat(_phase + delta * pace.Rate / Mathf.Max(.1f, duration), 1f); else _phase = StartPhase;
             // ---- the poses ----
-            var other = DefaultClips.For("IdleOther");
+            var other = crouched ? null : DefaultClips.For("IdleOther");
+            // the crouch recordings come from another skeleton: their hips go down by the same share of this body's height
+            float Height(SkeletonClip clip, float time) => crouched ? HipsOf(clip, time) : clip.SampleHipsOffset(time).Y;
             if ((_idleSwitch -= delta) <= 0f) { _idleOther = !_idleOther && other != null; _idleSwitch = _idleOther ? 6f : 14f; if (_idleOther) _idleOtherTime = 0f; }
             _idleMix = Mathf.MoveTowards(_idleMix, _idleOther && speed == 0f ? 1f : 0f, delta / .8f); _idleTime += delta; _idleOtherTime += delta;
-            var pose = Sample(idle, _idleTime); var hips = idle.SampleHipsOffset(_idleTime).Y;
-            if (_idleMix > 0f && other != null) { Mix(pose, Sample(other, _idleOtherTime), _idleMix); hips = Mathf.Lerp(hips, other.SampleHipsOffset(_idleOtherTime).Y, _idleMix); }
+            var pose = Sample(idle, _idleTime); var hips = Height(idle, _idleTime);
+            if (_idleMix > 0f && other != null) { Mix(pose, Sample(other, _idleOtherTime), _idleMix); hips = Mathf.Lerp(hips, HipsOf(other, _idleOtherTime), _idleMix); }
             if (pace.Move > 0f)
             {
                 var wt = Mathf.Repeat(_phase + walkStats.LeftStrike, 1f) * walk.Duration; var rt = Mathf.Repeat(_phase + runStats.LeftStrike, 1f) * run.Duration;
-                var going = Sample(walk, wt); var height = walk.SampleHipsOffset(wt).Y;
-                if (_run > 0f) { Mix(going, Sample(run, rt), _run); height = Mathf.Lerp(height, run.SampleHipsOffset(rt).Y, _run); }
+                var going = Sample(walk, wt); var height = Height(walk, wt);
+                if (_run > 0f && !crouched) { Mix(going, Sample(run, rt), _run); height = Mathf.Lerp(height, Height(run, rt), _run); }
                 if (_backMix > 0f) { var t = Mathf.Repeat(_phase + backStats.LeftStrike, 1f) * back.Duration; Mix(going, Sample(back, t), _backMix); height = Mathf.Lerp(height, back.SampleHipsOffset(t).Y, _backMix); }
                 Mix(pose, going, pace.Move); hips = Mathf.Lerp(hips, height, pace.Move);
             }
@@ -174,7 +182,8 @@ namespace LifeVerse.Unity.Avatar
             if (Mathf.Abs(legs) > .01f)
             {
                 Turn(pose, "hips", legs); foreach (var side in Sides) { Turn(pose, "upper_leg_" + side, legs); Turn(pose, "lower_leg_" + side, legs); Turn(pose, "foot_" + side, legs); }
-                Turn(pose, "spine", legs * .5f); Turn(pose, "chest", legs * .2f);
+                Turn(pose, "spine", legs * Mathf.Lerp(.5f, 1f, _wholeTurn)); Turn(pose, "chest", legs * Mathf.Lerp(.2f, 1f, _wholeTurn));
+                if (_wholeTurn > 0f) foreach (var name in Above) Turn(pose, name, legs * _wholeTurn);
             }
             var acceleration = delta > 1e-5f ? (_velocity - _lastVelocity) / delta : Vector3.zero; _lastVelocity = _velocity;
             var turning = delta > 1e-5f ? Mathf.DeltaAngle(_lastYaw, yaw) / delta : 0f; _lastYaw = yaw;
@@ -192,6 +201,7 @@ namespace LifeVerse.Unity.Avatar
             if (full) PlaceFeet(delta, root, speed, pace, lift, yaw);
         }
 
+        private static readonly string[] Above = { "neck", "head", "upper_arm_l", "lower_arm_l", "hand_l", "upper_arm_r", "lower_arm_r", "hand_r" };
         private static readonly string[] Upper = { "hips", "spine", "chest", "neck", "head", "upper_arm_l", "lower_arm_l", "hand_l", "upper_arm_r", "lower_arm_r", "hand_r" };
 
         private static Dictionary<string, Quaternion> Sample(SkeletonClip clip, float time)
@@ -226,7 +236,7 @@ namespace LifeVerse.Unity.Avatar
                 ref var state = ref _feet[i];
                 // a foot going ahead of the body, along the way gone, is in the air
                 var ahead = Vector3.Dot(animated - root.position, along); var swinging = speed > 0f && delta > 1e-5f ? Mathf.Clamp01((ahead - state.Ahead) / delta / speed) : 0f; state.Ahead = ahead;
-                state.Clearance = Mathf.Lerp(state.Clearance, swinging * _backMix * pace.Move * BackClearance, 1f - Mathf.Exp(-delta / .03f)); height += state.Clearance;
+                state.Clearance = Mathf.Lerp(state.Clearance, swinging * (_crouched ? 1f : _backMix) * pace.Move * BackClearance, 1f - Mathf.Exp(-delta / .03f)); height += state.Clearance;
                 var running = _run * pace.Move;
                 var down = height < _ankle + (speed > 0f ? Mathf.Lerp(.055f, .04f, running) : .08f);   // on the ground, in the animation
                 var length = Vector3.Distance(thigh.T.position, calf.T.position) + Vector3.Distance(calf.T.position, foot.T.position);

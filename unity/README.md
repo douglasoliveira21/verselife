@@ -6,7 +6,7 @@ O cliente do jogo e o servidor de ilha, em Unity 6 HDRP. Os projetos Godot que v
 |---|---|
 | `UnityClient/` | Projeto Unity 6000.6.9f1, HDRP 17.6.0, Input System 1.20.1, glTFast 6.21.0 |
 | `UnityPlugins/` | Compila `shared/` e `scripting/` para a Unity (netstandard2.1, C# 12) **sem alterar os originais** |
-| `UnityWire/` | `LifeVerse.Wire`: protocolo de rede 12 (44 mensagens) e transporte LiteNetLib, `netstandard2.1` e `net8.0`. Especificação em `docs/unity-migration/WIRE_PROTOCOL.md`; testes em `tests/LifeVerse.Wire.Tests` |
+| `UnityWire/` | `LifeVerse.Wire`: protocolo de rede 13 (46 mensagens) e transporte LiteNetLib, `netstandard2.1` e `net8.0`. Especificação em `docs/unity-migration/WIRE_PROTOCOL.md`; testes em `tests/LifeVerse.Wire.Tests` |
 | `UnityIslandServer/` | Servidor de ilha sem engine (`Core`, com os scripts Lua em `Core/Scripting`; `Host`; `LoadTest`). O servidor dedicado da Unity usa o mesmo `Core` |
 | `../assets/` | Arquivos que vão no jogo (corpo, sons, ícone, licenças); o build copia o corpo e os sons para `StreamingAssets` |
 
