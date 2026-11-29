@@ -707,3 +707,14 @@ A pedido do dono, a interface do cliente Unity **deixou de imitar a do Godot** e
 - **Mudou um teste:** a configuração de fábrica deixou de precisar ter a mesma versão do cliente; agora só não pode exigir uma maior.
 - **Verificado:** API 2.672 de 2.672 no PostgreSQL local; EditMode 293/293; autoteste do mundo 404, aprovado, com fotos; verificação ao vivo no PostgreSQL local, 35 passos; painel usado num navegador contra uma API local descartável (20 MB em partes, publicação e resposta da rota); Inno Setup 6.7.4 compilou o script e a API leu a versão 0.7.1 do instalador de teste.
 - **Não verificado:** instalador executado (nenhuma instalação ou atualização real); jogo compilado; produção, proxy do Easypanel e MinIO com arquivo grande; envio de um arquivo real de ~100 MB.
+
+### Deploy da atualização automática na produção (29/11/2026, 01:27 UTC)
+- **Feito:** o dono implantou a API. Na primeira conferência (01:22 UTC) a produção ainda era a anterior; depois de reimplantar, a nova entrou.
+- **Verificado de fora, sem conta:** `/health` `Healthy`; `/openapi/v1.json` com as rotas de download e publicação; aba **Versão do jogo** no `/admin`; as cinco rotas de publicação respondem 401 sem sessão; o download responde 404 sem versão publicada; a rota de versão responde a configuração (0.7.0) com `Cache-Control: no-store`; a lista de ilhas responde 200.
+- **Não verificado:** nada com sessão de administrador; envio ao MinIO e publicação; o link de download (`ClientRelease__PublicBaseUrl`); instalação ou atualização real.
+
+### Feito: painel em serviço separado (28/11/2026)
+- **Feito:** `web/panel` (nginx, sem etapa de montagem) com login por usuário ou e-mail e senha; páginas do usuário e da administração (todas as do painel antigo e a publicação de versão); na API, `GET /api/v1/admin/status`, `POST /api/v1/admin/verify`, `POST /api/v1/auth/password`, CORS por `Panel__Origins`, MFA comparado em tempo constante; páginas `/admin` e `/admin/economia` retiradas (redirecionam com `Panel__Url`).
+- **Testes trocados:** os das duas páginas antigas saíram junto com elas; as mesmas regras (nada como HTML, nada secreto guardado, motivo nas mudanças) são conferidas nos arquivos do painel novo.
+- **Verificado:** API com PostgreSQL local 2.694 de 2.695 (o restante, teste de carga de scripts, passa sozinho); painel num navegador contra a API real local, com os cabeçalhos de segurança do modelo do nginx: login errado e certo, renovação da sessão ao recarregar, troca de senha, conta comum sem acesso à administração, código MFA errado e certo, envio de moedas, publicação de um instalador de teste de 20 MB, largura de celular; script de início do contêiner com endereços válidos e recusados.
+- **Não verificado:** imagem Docker e nginx de verdade; produção; abas de uso raro (decidir denúncia, suspender ilha, bloquear conta, comprovante) foram escritas e não acionadas no navegador.

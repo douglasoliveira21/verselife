@@ -1,12 +1,12 @@
 # Atualização automática do jogo
 
-Publica-se uma versão nova enviando o instalador no painel `/admin`. Quem já tem o jogo vê a tela de atualização antes de entrar, aperta um botão e o jogo se atualiza e abre de novo. Não é preciso desinstalar, mandar o arquivo para ninguém, mexer em variáveis nem reimplantar a API a cada versão.
+Publica-se uma versão nova enviando o instalador no [painel](PANEL.md). Quem já tem o jogo vê a tela de atualização antes de entrar, aperta um botão e o jogo se atualiza e abre de novo. Não é preciso desinstalar, mandar o arquivo para ninguém, mexer em variáveis nem reimplantar a API a cada versão.
 
 ## Antes da primeira vez (uma vez só)
 
 1. **Implantar a API** a partir desta versão. Não há migração de banco: o instalador e a ficha da versão ficam no armazenamento de arquivos (MinIO).
 2. Recomendado, no Easypanel: `ClientRelease__PublicBaseUrl=https://<endereço público da API>`. Sem ela, a API monta o link pelo pedido e depende de o proxy informar `X-Forwarded-Proto: https`; o jogo recusa baixar por `http`.
-3. O painel já exige `LIFEVERSE_ADMIN_USER_IDS` e `LIFEVERSE_ADMIN_MFA_TOKEN` (ver [ADMINISTRATION.md](ADMINISTRATION.md)).
+3. O painel exige conta em `LIFEVERSE_ADMIN_USER_IDS` e o código `LIFEVERSE_ADMIN_MFA_TOKEN` (ver [PANEL.md](PANEL.md)).
 
 ## A cada versão
 
@@ -17,8 +17,8 @@ Publica-se uma versão nova enviando o instalador no painel `/admin`. Quem já t
    ```
 
    Sai em `artifacts\unity-0.7.1\LifeVerse-Setup-0.7.1-unity.exe`. O número fica gravado no projeto (`bundleVersion`) e no próprio arquivo; faça o commit dessa mudança.
-2. **Publicar:** em `https://<API>/admin` → **Versão do jogo** → escolher o `.exe` (a versão é preenchida pelo nome do arquivo) → **Obrigatória** ou **Opcional** → escrever o que mudou → **Enviar e publicar**.
-3. Pronto. O arquivo vai em partes de 8 MB; se o token de acesso (15 minutos) vencer no meio, a página pede um novo e continua de onde parou.
+2. **Publicar:** no painel → **Versão do jogo** → escolher o `.exe` (a versão é preenchida pelo nome do arquivo) → **Obrigatória** ou **Opcional** → escrever o que mudou → **Enviar e publicar**.
+3. Pronto. O arquivo vai em partes de 8 MB e a sessão do painel se renova sozinha durante o envio.
 
 A API recusa: versão igual ou menor que a atual, arquivo que não é programa do Windows, instalador sem número de versão (gerado antes desta mudança) e instalador de **outro número** que o digitado, porque isso faria todo mundo atualizar sem parar.
 

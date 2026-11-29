@@ -305,16 +305,26 @@ Aprovado pelo dono e aplicado no Perfil, em **Gerenciamento da ilha · Geral** e
 - as fotos são carregadas no tamanho enviado (até 8 MB cada): uma grade com muitas fotos grandes gasta bastante memória de vídeo; reduzir ao receber resolveria;
 - terrenos (lotes) sem foto na busca: pede mudança na API (`SearchIndexer.ApplyParcelsAsync`) e deploy, fora do pedido.
 
-## 5.7. Atualização automática do jogo (feita em 28/11/2026; falta implantar e publicar)
+## 5.7. Atualização automática do jogo (feita em 28/11/2026, API implantada; falta publicar uma versão)
 
 Pedido do dono: publicar uma versão só enviando o `.exe`, com tela obrigatória para quem já tem o jogo. Feito no código: aba **Versão do jogo** no `/admin`, API que guarda e entrega o instalador (sem migração), tela de atualização que baixa, confere, instala e reabre, e `build-unity-client.ps1 -Version`. [Passo a passo](../UPDATES.md).
 
 **Falta:**
-- implantar a API (com `ClientRelease__PublicBaseUrl`), gerar a `0.7.1` e publicá-la;
+- gerar a `0.7.1` e publicá-la (a API está implantada; `ClientRelease__PublicBaseUrl` só se confere com uma versão publicada, e o envio ao MinIO nunca rodou em produção);
 - **nunca foi feita uma atualização de verdade** (instalador executado sobre um jogo instalado, com a permissão do Windows): testar num computador antes de publicar como obrigatória;
 - assinar o instalador (Controle de Aplicativo Inteligente);
 - entrar no painel `/admin` ainda pede o token de acesso colado à mão;
 - apagar instaladores antigos do armazenamento; a API não recusa o login de versões antigas.
+
+## 5.8. Painel separado (feito em 28/11/2026; falta implantar)
+
+Pedido do dono: tirar o painel da API, serviço de frontend próprio, login normal e telas conforme a conta. Feito em `web/panel` (visual do jogo; código MFA só para administrador; usuário comum com conta, carteira, ilhas, social, inventário e download). [Passo a passo](../PANEL.md).
+
+**Falta:**
+- criar o serviço no Easypanel (`API_URL`) e pôr `Panel__Origins` e `Panel__Url` na API;
+- **a imagem Docker nunca foi montada** (sem Docker nesta máquina): conferir o primeiro build e os cabeçalhos do nginx;
+- enviar capa e foto pelo navegador, cadastro e "esqueci a senha", se o dono quiser;
+- o administrador usa o mesmo código fixo do servidor; um aplicativo autenticador por pessoa seria mais seguro.
 
 ## 6. Build, distribuição e CI
 

@@ -40,3 +40,10 @@ Não há bloqueio por país, convite ou lista de permissão: qualquer pessoa pod
 - `Network:ForwardedHeaders` (padrão desligado): se a API fica atrás de um proxy reverso (Nginx, Caddy, Traefik, Cloudflare), todos os jogadores apareceriam com o IP do proxy e dividiriam o mesmo limite. Com `true` a API usa o IP do cabeçalho `X-Forwarded-For`. **Só ligue se a API só puder ser alcançada pelo proxy** e ele mesmo escrever esse cabeçalho; senão qualquer um poderia forjá-lo e fugir do limite.
 
 Variáveis de ambiente usam `__`: por exemplo `RateLimits__AuthPerMinute=60` e `Network__ForwardedHeaders=true`.
+
+## Painel (serviço separado)
+
+Ver [PANEL.md](PANEL.md).
+
+- Na API: `Panel:Origins` (endereços do painel que o navegador pode usar para chamar a API, separados por vírgula; vazio recusa todos) e `Panel:Url` (opcional; redireciona os antigos `/admin` e `/admin/economia`).
+- No serviço do painel: `API_URL` (endereço público da API).

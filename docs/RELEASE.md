@@ -8,7 +8,7 @@ O instalador Windows está preparado em `installer/LifeVerse.iss` para Inno Setu
 
 ## Atualizações
 
-Versões novas são publicadas pelo painel `/admin` e instaladas pelo próprio jogo: [UPDATES.md](UPDATES.md).
+Versões novas são publicadas pelo [painel](PANEL.md) e instaladas pelo próprio jogo: [UPDATES.md](UPDATES.md).
 
 ## Critério de lançamento
 
