@@ -689,3 +689,15 @@ A pedido do dono, a interface do cliente Unity **deixou de imitar a do Godot** e
 - **Feito:** o dono implantou a API (commits até `b4c79c2`).
 - **Verificado de fora, sem conta, às 23:27 UTC:** `/health` `Healthy`; `/openapi/v1.json` com `levels` na cotação (versão nova, que aplica a migração antes de atender); envio, cotação, download por nível e manifesto respondem 401 sem sessão; a lista de ilhas Unity responde com as três ilhas oficiais suspensas.
 - **Não verificado:** nada com sessão: envio, download e níveis numa ilha; entrar numa ilha; o conteúdo da tabela nova.
+
+### Conceito: perfil, foto da ilha e busca de lugares (28/11/2026)
+- **Feito:** protótipo isolado, só no editor, das telas Perfil (o próprio, editando e de outra pessoa), Gerenciamento da ilha · Geral (com e sem foto) e Busca · Lugares, com a foto quadrada grande; [conceito e capturas](../design/perfil-ilha-busca/README.md). Nada mudou no jogo, no tema ou na API.
+- **Verificado:** Unity 6000.6.9f1 com GPU, seis resoluções; conferência de layout sem problemas (em 1280×720 a grade da busca rola 18 pontos); EditMode 287/287.
+- **Não verificado:** autoteste e verificação ao vivo (o jogo não mudou); escala automática desligada, texto grande, contraste alto, mouse, teclado e dados reais.
+
+### Feito: perfil, foto da ilha e busca de lugares no jogo (28/11/2026)
+- **Feito:** foto quadrada grande em Gerenciamento da ilha · Geral (com a prévia da busca e Salvar fixo); Busca · Lugares em grade de fotos com o lugar escolhido ao lado; Perfil com capa quadrada, galeria e números, e o formulário em "Editar perfil", com a capa vinda também do computador. Sem mudança de API. [Detalhes e fotos](../design/perfil-ilha-busca/README.md).
+- **Defeitos corrigidos no caminho:** duas buscas em andamento podiam desenhar os resultados em dobro; a foto da ilha só aparecia na página ao reabri-la; trocar a foto do perfil apagava o que estava digitado.
+- **Verificado:** EditMode 291/291; autoteste do mundo 399, aprovado, com fotos; verificação ao vivo no PostgreSQL local, 35 passos sem falha.
+- **Observado:** três execuções do autoteste pararam nos passos que simulam o mouse no chão (menu do botão direito e edição do terreno), antes das telas alteradas, e passaram nas seguintes; causa não confirmada.
+- **Não verificado:** uso à mão, texto grande, contraste alto, imagens reais grandes ou WebP, jogo compilado e produção.

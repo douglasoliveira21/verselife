@@ -1,0 +1,2 @@
+busca-lugares@1280x720 rola 18: lista em (x:342.35, y:227.06, width:678.82, height:521.18)
+problemas=0

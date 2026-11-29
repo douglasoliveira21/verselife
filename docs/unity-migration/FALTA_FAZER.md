@@ -295,6 +295,16 @@ Pesquisa e auditoria, sem mudar o jogo: [mapa de coordenadas](../design/asset-up
 - **Depois:** o resto da Fase 4, animações, imagens e materiais, sons, multiplayer e validação.
 - Preços, limites, bibliotecas e mudanças de API, banco e armazenamento dependem de aprovação.
 
+## 5.6. Perfil, foto da ilha e busca de lugares (aplicado em 28/11/2026)
+
+Aprovado pelo dono e aplicado no Perfil, em **Gerenciamento da ilha · Geral** e em **Busca · Lugares**, com a foto quadrada grande; sem mudança de API ([o que mudou, com fotos](../design/perfil-ilha-busca/README.md)).
+
+**Falta:**
+- gerar o instalador com o jogo novo;
+- usar à mão (mouse, teclado, texto grande, contraste alto) e com fotos reais;
+- as fotos são carregadas no tamanho enviado (até 8 MB cada): uma grade com muitas fotos grandes gasta bastante memória de vídeo; reduzir ao receber resolveria;
+- terrenos (lotes) sem foto na busca: pede mudança na API (`SearchIndexer.ApplyParcelsAsync`) e deploy, fora do pedido.
+
 ## 6. Build, distribuição e CI
 
 - **IL2CPP nunca verificado:** falta o Visual Studio C++ nesta máquina.
