@@ -35,7 +35,7 @@ Escolha um horário sem jogadores: quem estiver numa ilha cai quando o serviço 
 
 ## O que foi verificado
 
-**Antes de publicar, meça o FPS (ver abaixo): a medição feita não vale.**
+**O FPS não foi medido de forma válida** (ver abaixo). Em 29/11/2026 o dono decidiu publicar sem medir. Antes da publicação, a produção respondia "Healthy" e a versão publicada era a 0.7.5, obrigatória.
 
 - Unity, EditMode: 315 de 315.
 - Pacote do jogo (`artifacts\unity-0.8.0\windows`, o mesmo conteúdo do instalador): verificação sem janela (6) e autoteste do mundo em tela cheia (410), aprovados.
@@ -45,7 +45,7 @@ Escolha um horário sem jogadores: quem estiver numa ilha cai quando o serviço 
 
 ## O que não foi verificado
 
-- **Desempenho.** A medição no jogo montado deu 38 (Baixo), 51 (Médio), 55 (Alto) e 40 (Ultra) FPS, contra 94, 95, 88 e 86 na 0.7.5. Ela **não vale**: logo depois, outro jogo aberto no computador usava 71% da placa de vídeo. Também não dá para descartar uma piora: é preciso medir de novo com os outros programas fechados, a 0.8.0 e a 0.7.5 na mesma sessão. A medição usa corpos simples; com 24 corpos completos nunca foi medida.
+- **Desempenho.** A medição no jogo montado deu 38 (Baixo), 51 (Médio), 55 (Alto) e 40 (Ultra) FPS, contra 94, 95, 88 e 86 na 0.7.5. Ela **não vale**: logo depois, outro jogo aberto no computador usava 71% da placa de vídeo. Também não dá para descartar uma piora: para saber, é preciso medir com os outros programas fechados, a 0.8.0 e a 0.7.5 na mesma sessão. A medição usa corpos simples; com 24 corpos completos nunca foi medida.
 - A imagem Docker, o Easypanel, UDP pela internet.
 - O instalador sendo executado sobre um jogo instalado, e a atualização vinda da produção.
 - Sentar num objeto contra o servidor Linux (passou no autoteste, com o servidor dentro da Unity, e nos testes do servidor).

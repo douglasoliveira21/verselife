@@ -359,7 +359,7 @@ Pedido em 8 fases. Estado atual, problemas, os 55 estados, recursos gratuitos e 
 
 **Fase 5 (voo: decolagem, direções, voo rápido a 14 m/s, curvas, freio, queda e pouso) feita, não publicada:** [relatório e vídeo](../locomocao-atmosfera/FASE-5.md). O voo rápido é física compartilhada: publicar o servidor de ilha junto.
 
-**0.8.0 preparada em 29/11/2026, não publicada:** instalador e pacote do servidor Linux em `artifacts/unity-0.8.0/`; [passo a passo](../locomocao-atmosfera/PUBLICAR-0.8.0.md). **Falta antes de publicar:** medir o FPS de novo (a medição saiu com outro jogo usando a placa de vídeo). Depois: levar o branch ao `main` e fazer push.
+**0.8.0 preparada em 29/11/2026, não publicada:** instalador e pacote do servidor Linux em `artifacts/unity-0.8.0/`; [passo a passo](../locomocao-atmosfera/PUBLICAR-0.8.0.md). O dono decidiu publicar sem medir o FPS (29/11/2026). **Falta:** conferir a publicação; medir o FPS com os outros programas fechados (a medição saiu com outro jogo usando a placa de vídeo); levar o branch ao `main` e fazer push.
 
 **Instabilidades de testes vistas (existem sem as mudanças ou fora delas):** `SixtyFourPlayersPlayThroughABadNetwork` falha às vezes (um jogador sem a mensagem de chat; igual no código anterior); o autoteste do mundo falha com `-lifeverse-world-shots` no menu do botão direito (a câmera das fotos deixa um objeto na frente) (o passo da música da ilha, que falhou duas vezes, foi corrigido na Fase 5).
 
