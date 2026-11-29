@@ -501,6 +501,19 @@ namespace LifeVerse.Unity.Server
                 viewer.Views.gameObject.SetActive(true);
             }
             local.Scripted = () => default; yield return new WaitForSeconds(.3f);
+            // flying fast (the run key), at the end so that where the person lands does not matter to what came before
+            {
+                var wings = new PlayerInputSample { Jump = true }; var asked = false;
+                local.Scripted = () => { var sample = wings; if (!asked) { sample.Fly = true; asked = true; } return sample; };
+                yield return Until(() => viewer.Views.TryGetSnapshot(peer, out var s) && s.Motion == NetworkMotionState.Fly, "voar de novo"); yield return new WaitForSeconds(1.2f);
+                wings = new PlayerInputSample { Forward = 1f, Fast = true }; yield return new WaitForSeconds(.9f);
+                viewer.Views.TryGetSnapshot(peer, out seen); var soaring = new Vector2(seen.VelocityX, seen.VelocityZ).magnitude;
+                Expect(seen.Motion == NetworkMotionState.Fly && soaring > AuthoritativeMovement.FlySpeed + 3f, "voando depressa, o outro vê: " + soaring + " " + seen.Motion); _checks++;
+                wings = new PlayerInputSample { Forward = -1f, Fast = true }; yield return new WaitForSeconds(.9f);
+                wings = new PlayerInputSample { Descend = true };
+                yield return Until(() => viewer.Views.TryGetSnapshot(peer, out var s) && s.Motion != NetworkMotionState.Fly && !local.State.Flying, "descer e parar de voar", 12f);
+                local.Scripted = () => default; yield return new WaitForSeconds(.3f);
+            }
             UnityEngine.Object.Destroy(local); UnityEngine.Object.Destroy(follow);
             if (_shots != null)
             {
@@ -1173,12 +1186,13 @@ namespace LifeVerse.Unity.Server
             Destroy(talker.gameObject); _checks++;
 
             // the music of the whole island where no parcel has its own, the microphone picker and the sounds of the interface
-            var islandLook = app.Client.Environment.GetComponent<LifeVerse.Unity.World.IslandLookService>(); Expect(islandLook != null, "a ilha tem o serviço que lê o ambiente"); tuned.Clear(); app.ParcelMusic.ReadLand("{\"parcels\":[]}");
+            var islandLook = app.Client.Environment.GetComponent<LifeVerse.Unity.World.IslandLookService>(); Expect(islandLook != null, "a ilha tem o serviço que lê o ambiente"); tuned.Clear();
+            islandLook.enabled = false;   // its own reading of the island every 30 s would answer over what this step tells it app.ParcelMusic.ReadLand("{\"parcels\":[]}");
             void IslandSays(string media) { using var doc = System.Text.Json.JsonDocument.Parse("{\"look\":{},\"media\":" + media + "}"); islandLook.ReadMusic(doc.RootElement); }
             IslandSays("{\"musicUrl\":\"https://exemplo.com/ilha.mp3\",\"volume\":0.4,\"autoplay\":true,\"name\":\"Maré\"}"); yield return Until(() => app.ParcelMusic.Playing && app.ParcelMusic.IslandMusicPlaying, "a música da ilha tocar onde nenhum terreno tem a sua"); Expect(app.ParcelMusic.Status.Contains("Maré") && tuned.Count == 1 && islandLook.MusicVolume < .41f, "ela toca com o nome e o volume que o dono pôs: " + app.ParcelMusic.Status);
             app.ParcelMusic.ReadLand(Land("{\"musicUrl\":\"https://exemplo.com/praia.mp3\",\"volume\":0.5,\"autoplay\":true,\"name\":\"Praia\"}")); yield return Until(() => app.ParcelMusic.Status.Contains("Praia") && !app.ParcelMusic.IslandMusicPlaying, "dentro de um terreno com música própria toca a do terreno"); app.ParcelMusic.ReadLand(Land("{\"musicUrl\":\"https://exemplo.com/quieta.mp3\",\"autoplay\":false}")); yield return null; Expect(!app.ParcelMusic.Playing, "um terreno que não toca sozinho fica quieto, sem cair para a música da ilha");
             app.ParcelMusic.ReadLand("{\"parcels\":[]}"); yield return Until(() => app.ParcelMusic.Playing, "de volta ao chão aberto a música da ilha volta"); IslandSays("{\"musicUrl\":\"http://exemplo.com/ilha.mp3\"}"); yield return null; Expect(!app.ParcelMusic.Playing && islandLook.MusicUrl.Length == 0, "música da ilha sem https é tratada como nenhuma");
-            IslandSays("{\"musicUrl\":\"https://exemplo.com/ilha.mp3\",\"autoplay\":false}"); yield return null; Expect(!app.ParcelMusic.Playing, "a música da ilha que não toca sozinha fica quieta"); IslandSays("{}"); _checks++;
+            IslandSays("{\"musicUrl\":\"https://exemplo.com/ilha.mp3\",\"autoplay\":false}"); yield return null; Expect(!app.ParcelMusic.Playing, "a música da ilha que não toca sozinha fica quieta"); IslandSays("{}"); islandLook.enabled = true; _checks++;
             MicDevices.Lister = () => new[] { "Microfone USB", "Headset", "Headset", "" }; MicDevices.Preferred = "Headset"; Expect(MicDevices.Pick() == "Headset" && MicDevices.Choices().SequenceEqual(new[] { "auto", "Microfone USB", "Headset" }), "a lista de microfones tira repetidos e vazios, com o padrão do sistema na frente"); MicDevices.Preferred = "Desligado"; Expect(MicDevices.Pick() == null, "um microfone que foi desconectado volta ao padrão"); MicDevices.Preferred = MicDevices.Auto; Expect(MicDevices.Pick() == null && MicDevices.Label("auto") == "Padrão do sistema", "automático é o padrão do sistema");
             var pickerSettings = app.Ui.Settings; var pickerWindow = new LifeVerse.Unity.UI.SettingsWindow(app.Ui, System.IO.Path.GetTempFileName()); pickerWindow.Open(); Expect(pickerWindow.InputPicker != null && pickerWindow.InputPicker.choices.Count() == 3, "a configuração mostra os microfones: " + pickerWindow.InputPicker?.choices.Count()); pickerWindow.InputPicker.index = 2; Expect(pickerSettings.InputDevice == "Headset" && MicDevices.Preferred == "Headset", "escolher um microfone vale na hora"); pickerWindow.Close(); pickerSettings.InputDevice = "auto"; MicDevices.Lister = null; MicDevices.Preferred = MicDevices.Auto; _checks++;
             var clicksBefore = UiSounds.Played; var tickle = LifeVerse.Unity.UI.UiKit.Check("x", false, _ => { }); app.Ui.WindowLayer.Add(tickle); tickle.value = true; Expect(UiSounds.Played == clicksBefore + 1 && UiSounds.Last == UiSound.Toggle, "um interruptor faz o seu som");

@@ -23,6 +23,8 @@ public static class AuthoritativeMovement
     public const float WalkSpeed = 3.2f;
     public const float RunSpeed = 6.4f;
     public const float FlySpeed = 7.5f;
+    /// <summary>Flying with the run key held. Climbing and sinking stay at <see cref="FlySpeed"/>.</summary>
+    public const float FlyFastSpeed = 14f;
     public const float Acceleration = 40f;
     public const float Deceleration = 60f;
     public const float JumpVelocity = 5.2f;
@@ -70,7 +72,7 @@ public static class AuthoritativeMovement
         else if (crouch && state.Grounded) state.Crouching = true;
         else if (state.Crouching && !crouch && Room()) state.Crouching = false;
         var speed = state.Swimming ? (running ? SwimRunSpeed : SwimSpeed) : state.Crouching ? CrouchSpeed : running ? RunSpeed : WalkSpeed;
-        if (state.Flying) speed = FlySpeed;
+        if (state.Flying) speed = running ? FlyFastSpeed : FlySpeed;
         state.VelocityX = SmoothHorizontal(state.VelocityX, x * speed, delta);
         state.VelocityZ = SmoothHorizontal(state.VelocityZ, z * speed, delta);
         if (state.Flying)

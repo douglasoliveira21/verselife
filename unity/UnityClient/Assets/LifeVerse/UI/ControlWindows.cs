@@ -72,7 +72,7 @@ namespace LifeVerse.Unity.UI
         public void SetRunning(bool running) { Running = running; Run.EnableInClassList("lv-btn-secondary", running); }
 
         /// <summary>What the buttons held ask for, added to the keyboard by <see cref="LocalPlayer.Pad"/>.</summary>
-        public PlayerInputSample Sample() => new PlayerInputSample { Forward = (Forward.Held ? 1f : 0f) - (Back.Held ? 1f : 0f), Run = Running && (Forward.Held || Back.Held), Jump = Jump.Held, Descend = Descend.Held };
+        public PlayerInputSample Sample() => new PlayerInputSample { Forward = (Forward.Held ? 1f : 0f) - (Back.Held ? 1f : 0f), Run = Running && (Forward.Held || Back.Held), Fast = Running && (Forward.Held || Back.Held), Jump = Jump.Held, Descend = Descend.Held };
 
         /// <summary>Turns the view while a side arrow is held.</summary>
         public void Turn(float seconds)

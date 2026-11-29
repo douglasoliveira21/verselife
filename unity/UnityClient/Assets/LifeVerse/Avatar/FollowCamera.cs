@@ -38,6 +38,10 @@ namespace LifeVerse.Unity.Avatar
         public float FieldOfView = 75f, FirstPersonFieldOfView = 75f, ZoomStep = .6f, HeightOffset, Shoulder, Smoothing = 18f; public bool Collide = true, WheelToFirstPerson;
         /// <summary>The mirror of the avatar editor: the third person camera stands in front of the avatar and looks back at it.</summary>
         public bool Mirror;
+        /// <summary>Flying fast, the view opens a little (not when asked to reduce motion).</summary>
+        public bool Speeding, SpeedWidening = true; private float _widened; public const float SpeedWiden = 9f;
+        /// <summary>How many degrees the view is open beyond the chosen field of view.</summary>
+        public float Widened => _widened;
         /// <summary>Crouched, the third person view looks lower (eased).</summary>
         public bool Crouched; private float _lowered; public const float CrouchLower = .45f;
         /// <summary>"Movimento da câmera ao aterrissar": the third person view dips a little when the person comes down hard.</summary>
@@ -226,7 +230,8 @@ namespace LifeVerse.Unity.Avatar
             if (Detached && !snap) return;   // the detached camera moves by itself
             if (snap) Detached = false;
             var dt = snap ? 0f : Time.deltaTime;
-            camera.fieldOfView = Mathf.Clamp(FirstPerson ? FirstPersonFieldOfView : FieldOfView, 30f, 120f);
+            _widened = snap ? 0f : Mathf.Lerp(_widened, Speeding && SpeedWidening ? SpeedWiden : 0f, 1f - Mathf.Exp(-3f * dt));
+            camera.fieldOfView = Mathf.Clamp((FirstPerson ? FirstPersonFieldOfView : FieldOfView) + _widened, 30f, 120f);
             if (FirstPerson)
             {
                 _bob.Step(dt, speed, grounded, Options); var yawRate = dt > 0f ? Mathf.DeltaAngle(_lastYaw, Yaw) * Mathf.Deg2Rad / dt : 0f; _lastYaw = Yaw;

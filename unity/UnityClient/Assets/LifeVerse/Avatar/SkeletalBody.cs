@@ -48,8 +48,8 @@ namespace LifeVerse.Unity.Avatar
         public int BoneCount => _bones.Count;
         public bool HasBone(string standard) => _byName.ContainsKey(standard);
         public Transform BoneOf(string standard) => _byName.TryGetValue(standard, out var bone) ? bone.T : null;
-        public string ClipName => OnChair ? DefaultClips.For("SitIdle")?.Name ?? "" : GettingUp ? DefaultClips.For("SitExit")?.Name ?? "" : InAir ? AirClipName : Walking ? GaitClipName : _current?.Name ?? "";
-        public bool UsingClip => OnChair || GettingUp || InAir || Walking || _current != null;
+        public string ClipName => Soaring ? DefaultClips.For(_prone > .5f ? "FlyMove" : "FlyIdle")?.Name ?? "" : OnChair ? DefaultClips.For("SitIdle")?.Name ?? "" : GettingUp ? DefaultClips.For("SitExit")?.Name ?? "" : InAir ? AirClipName : Walking ? GaitClipName : _current?.Name ?? "";
+        public bool UsingClip => Soaring || OnChair || GettingUp || InAir || Walking || _current != null;
         public float Scale => _unit;
         public Bounds RenderBounds { get; private set; }
         /// <summary>The loader's own animation clip (glTFast legacy clips), kept only so tests can compare the two ways of moving the bones.</summary>
@@ -208,6 +208,15 @@ namespace LifeVerse.Unity.Avatar
             }
             else if (_moment != null && (_momentLeft -= delta) <= 0f) _moment = null;
             _time += delta; _previousTime += delta;
+            if (CanSoar(motion, gesture))
+            {
+                if (!Soaring) { CrossFade(); StartSoaring(); }
+                _ownState = null; _current = null; _previous = null; Fade(delta);
+                Soar(delta);
+                _gesture = gesture; _motion = motion; _fingers.Apply(side => HandShape.For(_motion, _gesture, side, HoldsHand != null && HoldsHand(side)), delta);
+                return;
+            }
+            if (Soaring) { Soaring = false; CrossFade(); }
             if (CanFall(motion, gesture))
             {
                 if (!InAir) { CrossFade(); Walking = false; StartFalling(); }

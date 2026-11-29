@@ -261,12 +261,12 @@ namespace LifeVerse.Unity.Avatar
         }
 
         /// <summary>Where this person starts (the spawn message), before the first snapshot.</summary>
-        public void PlaceAt(Vector3 game) { _targetGame = game; GamePosition = game; _placed = true; _airborne = false; EndLanding(); ApplyTransform(); }
+        public void PlaceAt(Vector3 game) { _targetGame = game; GamePosition = game; _placed = true; _airborne = false; _wasFlying = false; EndLanding(); ApplyTransform(); }
 
         /// <summary>The local player places the body: position, heading (degrees), velocity and motion, all from the prediction.</summary>
         public void SetPose(Vector3 game, float headingDegrees, Vector3 velocityGame, NetworkMotionState motion, NetworkPosture posture = NetworkPosture.Standing)
         {
-            GamePosition = game; _targetGame = game; Heading = headingDegrees; _velocityGame = velocityGame; Motion = motion; Posture = posture; ApplyTransform();
+            GamePosition = game; _targetGame = game; Heading = _targetYaw = headingDegrees; _velocityGame = velocityGame; Motion = motion; Posture = posture; ApplyTransform();
         }
 
         /// <summary>How the body is held (standing, crouched, seated, at the wheel), as the island says.</summary>
@@ -309,8 +309,16 @@ namespace LifeVerse.Unity.Avatar
 
         private bool Airborne => Motion == NetworkMotionState.Jump || Motion == NetworkMotionState.Fall;
 
+        private bool _wasFlying;
         private void TrackAir(float delta)
         {
+            // coming down to the ground at the end of a flight: the island lands the person, the knees give a little however fast the descent was
+            if (Motion == NetworkMotionState.Fly) _wasFlying = true;
+            else if (_wasFlying)
+            {
+                _wasFlying = false;
+                if (Motion == NetworkMotionState.Idle || Motion == NetworkMotionState.Walk || Motion == NetworkMotionState.Run) { Landing = Airtime.Landing.Soft; LandingSpeed = 0f; _landingTime = 0f; Landings++; }
+            }
             if ((GamePosition - _lastAt).sqrMagnitude > 25f) { _highest = GamePosition.y; _fallSpeed = 0f; }   // put somewhere else: that was no fall
             _lastAt = GamePosition;
             if (Airborne)
@@ -444,7 +452,7 @@ namespace LifeVerse.Unity.Avatar
             if (Posture == NetworkPosture.Crouching) { pose.Drop = .32f; pose.Pitch = 22f; if (walking) { pose.LegL = pose.LegL * .6f - 35f; pose.LegR = pose.LegR * .6f - 35f; } else pose.LegL = pose.LegR = -40f; }
             else if (Posture == NetworkPosture.Driving) pose.Drop = DrivingDrop;
             if (_tag != null) _tag.transform.localPosition = new Vector3(0f, Mathf.MoveTowards(_tag.transform.localPosition.y, TagHeight, delta * 3f), 0f);
-            if (Skeleton != null) { Skeleton.Posture = Posture; Skeleton.VerticalSpeed = _velocityGame.y; Skeleton.Jumped = _jumped; Skeleton.HeightOverGround = Airborne ? HeightOverGround() : 0f; Skeleton.Landing = Landing; Skeleton.LandingWeight = LandingWeight; }
+            if (Skeleton != null) { Skeleton.Posture = Posture; Skeleton.VerticalSpeed = _velocityGame.y; Skeleton.Jumped = _jumped; Skeleton.HeightOverGround = Airborne || motion == NetworkMotionState.Fly ? HeightOverGround() : 0f; Skeleton.Landing = Landing; Skeleton.LandingWeight = LandingWeight; }
             if (Skeleton != null && Detail >= AvatarDetail.Reduced) { Skeleton.Tick(delta, motion, ActiveGesture, Speed, _phase, pose, HeadPitch, Detail >= AvatarDetail.Full); return; }
             pose.Drop += Airtime.Depth(Landing) * LandingWeight; pose.Pitch += Airtime.Bend(Landing) * LandingWeight * .5f;
             _bodyPitch = Ease(_bodyPitch, pose.Pitch, delta); _sitDrop = Ease(_sitDrop, pose.Drop, delta);

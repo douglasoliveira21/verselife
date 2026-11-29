@@ -33,7 +33,7 @@ namespace LifeVerse.Unity.UI
             follow.FieldOfView = store.Int("camera.fov"); follow.FirstPersonFieldOfView = store.Int("camera.fp_fov"); follow.ZoomStep = store.Float("camera.zoom_step");
             follow.HeightOffset = store.Float("camera.height"); follow.Shoulder = store.Float("camera.shoulder"); follow.Smoothing = FollowRate(store.Float("camera.smoothing"));
             follow.Collide = store.Bool("camera.collision"); follow.WheelToFirstPerson = store.Bool("camera.wheel_first_person");
-            follow.LandingMotion = store.Bool("camera.landing_motion") && !reduceMotion;
+            follow.LandingMotion = store.Bool("camera.landing_motion") && !reduceMotion; follow.SpeedWidening = !reduceMotion;
             follow.FreeOptions = (follow.FreeOptions with { FocusOnDoubleClick = store.Bool("camera.focus_double_click"), AllowDetached = store.Bool("camera.allow_detached"), DetachedRange = store.Float("camera.detached_range"), DetachedSpeed = store.Float("camera.detached_speed") }).Clamped();
             if (!follow.FreeOptions.AllowDetached) follow.SetDetached(false);
             follow.Options = (follow.Options with

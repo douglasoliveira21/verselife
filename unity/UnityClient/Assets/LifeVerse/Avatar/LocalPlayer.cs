@@ -14,6 +14,8 @@ namespace LifeVerse.Unity.Avatar
     {
         public float Forward, Right;                    // -1..1, relative to where the camera looks
         public bool Run, Jump, Descend, Fly, Sit, Typing; // Fly and Sit are one-shot toggles: true for a single step
+        /// <summary>The run key itself (and a double tap), for flying fast: "always run" does not mean always flying fast.</summary>
+        public bool Fast;
     }
 
     /// <summary>
@@ -46,7 +48,7 @@ namespace LifeVerse.Unity.Avatar
         public static PlayerInputSample Merge(PlayerInputSample keys, PlayerInputSample pad)
         {
             keys.Forward = Mathf.Clamp(keys.Forward + pad.Forward, -1f, 1f); keys.Right = Mathf.Clamp(keys.Right + pad.Right, -1f, 1f);
-            keys.Run |= pad.Run; keys.Jump |= pad.Jump; keys.Descend |= pad.Descend; return keys;
+            keys.Run |= pad.Run; keys.Fast |= pad.Fast; keys.Jump |= pad.Jump; keys.Descend |= pad.Descend; return keys;
         }
 
         private PlayerInputSample Sample()
@@ -125,7 +127,7 @@ namespace LifeVerse.Unity.Avatar
             var sample = new PlayerInputSample(); var keyboard = Keyboard.current; if (keyboard == null || (Follow != null && Follow.Detached)) return sample;   // the detached camera takes the walking keys
             sample.Forward = (KeyBindings.Held(GameAction.Forward) ? 1f : 0f) - (KeyBindings.Held(GameAction.Back) ? 1f : 0f);
             sample.Right = (KeyBindings.Held(GameAction.Right) ? 1f : 0f) - (KeyBindings.Held(GameAction.Left) ? 1f : 0f);
-            sample.Run = (KeyBindings.Held(GameAction.Run) ^ AlwaysRun) || Gestures.Running; sample.Jump = KeyBindings.Held(GameAction.Jump); sample.Descend = KeyBindings.Held(GameAction.Descend);
+            sample.Run = (KeyBindings.Held(GameAction.Run) ^ AlwaysRun) || Gestures.Running; sample.Fast = KeyBindings.Held(GameAction.Run) || Gestures.Running; sample.Jump = KeyBindings.Held(GameAction.Jump); sample.Descend = KeyBindings.Held(GameAction.Descend);
             return sample;
         }
 
@@ -164,6 +166,7 @@ namespace LifeVerse.Unity.Avatar
             {
                 var h = Follow.Yaw * Mathf.Deg2Rad; var strafe = State.VelocityX * Mathf.Cos(h) + State.VelocityZ * Mathf.Sin(h);   // the part of the velocity along the camera's right
                 Follow.Crouched = posture == NetworkPosture.Crouching;
+                Follow.Speeding = State.Flying && State.VelocityX * State.VelocityX + State.VelocityZ * State.VelocityZ > (AuthoritativeMovement.FlySpeed + 1f) * (AuthoritativeMovement.FlySpeed + 1f);
                 if (view != null && view.Landings != _landingsSeen) { _landingsSeen = view.Landings; Follow.Land(view.Landing); }
                 var eyes = Follow.FirstPerson && view != null ? view.EyeOffset() : null;
                 if (eyes.HasValue && !Follow.LandingMotion) eyes = eyes.Value + Vector3.up * view.LandingDrop;   // asked not to move on landing: the eyes stay up
@@ -283,7 +286,7 @@ namespace LifeVerse.Unity.Avatar
             // moving, jumping, flying or sitting ends a gesture
             if (length > .05f || sample.Jump || sample.Fly || sample.Sit || State.Flying || State.Seated || State.Swimming) { _waveLeft = _danceLeft = 0f; Views?.ViewOf(Client.SelfPeerId)?.StopGesture(); }
             if (_waveLeft > 0f) { flags |= InputFlags.Wave; _waveLeft -= Step; } else if (_danceLeft > 0f) { flags |= InputFlags.Dance; _danceLeft -= Step; }
-            if (sample.Run) flags |= InputFlags.Run; if (sample.Jump) flags |= InputFlags.Jump; if (sample.Descend) flags |= InputFlags.Descend;
+            if (State.Flying ? sample.Fast : sample.Run) flags |= InputFlags.Run; if (sample.Jump) flags |= InputFlags.Jump; if (sample.Descend) flags |= InputFlags.Descend;
             if (sample.Fly) flags |= InputFlags.Fly; if (sample.Sit) flags |= InputFlags.Sit; if (sample.Typing) flags |= InputFlags.Typing;
             // the way the body faces, as everybody will see it: where it walks, or where one looks from inside the head
             var facing = Mathf.DeltaAngle(0f, Follow != null && Follow.FirstPerson ? Follow.Yaw : HeadingDegrees) * Mathf.Deg2Rad;
