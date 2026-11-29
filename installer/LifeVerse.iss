@@ -49,8 +49,9 @@ Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""LifeVerse"" dir=in action=allow program=""{app}\LifeVerse.exe"" enable=yes profile=any"; Flags: runhidden; StatusMsg: "Liberando o LifeVerse no Firewall do Windows..."
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""LifeVerse"" dir=out action=allow program=""{app}\LifeVerse.exe"" enable=yes profile=any"; Flags: runhidden
 Filename: "{app}\LifeVerse.exe"; Description: "Abrir o LifeVerse"; Flags: nowait postinstall skipifsilent
-; an update the game itself started (/SILENT /RELAUNCH=1): the game opens again, as the person and not as administrator
-Filename: "{app}\LifeVerse.exe"; Flags: nowait runasoriginaluser; Check: RelaunchAsked
+; an update the game itself started (/SILENT /RELAUNCH=1): the game opens again, as the person and not as administrator. It goes through Explorer, which is the person's own whoever started the installer
+; (also when it was started already as administrator)
+Filename: "{win}\explorer.exe"; Parameters: """{app}\LifeVerse.exe"""; Flags: nowait; Check: RelaunchAsked
 
 [Code]
 function RelaunchAsked: Boolean;

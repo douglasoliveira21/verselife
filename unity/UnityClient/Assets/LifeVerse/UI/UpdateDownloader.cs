@@ -73,17 +73,31 @@ namespace LifeVerse.Unity.UI
         /// <summary>What the installer of the game is told when the game itself starts it: go on without questions and open the game again at the end (see installer/LifeVerse.iss).</summary>
         public const string SilentArguments = "/SILENT /SUPPRESSMSGBOXES /NORESTART /RELAUNCH=1";
 
-        public static System.Diagnostics.ProcessStartInfo InstallerStart(string path) => new System.Diagnostics.ProcessStartInfo { FileName = path, Arguments = SilentArguments, UseShellExecute = true };
+        /// <summary>
+        /// How the game starts its installer: opened by Windows as a double click would, and the installer itself asks for the permission. (Asking from here with the "runas" verb started nothing inside the
+        /// game.) What the installer does is written next to it.
+        /// </summary>
+        public static System.Diagnostics.ProcessStartInfo InstallerStart(string path) => new System.Diagnostics.ProcessStartInfo { FileName = path, Arguments = SilentArguments + " /LOG=\"" + LogOf(path) + "\"", UseShellExecute = true };
 
-        /// <summary>Runs a downloaded installer of the game (Windows asks the person for permission itself); anything else is only opened. Returns whether something was started.</summary>
+        public static string LogOf(string installer) => installer + ".log";
+
+        /// <summary>Runs a downloaded installer of the game; anything else is only opened. Returns whether something was started: false also when the person does not give the permission.</summary>
         public static bool Install(string path)
         {
             if (!File.Exists(path)) return false;
             if (!string.Equals(Path.GetExtension(path), ".exe", StringComparison.OrdinalIgnoreCase)) return Open(path);
             try { System.Diagnostics.Process.Start(InstallerStart(path)); return true; }
-            catch (Exception exception) when (exception is System.ComponentModel.Win32Exception || exception is InvalidOperationException) { return false; }
+            catch (Exception exception) when (exception is System.ComponentModel.Win32Exception || exception is InvalidOperationException)
+            {
+                // kept in the game's log: without it, an installer that does not start leaves no clue
+                Debug.LogWarning("[LifeVerse] atualização: o instalador não começou (" + ((exception as System.ComponentModel.Win32Exception)?.NativeErrorCode ?? 0) + "): " + exception.Message); return false;
+            }
         }
 
-        public static string DefaultFolder => Path.Combine(Application.persistentDataPath, "updates");
+        /// <summary>
+        /// Where installers are kept: the local data of the person (AppData\Local). Never Unity's own data folder (<c>persistentDataPath</c>, under AppData\LocalLow): Windows runs every program kept
+        /// there with low integrity, so the installer could not write even its temporary files and ended without a word, leaving the old version asking to be updated again.
+        /// </summary>
+        public static string DefaultFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LifeVerse", "updates");
     }
 }

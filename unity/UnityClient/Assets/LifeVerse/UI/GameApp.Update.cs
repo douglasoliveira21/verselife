@@ -29,6 +29,21 @@ namespace LifeVerse.Unity.UI
 
         private bool _releaseAnswered; private float _releaseClock;
 
+        /// <summary>Where the version of the last installer started is noted: finding the same one still waiting means it did not get installed.</summary>
+        private string AttemptFile => System.IO.Path.Combine(UpdateFolder ?? UpdateDownloader.DefaultFolder, "last-attempt.txt");
+
+        private bool AttemptDidNotInstall()
+        {
+            try { return System.IO.File.Exists(AttemptFile) && System.IO.File.ReadAllText(AttemptFile).Trim() == UpdateInfo.Release.Latest; }
+            catch (Exception exception) when (exception is System.IO.IOException || exception is UnauthorizedAccessException) { return false; }
+        }
+
+        private void NoteAttempt()
+        {
+            try { System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(AttemptFile)); System.IO.File.WriteAllText(AttemptFile, UpdateInfo.Release.Latest); }
+            catch (Exception exception) when (exception is System.IO.IOException || exception is UnauthorizedAccessException) { Debug.LogWarning("[LifeVerse] atualização: " + exception.Message); }
+        }
+
         /// <summary>Asks the platform which version is the current one.</summary>
         public void CheckRelease()
         {
@@ -66,7 +81,15 @@ namespace LifeVerse.Unity.UI
             if (!Updating.Busy)
             {
                 Updating.Describe(UpdateInfo.Required, UpdateInfo.Current, UpdateInfo.Release.Latest, UpdateInfo.Release.Notes, UpdateInfo.Required ? () => QuitGame() : CloseUpdate);
-                if (UpdateInfo.CanDownload) Updating.Offer("Atualizar agora", () => StartCoroutine(UpdateNow()));
+                if (UpdateInfo.CanDownload)
+                {
+                    Updating.Offer("Atualizar agora", () => StartCoroutine(UpdateNow()));
+                    if (AttemptDidNotInstall())
+                    {
+                        Updating.Say("A última tentativa não instalou a versão " + UpdateInfo.Release.Latest + ". Tente de novo e responda Sim quando o Windows pedir permissão. Se não der certo, baixe pelo navegador e instale.", true);
+                        Updating.OfferBrowser(UpdateInfo.Release.HasSafeDownloadLink ? () => UpdateInfo.OpenDownload() : (Action)null);
+                    }
+                }
                 else if (UpdateInfo.Release.HasSafeDownloadLink) { Updating.Say("Esta versão é baixada pelo navegador."); Updating.OfferBrowser(() => UpdateInfo.OpenDownload()); }
                 else Updating.Say("O endereço da atualização ainda não foi publicado. Tente de novo mais tarde.", true);
             }
@@ -92,15 +115,15 @@ namespace LifeVerse.Unity.UI
                 Updating.OfferBrowser(UpdateInfo.Release.HasSafeDownloadLink ? () => UpdateInfo.OpenDownload() : (Action)null); yield break;
             }
             if (checksum.Length == 0) { Updating.Ready(result.Message + " Pressione para abrir o instalador."); Updating.Offer("Abrir o instalador", () => Install(result.Path)); yield break; }
-            Updating.Working("Instalando… o jogo vai fechar e abrir de novo.", 1f);
+            Updating.Working("Responda Sim quando o Windows pedir permissão. O jogo fecha, instala e abre de novo.", 1f);
             yield return new WaitForSecondsRealtime(1.2f);
             Install(result.Path);
         }
 
         private void Install(string path)
         {
-            if (StartInstaller(path)) { QuitGame(); return; }
-            Updating.Failed("Não foi possível abrir o instalador. Ele está em " + path); Updating.Offer("Tentar de novo", () => Install(path));
+            if (StartInstaller(path)) { NoteAttempt(); QuitGame(); return; }
+            Updating.Failed("A atualização não começou: é preciso responder Sim quando o Windows pedir permissão. O instalador está em " + path); Updating.Offer("Tentar de novo", () => Install(path));
         }
 
         /// <summary>Waits a little for the first answer about versions, so an old game does not slip in before it arrives.</summary>

@@ -31,6 +31,8 @@ namespace LifeVerse.Unity.Tests.EditMode
         {
             var file = Path.Combine(Path.GetTempPath(), "LifeVerse-Setup-0.7.1.exe"); var start = UpdateDownloader.InstallerStart(file); Assert.IsTrue(start.UseShellExecute, "Windows asks for permission itself"); Assert.AreEqual(file, start.FileName);
             foreach (var word in new[] { "/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/RELAUNCH=1" }) StringAssert.Contains(word, start.Arguments);
+            Assert.AreEqual("", start.Verb, "the installer asks for the permission itself: the \"runas\" verb started nothing from inside the game");
+            StringAssert.Contains("/LOG=\"" + UpdateDownloader.LogOf(file) + "\"", start.Arguments);
             Assert.IsFalse(UpdateDownloader.Install(Path.Combine(Path.GetTempPath(), "nao-existe-" + Guid.NewGuid() + ".exe")));
         }
 
@@ -69,6 +71,14 @@ namespace LifeVerse.Unity.Tests.EditMode
                 var refused = Wait(() => UpdateDownloader.DownloadAsync("http://example.com/x.exe", "", folder)); Assert.IsFalse(refused.Ok);
             }
             finally { listener.Stop(); try { Directory.Delete(folder, true); } catch (IOException) { } }
+        }
+
+        [Test]
+        public void InstallersAreKeptWhereWindowsRunsThemNormally()
+        {
+            var folder = UpdateDownloader.DefaultFolder;
+            StringAssert.StartsWith(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData) + Path.DirectorySeparatorChar, folder);
+            StringAssert.DoesNotContain("locallow", folder.ToLowerInvariant(), "a program kept there runs with low integrity and cannot install anything");
         }
 
         [Test]

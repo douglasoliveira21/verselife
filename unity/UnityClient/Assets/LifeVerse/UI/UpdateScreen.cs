@@ -39,7 +39,7 @@ namespace LifeVerse.Unity.UI
             Leave = UiKit.Button("Sair do jogo", () => _leave?.Invoke()); Leave.name = "update-leave"; buttons.Add(Leave); buttons.Add(UiKit.Spacer());
             Browser = UiKit.Button("Baixar pelo navegador", () => _browser?.Invoke()); Browser.name = "update-browser"; buttons.Add(Browser);
             Primary = UiKit.Button("Atualizar agora", Press, "lv-btn-primary"); Primary.name = "update-now"; Primary.AddToClassList("lv-update-now"); buttons.Add(Primary);
-            _hint = Words("lv-small", "lv-dim"); _hint.text = "O Windows pede a sua permissão para instalar. O jogo fecha e abre de novo sozinho."; card.Add(_hint);
+            _hint = Words("lv-small", "lv-dim"); _hint.text = "O Windows pede a sua permissão para instalar. Depois, o jogo abre de novo sozinho."; card.Add(_hint);
             Show(_meter, false); Show(Browser, false); Show(_status, false);
         }
 

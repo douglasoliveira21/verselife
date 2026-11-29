@@ -734,6 +734,10 @@ namespace LifeVerse.Unity.Server
                 app.Updating.Describe(false, "0.7.0", "0.9.0", "", app.CloseUpdate); app.CheckRelease(); yield return Until(() => app.UpdateInfo.Status == LifeVerse.Shared.Updates.UpdateStatus.Available && app.Login.InstallShown, "uma versão opcional é só um aviso");
                 Expect(!app.UpdateShown, "a versão opcional não cobre a entrada"); app.OpenUpdate(); Expect(app.UpdateShown && !app.Updating.Required && app.Updating.Leave.text == "Depois" && app.Updating.TitleText.Contains("disponível"), "aberta pela pessoa, a tela deixa para depois"); _checks++; yield return Snap("ui-update-optional");
                 app.CloseUpdate(); Expect(!app.UpdateShown, "\"Depois\" fecha a tela");
+                // the installer ran but the same version is still waiting: the person is told, instead of going round in silence; and without the permission the game stays open
+                app.OpenUpdate(); Expect(app.Updating.Status.Contains("não instalou") && app.Updating.Browser.style.display == UnityEngine.UIElements.DisplayStyle.Flex, "uma tentativa que não instalou é dita, com o navegador como saída: " + app.Updating.Status); _checks++;
+                app.StartInstaller = path => false; app.Updating.Press(); yield return Until(() => app.Updating.Status.Contains("não começou"), "sem a permissão do Windows o jogo continua aberto: " + app.Updating.Status, 20f);
+                Expect(upQuits == 1 && app.Updating.Primary.text == "Tentar de novo", "o jogo não fecha sem o instalador ter começado"); _checks++; app.CloseUpdate();
                 try { System.IO.Directory.Delete(upFolder, true); } catch (System.IO.IOException) { }
             }
             app.UpdateInfo.Apply(200, "{\"latest\":\"0.9.0\",\"minimum\":\"0.1.0\"}"); Expect(!app.UpdateInfo.Required && app.UpdateInfo.Status == LifeVerse.Shared.Updates.UpdateStatus.Available, "com o mínimo abaixo da versão a entrada é liberada"); _checks++;
@@ -790,6 +794,8 @@ namespace LifeVerse.Unity.Server
                 var gndInputSettings = UnityEngine.InputSystem.InputSystem.settings; var gndOldEditorInput = gndInputSettings.editorInputBehaviorInPlayMode; var gndOldBackgroundInput = gndInputSettings.backgroundBehavior;
                 gndInputSettings.editorInputBehaviorInPlayMode = UnityEngine.InputSystem.InputSettings.EditorInputBehaviorInPlayMode.AllDeviceInputAlwaysGoesToGameView; gndInputSettings.backgroundBehavior = UnityEngine.InputSystem.InputSettings.BackgroundBehavior.IgnoreFocus;
                 var gndPointer = UnityEngine.InputSystem.InputSystem.AddDevice<UnityEngine.InputSystem.Mouse>();
+                // the computer's own mouse stays out of these steps: moved by whoever is at it, it took the pointer away between a press and its answer
+                var gndRealMice = UnityEngine.InputSystem.InputSystem.devices.OfType<UnityEngine.InputSystem.Mouse>().Where(m => m != gndPointer && m.enabled).ToList(); foreach (var real in gndRealMice) UnityEngine.InputSystem.InputSystem.DisableDevice(real);
                 void Pointer(Vector2 at, bool left, bool right)
                 {
                     var gndState = new UnityEngine.InputSystem.LowLevel.MouseState { position = at }; if (left) gndState = gndState.WithButton(UnityEngine.InputSystem.LowLevel.MouseButton.Left); if (right) gndState = gndState.WithButton(UnityEngine.InputSystem.LowLevel.MouseButton.Right);
@@ -803,6 +809,13 @@ namespace LifeVerse.Unity.Server
                     var gndOffset = LifeVerse.Shared.Gameplay.RadialMath.LabelPosition(at, gndRadial.Slices.Count, (LifeVerse.Unity.UI.RadialMenu.Inner + LifeVerse.Unity.UI.RadialMenu.Outer) / 2f);
                     var gndScale = app.Ui.Panel.scale; var gndScreen = new Vector2((gndRadial.Centre.x + gndOffset.X) * gndScale, Screen.height - (gndRadial.Centre.y + gndOffset.Y) * gndScale);
                     Pointer(gndScreen, false, false); yield return null; yield return null; Pointer(gndScreen, true, false); yield return null; yield return null; Pointer(gndScreen, false, false); yield return new WaitForSeconds(.4f);
+                    // with the window of the game behind another one, Unity hands the interface no pointer: the same press, at the same place, is then given to the menu itself
+                    if (gndRadial.IsOpen && !Application.isFocused)
+                    {
+                        Console.WriteLine("event=ground_menu_press window=behind");
+                        using (var press = UnityEngine.UIElements.PointerDownEvent.GetPooled(new Event { type = EventType.MouseDown, button = 0, mousePosition = gndRadial.Centre + new Vector2(gndOffset.X, gndOffset.Y) })) { press.target = gndRadial; gndRadial.SendEvent(press); }
+                        yield return new WaitForSeconds(.4f);
+                    }
                 }
                 stub.Routes["GET /api/v1/worlds/islands/" + app.Island + "/land"] = "{\"parcels\":[]}";
                 yield return new WaitForSeconds(.5f); yield return RightClick();
@@ -820,7 +833,7 @@ namespace LifeVerse.Unity.Server
                 Pointer(gndGroundAt, true, false); yield return new WaitForSeconds(.6f); Pointer(gndGroundAt, false, false); yield return new WaitForSeconds(.3f);
                 Expect(app.TerrainTools.Refusals == gndRefusals + 1, "sem permissão, um clique explica o motivo na tela, uma vez só: " + (app.TerrainTools.Refusals - gndRefusals)); _checks++;
                 app.TerrainTools.IslandEditorOverride = null; app.ToggleTerrain(); app.TerrainPanel?.Close();
-                UnityEngine.InputSystem.InputSystem.RemoveDevice(gndPointer); gndInputSettings.editorInputBehaviorInPlayMode = gndOldEditorInput; gndInputSettings.backgroundBehavior = gndOldBackgroundInput;
+                UnityEngine.InputSystem.InputSystem.RemoveDevice(gndPointer); foreach (var real in gndRealMice) UnityEngine.InputSystem.InputSystem.EnableDevice(real); gndInputSettings.editorInputBehaviorInPlayMode = gndOldEditorInput; gndInputSettings.backgroundBehavior = gndOldBackgroundInput;
             }
 
             // pictures for a profile, a group and an island: sent from this computer, saved where the search reads them from
