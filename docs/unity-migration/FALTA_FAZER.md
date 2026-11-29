@@ -353,12 +353,15 @@ Pedido em 8 fases. Estado atual, problemas, os 55 estados, recursos gratuitos e 
 
 **Fase 2 (andar, correr, direções, giros, pés, sentar no chão) feita, só no jogo, não publicada:** [relatório, vídeo e medições](../locomocao-atmosfera/FASE-2.md).
 
+**Fase 3 (pulos, quedas, aterrissagens, som, poeira, câmera opcional) feita, só no jogo, não publicada:** [relatório e vídeo](../locomocao-atmosfera/FASE-3.md).
+
 **Falta:**
+- Ouvir o baque e sentir a câmera numa sessão real; som por tipo de chão; respingo na água.
 - Outros jogadores verem andar de costas e de lado: o protocolo precisa enviar a direção do corpo (publicar jogo **e** servidor de ilha juntos).
 - Animações que melhorariam: corrida de costas, passos laterais, giros no lugar, partida e parada (lista do Mixamo no relatório).
 - Deslizamento nas trocas bruscas (andar para correr, de costas para o lado, giro de 180°).
 - Benchmark de FPS com corpos completos no jogo montado.
-- Fases 3 em diante: pulos e quedas, agachar e assentos, voo, rede, horário da ilha, céu, sol, lua, desempenho e validação.
+- Fases 4 em diante: agachar e assentos (com o protocolo novo), voo, rede, horário da ilha, céu, sol, lua, desempenho e validação.
 
 ## 6. Build, distribuição e CI
 

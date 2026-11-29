@@ -778,3 +778,8 @@ A pedido do dono, a interface do cliente Unity **deixou de imitar a do Godot** e
 - **Verificado:** EditMode 303/303; autoteste do mundo no editor com janela (406); vídeo antes e depois e medições em `docs/locomocao-atmosfera/fase-2/` (pé em movimento contínuo: de 1,2–4,7 para até 0,02 m/s; quadril sentado de 0,50 para 0,11 m); 24 corpos completos +0,4 a 0,7 ms de processador.
 - **Não verificado:** jogo montado, FPS com corpos completos, verificação ao vivo, outra pessoa jogando. **Pior que antes:** deslizamento no instante de andar para correr (2,25 contra 1,10 m/s).
 
+### Feito: pulos e quedas, Fase 3 (30/11/2026, branch `locomocao-atmosfera`, não publicado)
+- **Feito:** pose no ar pela velocidade e altura (impulso, recolhida, flutuação, queda livre, pernas para o chão); aterrissagem leve, média e forte com os pés no chão; baque sintetizado; poeira; afundamento opcional da câmera (opção nova); pés voltam ao lugar depois de parar ou pousar. Física, servidor e protocolo iguais.
+- **Verificado:** EditMode 308/308; autoteste do mundo no editor com janela (407); vídeo antes e depois em `docs/locomocao-atmosfera/fase-3/`.
+- **Não verificado:** jogo montado, som e câmera numa sessão real, FPS, outra pessoa no servidor real.
+

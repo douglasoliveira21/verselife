@@ -1,0 +1,5 @@
+event=locomotion_air name=pulo-parado air_s=1.03 landing=Soft impact_ms=5.18 hips_lowest_before_m=0.992 hips_lowest_after_m=0.868 dust=0 puffs=0 first_frame=0
+event=locomotion_air name=pulo-correndo air_s=1.03 landing=Soft impact_ms=5.18 hips_lowest_before_m=0.903 hips_lowest_after_m=0.887 dust=0 puffs=0 first_frame=72
+event=locomotion_air name=queda-2m air_s=0.70 landing=Medium impact_ms=6.95 hips_lowest_before_m=0.990 hips_lowest_after_m=0.718 dust=16 puffs=1 first_frame=150
+event=locomotion_air name=queda-12m air_s=1.53 landing=Hard impact_ms=15.32 hips_lowest_before_m=0.990 hips_lowest_after_m=0.521 dust=34 puffs=2 first_frame=216
+event=locomotion_shots result=done frames=318
