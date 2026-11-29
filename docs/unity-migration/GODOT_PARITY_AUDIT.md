@@ -701,3 +701,9 @@ A pedido do dono, a interface do cliente Unity **deixou de imitar a do Godot** e
 - **Verificado:** EditMode 291/291; autoteste do mundo 399, aprovado, com fotos; verificação ao vivo no PostgreSQL local, 35 passos sem falha.
 - **Observado:** três execuções do autoteste pararam nos passos que simulam o mouse no chão (menu do botão direito e edição do terreno), antes das telas alteradas, e passaram nas seguintes; causa não confirmada.
 - **Não verificado:** uso à mão, texto grande, contraste alto, imagens reais grandes ou WebP, jogo compilado e produção.
+
+### Feito: atualização automática do jogo (28/11/2026)
+- **Feito:** publicação do instalador pelo `/admin` em partes (`ClientReleaseStore`, sem migração), download pela própria API, recusa de instalador com número trocado; tela obrigatória ou opcional na entrada, que reconfere a cada minuto, baixa fora da linha principal, confere o SHA-256, executa o instalador em silêncio e fecha o jogo; instalador que reabre o jogo e grava a versão no arquivo. [Passo a passo](../UPDATES.md).
+- **Mudou um teste:** a configuração de fábrica deixou de precisar ter a mesma versão do cliente; agora só não pode exigir uma maior.
+- **Verificado:** API 2.672 de 2.672 no PostgreSQL local; EditMode 293/293; autoteste do mundo 404, aprovado, com fotos; verificação ao vivo no PostgreSQL local, 35 passos; painel usado num navegador contra uma API local descartável (20 MB em partes, publicação e resposta da rota); Inno Setup 6.7.4 compilou o script e a API leu a versão 0.7.1 do instalador de teste.
+- **Não verificado:** instalador executado (nenhuma instalação ou atualização real); jogo compilado; produção, proxy do Easypanel e MinIO com arquivo grande; envio de um arquivo real de ~100 MB.

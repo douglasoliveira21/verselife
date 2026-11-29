@@ -305,6 +305,17 @@ Aprovado pelo dono e aplicado no Perfil, em **Gerenciamento da ilha · Geral** e
 - as fotos são carregadas no tamanho enviado (até 8 MB cada): uma grade com muitas fotos grandes gasta bastante memória de vídeo; reduzir ao receber resolveria;
 - terrenos (lotes) sem foto na busca: pede mudança na API (`SearchIndexer.ApplyParcelsAsync`) e deploy, fora do pedido.
 
+## 5.7. Atualização automática do jogo (feita em 28/11/2026; falta implantar e publicar)
+
+Pedido do dono: publicar uma versão só enviando o `.exe`, com tela obrigatória para quem já tem o jogo. Feito no código: aba **Versão do jogo** no `/admin`, API que guarda e entrega o instalador (sem migração), tela de atualização que baixa, confere, instala e reabre, e `build-unity-client.ps1 -Version`. [Passo a passo](../UPDATES.md).
+
+**Falta:**
+- implantar a API (com `ClientRelease__PublicBaseUrl`), gerar a `0.7.1` e publicá-la;
+- **nunca foi feita uma atualização de verdade** (instalador executado sobre um jogo instalado, com a permissão do Windows): testar num computador antes de publicar como obrigatória;
+- assinar o instalador (Controle de Aplicativo Inteligente);
+- entrar no painel `/admin` ainda pede o token de acesso colado à mão;
+- apagar instaladores antigos do armazenamento; a API não recusa o login de versões antigas.
+
 ## 6. Build, distribuição e CI
 
 - **IL2CPP nunca verificado:** falta o Visual Studio C++ nesta máquina.

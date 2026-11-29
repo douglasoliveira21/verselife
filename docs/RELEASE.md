@@ -6,6 +6,10 @@ O cliente é empacotado por `scripts/build-unity-client.ps1` (ver `RELEASES.md`)
 
 O instalador Windows está preparado em `installer/LifeVerse.iss` para Inno Setup, com diretório configurável, atalhos, desinstalação e preservação de configurações em `%LOCALAPPDATA%`.
 
+## Atualizações
+
+Versões novas são publicadas pelo painel `/admin` e instaladas pelo próprio jogo: [UPDATES.md](UPDATES.md).
+
 ## Critério de lançamento
 
 Esta fase não declara prontidão pública sem servidor oficial, testes de instalação/atualização e carga executados. O ambiente atual não possui Docker/servidores oficiais, portanto esses itens permanecem bloqueados e devem ser executados no pipeline de release autorizado.

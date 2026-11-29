@@ -22,3 +22,4 @@ Página única em `https://<api>/admin` (a página não guarda segredo: você di
 - **Ilhas** (suspender e reativar), **Moderação** (decidir denúncias) e **Economia** (leva para `/admin/economia`).
 
 Ninguém bloqueia a si mesmo. Enviar dinheiro cria a carteira se a pessoa ainda não tinha e manda um aviso a ela ("Crédito da administração").
+- **Versão do jogo** (`/api/v1/admin/releases`): envia o instalador do jogo em partes, publica como atualização obrigatória ou opcional, ou retira a publicação; fica na auditoria. Ver [UPDATES.md](UPDATES.md).
