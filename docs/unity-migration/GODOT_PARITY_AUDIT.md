@@ -684,3 +684,8 @@ A pedido do dono, a interface do cliente Unity **deixou de imitar a do Godot** e
 - **Feito (opção B aprovada):** tabela `inventory.asset_version_parts` (migração `Phase106AssetVersionParts`), envio, cotação, download por nível, manifesto, cota e regra de arquivo repetido; regras em `shared/Building/ModelLevels.cs`; a janela envia os níveis e o mundo usa o nível pela distância. [Detalhes](../design/asset-upload-lod-format.md).
 - **Verificado:** API com PostgreSQL local, 2.647 de 2.648 (o restante, teste de carga de scripts, passa sozinho); EditMode 287/287; autoteste do mundo 391 com fotos; verificação ao vivo sobre PostgreSQL, 35 passos. Das bibliotecas da Unity, só a `LifeVerse.Shared.dll` foi recompilada (passos do `build-plugins.ps1` um a um).
 - **Não verificado:** produção (não implantado), migração sobre os dados de produção, jogo gerado, downloads pela internet, ilha com muitos modelos distantes.
+
+### Deploy da Fase 4 na produção (28/11/2026)
+- **Feito:** o dono implantou a API (commits até `b4c79c2`).
+- **Verificado de fora, sem conta, às 23:27 UTC:** `/health` `Healthy`; `/openapi/v1.json` com `levels` na cotação (versão nova, que aplica a migração antes de atender); envio, cotação, download por nível e manifesto respondem 401 sem sessão; a lista de ilhas Unity responde com as três ilhas oficiais suspensas.
+- **Não verificado:** nada com sessão: envio, download e níveis numa ilha; entrar numa ilha; o conteúdo da tabela nova.

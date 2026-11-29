@@ -18,7 +18,7 @@ Fase 1 (pesquisa e auditoria), 28/11/2026. A fase não implementou nada nem alte
 
 ## Resumo
 
-144 linhas. Das 21 implementadas, 17 são da Fase 4 (28/11/2026) e estão só no código, sem implantação nem jogo gerado; as 4 anteriores são do servidor, implantado em 28/11/2026. Nenhuma passou pela fase de validação.
+144 linhas. Das 21 implementadas, 17 são da Fase 4 (28/11/2026) e têm a API implantada em 28/11/2026 e o jogo só no código, sem instalador; as 4 anteriores são do servidor, implantado no mesmo dia. Nenhuma passou pela fase de validação.
 
 | Área | Existente | Parcial | Ausente | Bloqueado | Extensão | Não aplicável | Implementado |
 |---|---|---|---|---|---|---|---|
@@ -74,8 +74,8 @@ Os dados de produção ainda não foram conferidos para o achado 1.
 
 | Funcionalidade | Localização no Second Life | Comportamento original | Existe no LifeVerse | Implementação necessária | Dependências | Estado | Evidência |
 |---|---|---|---|---|---|---|---|
-| Quatro níveis High, Medium, Low, Lowest | aba Level of Detail | Uma linha por nível | Sim: guardados com a versão do modelo | Implantar | API e banco | Implementado | `B/Modules/Assets/AssetLevels.cs`, `shared/Building/ModelLevels.cs` |
-| Carregar arquivo por nível | `lod_file_*`, `lod_browse_*` | Cada nível aceita um arquivo | Sim | Implantar | Formato do asset (D4) | Implementado | `U/UI/Upload/ModelUploadWindow.Send.cs`, `B/Modules/Assets/Uploads/UploadStores.cs` |
+| Quatro níveis High, Medium, Low, Lowest | aba Level of Detail | Uma linha por nível | Sim: guardados com a versão do modelo | Instalador novo | API e banco | Implementado | `B/Modules/Assets/AssetLevels.cs`, `shared/Building/ModelLevels.cs` |
+| Carregar arquivo por nível | `lod_file_*`, `lod_browse_*` | Cada nível aceita um arquivo | Sim | Instalador novo | Formato do asset (D4) | Implementado | `U/UI/Upload/ModelUploadWindow.Send.cs`, `B/Modules/Assets/Uploads/UploadStores.cs` |
 | Gerar: automático, preciso, solto | `lod_source_*` (meshoptimizer, `llmodelpreview.cpp:46`) | Três modos de simplificação | Parcial: agrupamento de vértices, só a partir de 3.000 triângulos, sem pesos de pele | Simplificador por colapso de arestas, com atributos | D3 | Bloqueado | `U/World/MeshSimplifier.cs:11-22` |
 | Usar o nível de cima | "Use LoD above" | Disponível menos no High | Sim, na janela | Guardar com os níveis | LODs | Implementado | `U/UI/Upload/ModelUploadWindow.Model.cs` |
 | Limite por triângulos ou por erro | `lod_mode_*`, `lod_triangle_limit_*`, `lod_error_threshold_*` | Passo 10; erro até 100 | Não | Alimentar o simplificador | D3 | Bloqueado | `S/floater_model_preview.xml` |
@@ -83,7 +83,7 @@ Os dados de produção ainda não foram conferidos para o achado 1.
 | Tabela por nível (triângulos, vértices, estado) | `*_triangles`, `*_vertices`, `*_status` | Atualiza após cada geração | Sim | — | LODs | Implementado | `U/UI/Upload/ModelUploadWindow.Model.cs` |
 | Colunas de submeshes e materiais por nível | — | Não mostra | Não | Colunas extras | D8 | Extensão exclusiva do LifeVerse | `S/floater_model_preview.xml` |
 | Pesos de pele em níveis gerados | `llmodelpreview.cpp:2131` | Copia os pesos do ponto mais próximo | Não | Preservar ou transferir pesos | D3 | Bloqueado | `U/World/MeshSimplifier.cs` |
-| Conferir materiais entre níveis | `lod_status_message_text` | Erro quando os níveis não batem | Sim: na janela e no servidor, pela mesma regra | Implantar | LODs | Implementado | `shared/Building/ModelLevels.cs` |
+| Conferir materiais entre níveis | `lod_status_message_text` | Erro quando os níveis não batem | Sim: na janela e no servidor, pela mesma regra | Instalador novo | LODs | Implementado | `shared/Building/ModelLevels.cs` |
 | LOD em jogo | motor do visualizador | Escolhe pela distância e tamanho | Sim: o nível guardado pela distância; sem níveis, a malha leve feita em jogo | O Alto ainda é sempre baixado | LODs, distribuição | Implementado | `U/World/WorldObjects.Levels.cs` |
 
 ## 4. Física
@@ -219,7 +219,7 @@ Os dados de produção ainda não foram conferidos para o achado 1.
 | Cotas por pessoa e por tipo | limites do serviço | — | Parcial: cota total (100 GB) e limites por tipo no código | Configuráveis | D6 | Parcial | `B/Modules/Inventory/InventoryStorage.cs:21-23` |
 | Limpeza de temporários e contagem de referências | servidor | — | Parcial: verificação de integridade do inventário; objetos órfãos não são apagados | Rotina de limpeza | D10 | Parcial | `B/Modules/Inventory/ItemRightsEndpoints.cs:67-69` |
 | Validação autoritativa de arquivos maliciosos | servidor | — | Parcial: estrutura de PNG, JPEG, WebP, WAV, Ogg, MP3 e glTF; sem referências externas | Decodificar de fato, testar bombas de descompressão e profundidade | — | Parcial | `B/Modules/Assets/AssetStorage.cs:41-63`, `B/Modules/Assets/GltfStructure.cs` |
-| Limite de frequência de envios | servidor | — | Sim: 120 por minuto por pessoa, configurável | Implantar | Deploy | Implementado | `B/Program.cs`, `B/Infrastructure/RateLimitSettings.cs` |
+| Limite de frequência de envios | servidor | — | Sim: 120 por minuto por pessoa, configurável | Instalador novo | Deploy | Implementado | `B/Program.cs`, `B/Infrastructure/RateLimitSettings.cs` |
 | Cobrança, reserva, estorno, histórico, idempotência | taxa por envio | Cobra ao enviar | Sim, com todos os preços em zero | Implantar; definir valores depois das janelas | Deploy | Implementado | `B/Modules/Assets/Uploads/UploadService.cs` |
 | Preços, isenções, gratuidade, limites por conta | assinatura define as taxas | — | Parcial: preços na configuração; sem isenções nem limites por conta | Valores seus; isenções | D1 | Parcial | `B/Modules/Assets/Uploads/UploadPrices.cs` |
 | Moderação antes de disponibilizar | denúncia posterior | — | Parcial: marca "pending" mas o asset já fica pronto | Decidir a regra | D8 | Parcial | `B/Modules/Assets/AssetEndpoints.cs:36` |

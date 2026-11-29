@@ -23,7 +23,7 @@
 
 - GLB, glTF com os arquivos ao lado e COLLADA, lidos em execução, com recusa explicada.
 - Prévia 3D real: girar, aproximar e deslocar (mouse e teclado), centralizar, restaurar, três iluminações, grade, eixos, texturas, arestas, colisor, esqueleto, pesos de pele, nível mostrado e poses do jogo (o modelo como corpo, ou vestido no corpo do jogo). Tudo é destruído ao fechar.
-- Quatro níveis: arquivo por nível ou "usar o de cima", com triângulos, vértices e conferência contra o Alto. Os níveis com arquivo são **enviados, guardados e usados no mundo pela distância** ([formato e limites](../../asset-upload-lod-format.md); falta implantar). Normais calculadas de novo por ângulo.
+- Quatro níveis: arquivo por nível ou "usar o de cima", com triângulos, vértices e conferência contra o Alto. Os níveis com arquivo são **enviados, guardados e usados no mundo pela distância** ([formato e limites](../../asset-upload-lod-format.md); API implantada em 28/11/2026, falta o instalador). Normais calculadas de novo por ângulo.
 - Materiais: superfícies, imagens com miniatura, formato, dimensões e tamanho; trocar ou tirar uma imagem; enviar sem texturas. O arquivo do computador não é alterado.
 - Rigging: juntas, nomes reconhecidos, as mesmas verificações do servidor; com "Incluir pesos de pele", o envio vai para o avatar.
 - Preço pedido antes; qualquer mudança pede de novo; o valor cobrado nunca passa do mostrado. Depois de enviar, "Colocar na ilha".
@@ -41,7 +41,7 @@
 
 ## Diferenças para o protótipo aprovado e para o original
 
-- **Níveis menores:** não entram no preço. Com a API de hoje na produção (sem os níveis), só o Alto é enviado e a janela avisa.
+- **Níveis menores:** não entram no preço. Numa API sem os níveis, só o Alto é enviado e a janela avisa.
 - **Passo 1 da física** lista as colisões que a plataforma tem (malha, caixa, convexa, nenhuma) e diz o que cada uma faz hoje no mundo.
 - **Escala:** começa em 1 (medidas do arquivo), ajustada só quando a maior medida sai de 0,1 a 64 m. Antes a janela sugeria 2 m.
 - **Colocar na ilha** passou a ser um segundo clique, depois do envio.

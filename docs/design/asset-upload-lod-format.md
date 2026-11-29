@@ -1,6 +1,6 @@
 # Níveis de detalhe: um arquivo por nível (opção B, aprovada)
 
-28/11/2026, Fase 4. **A opção B foi aprovada pelo dono em 28/11/2026 e está implementada no código. Nada foi implantado:** a produção continua guardando só o nível Alto até a API ser reimplantada. A seção "Implementado" diz o que saiu diferente e o que ficou de fora.
+28/11/2026, Fase 4. **A opção B foi aprovada pelo dono em 28/11/2026, implementada e a API implantada por ele no mesmo dia** (conferida de fora às 23:27 UTC). Os jogadores só enviam e veem níveis com um jogo gerado a partir desta versão. A seção "Implementado" diz o que saiu diferente e o que ficou de fora.
 
 ## O que existia antes
 
@@ -99,11 +99,11 @@ Fora desta entrega:
 - Pacotes `.zip` e novas versões publicadas pela janela de versões não levam níveis.
 - Um modelo cuja lista a ilha ainda não anunciou usa a malha leve feita em jogo até a próxima releitura (de 15 em 15 segundos).
 
-## Implantação (pede a sua autorização)
+## Implantação
 
-1. Commit e push. O deploy da API **aplica a migração sozinho** ao subir.
-2. Um jogo antigo continua funcionando com a API nova; um jogo novo com a API antiga envia só o Alto e avisa.
-3. Gerar e distribuir o instalador novo, quando quiser.
+1. Feito em 28/11/2026: commit, push e deploy da API, que aplica a migração ao subir.
+2. Um jogo antigo continua funcionando com a API nova.
+3. Falta gerar e distribuir o instalador novo.
 
 ## Decisões ainda abertas
 
