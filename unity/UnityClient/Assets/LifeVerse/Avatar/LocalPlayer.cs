@@ -163,7 +163,7 @@ namespace LifeVerse.Unity.Avatar
             if (Follow != null)
             {
                 var h = Follow.Yaw * Mathf.Deg2Rad; var strafe = State.VelocityX * Mathf.Cos(h) + State.VelocityZ * Mathf.Sin(h);   // the part of the velocity along the camera's right
-                Follow.Follow(shown, Mathf.Sqrt(State.VelocityX * State.VelocityX + State.VelocityZ * State.VelocityZ), State.Grounded, strafe);
+                Follow.Follow(shown, Mathf.Sqrt(State.VelocityX * State.VelocityX + State.VelocityZ * State.VelocityZ), State.Grounded, strafe, Follow.FirstPerson && view != null ? view.EyeOffset() : null);
             }
         }
 

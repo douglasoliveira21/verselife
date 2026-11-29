@@ -119,10 +119,12 @@ namespace LifeVerse.Unity.Avatar
             inContent = Matrix4x4.identity; return false;
         }
 
-        /// <summary>The head (with the neck that carries it and what is worn there) shrunk to a speck where it stands, so the camera inside it sees the rest of the body.</summary>
+        /// <summary>The head (and what is worn on it) shrunk to a speck where it stands, so the camera in its place sees the rest of the body. The neck stays: shrinking it pulled the top of the chest into a dome right under the eyes.</summary>
         public bool HeadHidden { get; private set; }
         private Vector3 _headWas = Vector3.one;
-        private Bone TopOfHead => _byName.TryGetValue("neck", out var neck) ? neck : _byName.TryGetValue("head", out var head) ? head : null;
+        private Bone TopOfHead => _byName.TryGetValue("head", out var head) ? head : null;
+        /// <summary>How high the body is drawn above where its animation puts it (metres), reached gently: a swimmer's stroke keeps the head out of the water.</summary>
+        public float Lift; private float _lifted;
 
         public void HideHead(bool hidden)
         {
@@ -130,7 +132,7 @@ namespace LifeVerse.Unity.Avatar
             if (hidden) { _headWas = bone.T.localScale; bone.T.localScale = Vector3.one * .001f; } else bone.T.localScale = _headWas;
         }
 
-        /// <summary>The size of the bone the head hangs from (for the tests).</summary>
+        /// <summary>The size of the head bone (for the tests).</summary>
         public float HeadSize => TopOfHead is { } bone ? bone.T.localScale.x : 1f;
 
         /// <summary>How much the legs grew (metres) after <see cref="ApplyShape"/>, the body lifted by the same so the feet stay on the ground.</summary>
@@ -227,6 +229,7 @@ namespace LifeVerse.Unity.Avatar
                 var offset = _current.SampleHipsOffset(_time, _loops); hipsOffset = new Vector3(0f, offset.Y, 0f);
             }
             else { deltas = Procedural(pose, headPitch); hipsOffset = new Vector3(0f, -pose.Drop / Mathf.Max(_unit, 1e-4f), 0f); }
+            _lifted = Mathf.MoveTowards(_lifted, Lift, delta * 1.5f); hipsOffset.y += _lifted / Mathf.Max(_unit, 1e-4f);
             Apply(deltas, hipsOffset); _gesture = gesture; _motion = motion; _fingers.Apply(side => HandShape.For(_motion, _gesture, side, HoldsHand != null && HoldsHand(side)), delta);
         }
 

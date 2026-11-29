@@ -36,6 +36,8 @@ Shader "LifeVerse/Ocean"
             TEXTURE2D(_NormalB); SAMPLER(sampler_NormalB);
             TEXTURE2D(_FoamNoise); SAMPLER(sampler_FoamNoise);
             TEXTURE2D(_LVCloudMap); SAMPLER(sampler_LVCloudMap);
+            TEXTURE2D(_LVGround); SAMPLER(sampler_LVGround);
+            float4 _LVGroundMap;   // published by TerrainView: half the width of the island, texels per side (0: no island)
             CBUFFER_START(UnityPerMaterial)
                 float _WaveTime;
                 float _Detail;
@@ -116,7 +118,15 @@ Shader "LifeVerse/Ocean"
                     }
                     else foam = (1.0 - smoothstep(0.0, 2.0, depth)) * 0.85;
                     foam += (1.0 - smoothstep(0.0, 0.25, depth)) * 0.6;
-                    foam = saturate(foam);
+                    // foam is where the ground comes near the surface: what is only close below it in deep water (somebody swimming) is not a shore
+                    float deep = 0.0;
+                    if (_LVGroundMap.x > 0.0)
+                    {
+                        float2 uv = saturate((at + _LVGroundMap.x) / (2.0 * _LVGroundMap.x)) * ((_LVGroundMap.y - 1.0) / _LVGroundMap.y) + 0.5 / _LVGroundMap.y;
+                        float water = absolute.y - SAMPLE_TEXTURE2D_LOD(_LVGround, sampler_LVGround, uv, 0).r;
+                        deep = smoothstep(0.8, 1.3, water);
+                    }
+                    foam = saturate(foam * (1.0 - deep));
                     body = lerp(body, SRGBToLinear(float3(0.95, 0.98, 1.0)), foam);
                     body = lerp(body, SRGBToLinear(float3(0.74, 0.86, 0.97)), smoothstep(500.0, 1600.0, distance01) * 0.85);
                     body *= lerp(0.07, 1.0, _LVDay);
@@ -137,7 +147,11 @@ Shader "LifeVerse/Ocean"
                     float F = 0.048 + 0.952 * pow(1.0 - LdotH, 5.0);
                     float Vis = 0.25 / max(LdotH * LdotH * (rough + 0.5), 0.05);
                     colour += _LVSunLight.rgb * min(D * Vis * F * PI, 20.0) * NdotL;
-                    alpha = saturate(lerp(0.55, 0.98, depth01) + foam) * horizonFade;
+                    alpha = saturate(lerp(0.55, 0.98, depth01) + foam);
+                    // something just under the surface of deep water (an arm, a leg) is seen through it, darker the farther down, not painted as turquoise shallows
+                    float submerged = deep * (1.0 - smoothstep(0.5, 2.0, depth));
+                    colour = lerp(colour, colour * float3(0.25, 0.35, 0.55), submerged);
+                    alpha = lerp(alpha, lerp(0.3, 0.8, saturate(depth / 1.5)), submerged) * horizonFade;
                 }
                 else
                 {

@@ -464,7 +464,7 @@ namespace LifeVerse.Unity.Server
             // first person: the body is not drawn from the inside and the eyes are at head height
             follow.SetFirstPerson(true); yield return new WaitForSeconds(.4f);
             Expect(editor.Views.ViewOf(peer).Visible && editor.Views.ViewOf(peer).FirstPersonView && !editor.Views.ViewOf(peer).HeadShown && follow.FirstPerson, "em primeira pessoa o corpo aparece sem a cabeça"); _checks++;
-            if (_camera != null) Expect(Mathf.Abs(follow.Focus.y - (local.GamePosition.y + FollowCamera.EyeHeight)) < .02f && Vector3.Distance(_camera.transform.position, GameSpace.ToUnity(local.GamePosition) + Vector3.up * FollowCamera.EyeHeight) < FollowCamera.EyesForward + .1f, "os olhos ficam na altura da cabeÃ§a: " + _camera.transform.position);
+            if (_camera != null) Expect(editor.Views.ViewOf(peer).EyeOffset() is { } sight && Vector3.Distance(follow.Focus, GameSpace.ToUnity(local.DrawnPosition) + sight) < .12f && Vector3.Distance(_camera.transform.position, follow.Focus) < FollowCamera.EyesForward + FollowCamera.LookDownReach + .05f, "os olhos ficam na altura da cabeÃ§a: " + _camera.transform.position);
             if (_shots != null) { viewer.Views.gameObject.SetActive(false); follow.Yaw = 40f; follow.Pitch = 4f; yield return new WaitForSeconds(.3f); yield return Shot("firstperson"); follow.Pitch = 55f; yield return new WaitForSeconds(.3f); yield return Shot("firstperson-down"); viewer.Views.gameObject.SetActive(true); }
             follow.SetFirstPerson(false); yield return new WaitForSeconds(.3f);
             Expect(editor.Views.ViewOf(peer).Visible && editor.Views.ViewOf(peer).HeadShown && !follow.FirstPerson, "de volta Ã  terceira pessoa o corpo aparece"); _checks++;

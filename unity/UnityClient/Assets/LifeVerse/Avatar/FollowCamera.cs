@@ -1,4 +1,5 @@
 ﻿using LifeVerse.Shared.Camera;
+using LifeVerse.Shared.Networking;
 using LifeVerse.Unity.World;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -9,7 +10,7 @@ namespace LifeVerse.Unity.Avatar
     /// The camera of the person playing. Third person (the default): it orbits the head (hold the right mouse button and move to turn it, the wheel to come closer or go away),
     /// stays out of the ground (pulled in when the terrain is between it and the player, never under it) and looks at the head. First person (V): the eyes of the body, with the
     /// mouse turning the view (the cursor is locked), the shared head bob, steady eyes and a small lean when turning (the same <c>FirstPersonOptions</c> rules as the Godot
-    /// client); the person's own body is hidden. <see cref="Yaw"/> is the heading the camera looks along (Unity degrees about the vertical): walking forward goes that way.
+    /// client); the eyes go where the animated head is (standing, running, flying or swimming) and the own body is drawn without it. <see cref="Yaw"/> is the heading the camera looks along (Unity degrees about the vertical): walking forward goes that way.
     /// The build camera, the free camera and the photo camera come later; so does the camera not going through built objects.
     /// </summary>
     public sealed class FollowCamera : MonoBehaviour
@@ -17,8 +18,10 @@ namespace LifeVerse.Unity.Avatar
         public Camera Camera; public TerrainView Terrain;
         public float Yaw, Pitch = DefaultPitch, Distance = 4.6f;
         public const float MinDistance = 1.2f, MaxDistance = 14f, HeadHeight = 1.55f, EyeHeight = 1.62f, ClearGround = .35f, DefaultPitch = 14f;
-        /// <summary>From inside the head: the eyes stand this far in front of the neck, and what is this close is still drawn (the own arms and chest).</summary>
+        /// <summary>From inside the head: the eyes stand this far in front of the head, and what is this close is still drawn (the own arms and chest).</summary>
         public const float EyesForward = .12f, FirstPersonNear = .04f;
+        /// <summary>How much farther forward the eyes come when looking straight down (a head that bends to look), so the chest does not cover the legs; and how high over the water they stay while swimming at the surface.</summary>
+        public const float LookDownReach = .16f, SwimEyeAboveWater = .2f;
         private float _near = -1f;
         /// <summary>When false the mouse and the wheel are ignored (a menu is open, or a test is driving it).</summary>
         public bool Interactive = true;
@@ -39,7 +42,15 @@ namespace LifeVerse.Unity.Avatar
         private readonly HeadBob _bob = new HeadBob(); private readonly CameraSway _sway = new CameraSway(); private readonly EyeStabilizer _eyes = new EyeStabilizer();
 
         public void Snap(Vector3 gamePosition) { Place(gamePosition, 0f, true, true); }
-        public void Follow(Vector3 gamePosition, float speed = 0f, bool grounded = true, float strafe = 0f) { Place(gamePosition, speed, grounded, false, strafe); }
+        /// <summary>Places the camera for where the person is. <paramref name="eyes"/> is where the body's eyes are from its feet (world directions); without it, standing height. Only the first person uses it.</summary>
+        public void Follow(Vector3 gamePosition, float speed = 0f, bool grounded = true, float strafe = 0f, Vector3? eyes = null) { Place(gamePosition, speed, grounded, false, strafe, eyes); }
+
+        /// <summary>Somebody swimming at the surface looks from above the water, riding the waves (<paramref name="rise"/>: how high the wave is under the eyes), so none washes over the view; diving, the eyes go where the head goes.</summary>
+        public static Vector3 KeepEyesAboveWater(Vector3 eye, Vector3 gamePosition, float seaLevel, float groundHeight, float rise = 0f)
+        {
+            if (seaLevel - groundHeight < AuthoritativeMovement.WadeDepth || gamePosition.y < seaLevel - AuthoritativeMovement.SwimFloatDepth - AuthoritativeMovement.SwimSurfaceMargin) return eye;
+            eye.y = Mathf.Max(eye.y, seaLevel + rise + SwimEyeAboveWater); return eye;
+        }
 
         /// <summary>Switches between first and third person (the cursor is locked in first person while the camera is interactive).</summary>
         /// <summary>"Colisão em primeira pessoa": a solid thing between the neck and the eyes (a little beyond them) pulls the eyes back, so the camera does not look through a wall.</summary>
@@ -197,7 +208,7 @@ namespace LifeVerse.Unity.Avatar
             Distance = Mathf.Clamp(Distance - Mathf.Sign(wheel) * Mathf.Max(.1f, ZoomStep), MinDistance, MaxDistance);
         }
 
-        private void Place(Vector3 gamePosition, float speed, bool grounded, bool snap, float strafe = 0f)
+        private void Place(Vector3 gamePosition, float speed, bool grounded, bool snap, float strafe = 0f, Vector3? eyes = null)
         {
             var camera = Camera != null ? Camera : UnityEngine.Camera.main; if (camera == null) return;
             if (Detached && !snap) return;   // the detached camera moves by itself
@@ -208,13 +219,18 @@ namespace LifeVerse.Unity.Avatar
             {
                 _bob.Step(dt, speed, grounded, Options); var yawRate = dt > 0f ? Mathf.DeltaAngle(_lastYaw, Yaw) * Mathf.Deg2Rad / dt : 0f; _lastYaw = Yaw;
                 _sway.Step(dt, -yawRate, strafe, Options); Roll = _sway.Roll;
-                var head = GameSpace.ToUnity(gamePosition) + Vector3.up * EyeHeight; var steady = _eyes.Step(new System.Numerics.Vector3(head.x, head.y, head.z), dt, Options.StabilizeSeconds, Options.StabilizeVerticalSeconds);
+                // the shaking of the animation is steadied as seen from the feet: steadied in the world, running, jumping and flying would leave the eyes behind, inside the body
+                var turn = Quaternion.Euler(0f, Yaw, 0f); var own = Quaternion.Inverse(turn) * (eyes ?? Vector3.up * EyeHeight);
+                var steady = _eyes.Step(new System.Numerics.Vector3(own.x, own.y, own.z), dt, Options.StabilizeSeconds, Options.StabilizeVerticalSeconds);
+                var head = GameSpace.ToUnity(gamePosition) + turn * new Vector3(steady.X, steady.Y, steady.Z);
                 // "Suavização do olhar": the view catches up with the mouse at the shared rate (instant at 0)
                 var follow = dt <= 0f || !_viewStarted ? 1f : 1f - Mathf.Exp(-Options.LookRate * dt); _viewStarted = true;
                 _viewYaw = Mathf.LerpAngle(_viewYaw, Yaw, follow); _viewPitch = Mathf.Lerp(_viewPitch, Pitch, follow);
-                var eye = new Vector3(steady.X, steady.Y, steady.Z) + Quaternion.Euler(0f, _viewYaw, 0f) * Vector3.forward * EyesForward; var rotation = Quaternion.Euler(_viewPitch, _viewYaw, 0f);
+                var reach = EyesForward + LookDownReach * Mathf.Max(0f, Mathf.Sin(_viewPitch * Mathf.Deg2Rad));
+                var eye = head + Quaternion.Euler(0f, _viewYaw, 0f) * Vector3.forward * reach; var rotation = Quaternion.Euler(_viewPitch, _viewYaw, 0f);
                 if (_near < 0f) _near = camera.nearClipPlane; camera.nearClipPlane = FirstPersonNear;
                 eye += rotation * Vector3.right * _bob.Offset.X + Vector3.up * _bob.Offset.Y; Focus = head;
+                if (Terrain != null && Terrain.Map != null) eye = KeepEyesAboveWater(eye, gamePosition, Terrain.Map.SeaLevel, Terrain.Map.SampleHeight(gamePosition.x, gamePosition.z), OceanView.RiseAt(eye.x, eye.z));
                 if (Options.Collision && Collide) eye = KeepEyesOutOfWalls(head - Vector3.up * .3f, eye, rotation);
                 _position = eye; camera.transform.position = eye; camera.transform.rotation = rotation * Quaternion.Euler(0f, 0f, Mathf.Rad2Deg * Roll); return;
             }

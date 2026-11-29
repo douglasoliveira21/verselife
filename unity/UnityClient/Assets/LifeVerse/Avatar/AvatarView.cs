@@ -75,13 +75,26 @@ namespace LifeVerse.Unity.Avatar
             if (Visible) SetVisible(true); else ApplyDetail();
         }
 
+        /// <summary>How far above the head bone of a skeleton, and above the middle of the simple head, the eyes are (metres).</summary>
+        public const float EyesAboveHeadBone = .08f, EyesAboveHead = .03f;
+        /// <summary>How much a swimming body is drawn higher, so the head stays out of the water: the stroke of a custom body, and the simple body lying flat.</summary>
+        public const float SkeletonSwimLift = .45f, SimpleSwimLift = .85f;
+
+        /// <summary>Where the eyes of this body are now, from its feet (world directions), as the animation has the head: what the first person camera follows. Null without a body.</summary>
+        public Vector3? EyeOffset()
+        {
+            var custom = Skeleton != null && Detail >= AvatarDetail.Reduced;
+            var head = custom ? Skeleton.BoneOf("head") : _head;
+            return head == null ? (Vector3?)null : head.position - transform.position + Vector3.up * (custom ? EyesAboveHeadBone : EyesAboveHead);
+        }
+
         /// <summary>Whether the head of the body is drawn (it is not, from inside it).</summary>
         public bool HeadShown => _head != null && (Skeleton != null && Detail >= AvatarDetail.Reduced ? !Skeleton.HeadHidden : _head.GetComponent<Renderer>().enabled);
 
         private Transform _body, _head, _leftArm, _rightArm, _leftLeg, _rightLeg, _hairRoot, _extras;
         private Material _skin, _shirt, _trousers, _shoes, _hairMaterial;
         private Vector3 _targetGame, _velocityGame; private float _targetYaw, _sinceSnapshot; private bool _placed;
-        private float _phase, _swing, _bodyPitch, _sitDrop;
+        private float _phase, _swing, _bodyPitch, _sitDrop, _lift;
         private readonly System.Collections.Generic.List<GameObject> _dressing = new System.Collections.Generic.List<GameObject>();
 
         public Transform LeftLeg => _leftLeg;
@@ -363,9 +376,12 @@ namespace LifeVerse.Unity.Avatar
             var amplitude = walking ? Mathf.Clamp01(Speed / 6.4f) * (running ? 62f : 42f) : 0f; _swing = Ease(_swing, amplitude, delta);
             var pose = Evaluate(motion, ActiveGesture, _phase, _swing, Speed);
             var state = StateOf(motion, ActiveGesture); if (state != null && Appearance.AnimationOverrides.TryGetValue(state, out var source) && source.StartsWith(AnimationStates.BuiltinPrefix, System.StringComparison.Ordinal)) pose = Vary(pose, state + "@" + source.Substring(AnimationStates.BuiltinPrefix.Length), _phase);
+            var swimming = motion == NetworkMotionState.Swim;
+            if (Skeleton != null) Skeleton.Lift = swimming && Speed > .3f ? SkeletonSwimLift : 0f;   // treading water already holds the head up
             if (Skeleton != null && Detail >= AvatarDetail.Reduced) { Skeleton.Tick(delta, motion, ActiveGesture, Speed, _phase, pose, HeadPitch, Detail >= AvatarDetail.Full); return; }
             _bodyPitch = Ease(_bodyPitch, pose.Pitch, delta); _sitDrop = Ease(_sitDrop, pose.Drop, delta);
-            _body.localRotation = Quaternion.Euler(_bodyPitch, pose.Yaw, 0f); _body.localPosition = new Vector3(0f, -_sitDrop, 0f);
+            _lift = Ease(_lift, swimming ? SimpleSwimLift : 0f, delta, 8f);
+            _body.localRotation = Quaternion.Euler(_bodyPitch, pose.Yaw, 0f); _body.localPosition = new Vector3(0f, _lift - _sitDrop, 0f);
             _head.localRotation = Quaternion.Euler(-HeadPitch * Mathf.Rad2Deg, 0f, 0f);
             _leftLeg.localRotation = Quaternion.Euler(pose.LegL, 0f, 0f); _rightLeg.localRotation = Quaternion.Euler(pose.LegR, 0f, 0f);
             _leftArm.localRotation = Quaternion.Euler(pose.ArmL, 0f, pose.ArmSideL); _rightArm.localRotation = Quaternion.Euler(pose.ArmR, 0f, pose.ArmSideR);

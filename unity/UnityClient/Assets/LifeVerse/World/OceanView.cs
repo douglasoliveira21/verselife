@@ -73,7 +73,7 @@ namespace LifeVerse.Unity.World
             var position = camera.transform.position;
             var planePosition = new Vector3(Mathf.Round(position.x / SnapStep) * SnapStep, SeaLevel, Mathf.Round(position.z / SnapStep) * SnapStep);
             _plane.position = planePosition; IsUnderwater = position.y < SeaLevel;
-            var time = _animate ? Time.time : 0f;
+            var time = _animate ? Time.time : 0f; _rolling = Waves; _rollingTime = time;
             if (Waves) { DisplaceVertices(planePosition, position, time); _flat = false; }
             else if (!_flat) { _flat = true; _mesh.vertices = _local; }   // the waves were turned off: the sea lies flat
             _material.SetFloat("_WaveTime", time); _material.SetFloat("_Detail", Detailed ? 1f : 0f);
@@ -91,6 +91,10 @@ namespace LifeVerse.Unity.World
             _mesh.vertices = _world;
         }
 
+        private static bool _rolling; private static float _rollingTime;
+        /// <summary>How far above (or below) the sea level the waves drawn in the last frame are at a place close to the camera; 0 without a sea or with the waves off.</summary>
+        public static float RiseAt(float worldX, float worldZ) => _rolling ? Wave(worldX, worldZ, _rollingTime) * WaveHeight : 0f;
+
         /// <summary>The height of the water surface at a place right now (the sea level plus the wave under the plane's current fade), for things that float.</summary>
         public float SurfaceAt(float worldX, float worldZ, Vector3 camera)
         {
@@ -99,6 +103,6 @@ namespace LifeVerse.Unity.World
             return SeaLevel + (Waves ? Wave(worldX, worldZ, _animate ? Time.time : 0f) * WaveHeight * fade : 0f);
         }
 
-        private void OnDestroy() { if (_material != null) Destroy(_material); if (_mesh != null) Destroy(_mesh); if (_swell != null) Destroy(_swell); if (_ripples != null) Destroy(_ripples); if (_foam != null) Destroy(_foam); }
+        private void OnDestroy() { _rolling = false; if (_material != null) Destroy(_material); if (_mesh != null) Destroy(_mesh); if (_swell != null) Destroy(_swell); if (_ripples != null) Destroy(_ripples); if (_foam != null) Destroy(_foam); }
     }
 }

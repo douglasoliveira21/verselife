@@ -95,7 +95,24 @@ namespace LifeVerse.Unity.World
             _mesh.Clear(); _mesh.vertices = vertices; _mesh.normals = normals; _mesh.uv = uv; _mesh.triangles = indices; _mesh.RecalculateBounds(); _mesh.RecalculateTangents();
             _filter.sharedMesh = _mesh;
             _collider.sharedMesh = null; _collider.sharedMesh = _mesh;
+            PublishGround();
         }
+
+        private Texture2D _heights;
+        /// <summary>The heights of the ground, for the sea: it foams only where the water is shallow, and not around somebody swimming where it is deep.</summary>
+        private void PublishGround()
+        {
+            var count = _map.VertexCount;
+            if (_heights == null || _heights.width != count)
+            {
+                Discard(_heights); _heights = new Texture2D(count, count, TextureFormat.RFloat, false, true) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear, name = "GroundHeights" };
+            }
+            var values = new float[count * count]; for (var z = 0; z < count; z++) for (var x = 0; x < count; x++) values[z * count + x] = _map.HeightAt(x, z);
+            _heights.SetPixelData(values, 0); _heights.Apply(false);
+            Shader.SetGlobalTexture("_LVGround", _heights); Shader.SetGlobalVector("_LVGroundMap", new Vector4(_map.HalfExtent, count, 0f, 0f));
+        }
+
+        private static void Discard(UnityEngine.Object thing) { if (thing == null) return; if (Application.isPlaying) Destroy(thing); else DestroyImmediate(thing); }
 
         /// <summary>The first point of the ground on a ray, or null. Uses the collider, so it follows every edit the server sent.</summary>
         public Vector3? Raycast(Ray ray, float distance = 1000f) // a ray of the Unity scene; the answer is a Unity point (GameSpace.ToGame turns it back)
@@ -247,6 +264,6 @@ namespace LifeVerse.Unity.World
         }
 
         private void LateUpdate() => Flush();
-        private void OnDestroy() { if (_albedo != null) Destroy(_albedo); if (_mesh != null) Destroy(_mesh); if (_material != null) Destroy(_material); }
+        private void OnDestroy() { if (_heights != null) { Shader.SetGlobalVector("_LVGroundMap", Vector4.zero); Discard(_heights); } if (_albedo != null) Destroy(_albedo); if (_mesh != null) Destroy(_mesh); if (_material != null) Destroy(_material); }
     }
 }
