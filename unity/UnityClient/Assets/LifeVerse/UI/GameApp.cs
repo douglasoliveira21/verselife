@@ -21,7 +21,7 @@ namespace LifeVerse.Unity.UI
     /// When the connection drops or the session cannot be renewed it goes back to the login screen with a message. It starts by itself in a normal run; the self-checks and previews
     /// of the project (the "-lifeverse-..." arguments) and batch mode skip it. The API address is <c>LIFEVERSE_API_URL</c> or the production one.
     /// </summary>
-    public sealed class GameApp : MonoBehaviour
+    public sealed partial class GameApp : MonoBehaviour
     {
         public const string DefaultApi = "https://app.lifeverse.euporiagames.com";
         public enum Phase { Login, Loading, Playing }
@@ -84,7 +84,7 @@ namespace LifeVerse.Unity.UI
             if (SavedLogin.Load(SavedLoginPath) is { } saved) Login.FillSaved(saved.Login, saved.Password);
             SettingsEffects.Resources(Store); if (Store.Bool("advanced.verify_files")) VerifyFiles();
             ApplyAudio(); StartCoroutine(SoundLibrary.LoadAll()); StartCoroutine(LoadIslands()); StartCoroutine(WatchServers()); Login.MusicToggled += () => { Settings.LoginMusicMuted = !Settings.LoginMusicMuted; Login.SetMusic(Settings.LoginMusicMuted); Settings.Save(SettingsPath); };
-            Sync = new AccountSync(Settings, (m, p, b) => _api.ApiAsync(m, p, b), () => _api.UserId, () => Settings.Save(SettingsPath), Store); UpdateInfo = new UpdateCheck(Application.version); Ui.Root.Then(_api.ApiAsync("GET", UpdateCheck.Route), r => { UpdateInfo.Apply(r.Status, r.Body); ShowUpdate(); });
+            Sync = new AccountSync(Settings, (m, p, b) => _api.ApiAsync(m, p, b), () => _api.UserId, () => Settings.Save(SettingsPath), Store); CheckRelease();
         }
 
         /// <summary>Brings the mini-map closer (a factor below 1) or farther, and keeps the choice in the settings.</summary>
@@ -227,28 +227,6 @@ namespace LifeVerse.Unity.UI
 
         /// <summary>The settings that follow the account.</summary>
         public AccountSync Sync { get; private set; }
-
-        /// <summary>What the platform said about a newer client (unknown until it answers).</summary>
-        public UpdateCheck UpdateInfo { get; private set; }
-
-        private void ShowUpdate()
-        {
-            if (Login == null || UpdateInfo == null) return; Login.SetNews(UpdateInfo.Status == LifeVerse.Shared.Updates.UpdateStatus.UpToDate || UpdateInfo.Status == LifeVerse.Shared.Updates.UpdateStatus.Unknown ? new string[0] : new[] { UpdateInfo.Describe() }); Login.ShowUpdate(UpdateInfo.Describe(), UpdateInfo.Required, UpdateInfo.Release != null && UpdateInfo.Release.HasSafeDownloadLink, () => UpdateInfo.OpenDownload());
-            if (UpdateInfo.CanDownload && UpdateInfo.Status != LifeVerse.Shared.Updates.UpdateStatus.UpToDate) { Login.InstallRequested = () => StartCoroutine(DownloadUpdate()); Login.ShowInstall(null, true); }
-        }
-
-        /// <summary>Downloads the installer, checks it and, when the person confirms by pressing the button again, opens it.</summary>
-        public System.Collections.IEnumerator DownloadUpdate(string folder = null)
-        {
-            Login.ShowInstall("Baixando a atualização…", false); var last = 0f; var task = UpdateDownloader.DownloadAsync(UpdateInfo.Release.DownloadUrl, UpdateInfo.Sha256, folder ?? UpdateDownloader.DefaultFolder, p => last = p);
-            while (!task.IsCompleted) { Login.ShowInstall("Baixando a atualização… " + Mathf.RoundToInt(last * 100f) + "%", false); yield return new WaitForSeconds(.3f); }
-            var result = task.Result; UpdateDownloaded = result;
-            if (!result.Ok) { Login.ShowInstall(result.Message, true); yield break; }
-            Login.InstallRequested = () => { if (!UpdateDownloader.Open(result.Path)) Login.ShowInstall("Não foi possível abrir o arquivo: " + result.Path, true); }; Login.ShowInstall(result.Message + " Pressione de novo para abrir o instalador.", true);
-        }
-
-        /// <summary>What the last download of an update gave (for the tests).</summary>
-        public DownloadResult UpdateDownloaded { get; private set; }
 
         private void RegisterWindows()
         {
@@ -437,12 +415,10 @@ namespace LifeVerse.Unity.UI
         private void OnSignIn(string user, string password, Guid island) { if (UpdateBlocks()) return; StartCoroutine(SignInFlow(user, password, null, island)); }
         private void OnRegister(string user, string email, string password, Guid island) { if (UpdateBlocks()) return; StartCoroutine(SignInFlow(user, password, email, island)); }
 
-        /// <summary>A version below the minimum of the platform cannot sign in: the person is told to update.</summary>
-        private bool UpdateBlocks() { if (UpdateInfo == null || !UpdateInfo.Required) return false; Login.Fail(UpdateInfo.Describe()); return true; }
-
         private IEnumerator SignInFlow(string user, string password, string email, Guid island)
         {
             _island = island;
+            yield return ReleaseKnown(); if (UpdateBlocks()) yield break;
             var attempt = email == null ? _api.LoginAsync(user, password) : _api.RegisterAsync(user, email, password);
             while (!attempt.IsCompleted) yield return null;
             var result = attempt.Result;
@@ -482,6 +458,7 @@ namespace LifeVerse.Unity.UI
         {
             while (this != null)
             {
+                if (Current == Phase.Login && Login != null && Time.realtimeSinceStartup - _releaseClock >= ReleaseEvery - 1f) CheckRelease();   // a version published while the game waits at the entrance
                 if (Current == Phase.Login && Login != null) { var check = _api.GetBytesAsync("/health"); while (!check.IsCompleted) yield return null; Login.SetServers(check.IsFaulted ? 0 : check.Result.Status); }
                 var until = Time.realtimeSinceStartup + 20f; while (Time.realtimeSinceStartup < until) { if (Login != null && Current == Phase.Login && Time.realtimeSinceStartup - _newsClock > 6f) { _newsClock = Time.realtimeSinceStartup; Login.NextNews(); } yield return null; }
             }
@@ -1215,7 +1192,7 @@ namespace LifeVerse.Unity.UI
         public void Show(Phase phase)
         {
             Current = phase; Ui.ScreenLayer.Clear();
-            if (phase == Phase.Login) { Ui.ScreenLayer.Add(Login); Hud.Hide(); }
+            if (phase == Phase.Login) { Ui.ScreenLayer.Add(Login); Hud.Hide(); if (UpdateInfo != null && UpdateInfo.Required) OpenUpdate(); }
             else if (phase == Phase.Loading) { Ui.ScreenLayer.Add(Loading); Hud.Hide(); }
             else Hud.Show();
         }

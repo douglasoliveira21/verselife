@@ -12,7 +12,7 @@ namespace LifeVerse.Unity.UI
 
     /// <summary>
     /// Brings the new version to this computer: downloads the installer the platform points to (only a plain https link, or http on this computer for tests; only an installer file; never more than <see cref="MaxBytes"/>), checks its SHA-256
-    /// against the one the platform published (when it published one) and only then lets the person open it. Nothing is ever run without the person pressing the button, and a file whose checksum does not match is deleted.
+    /// against the one the platform published (when it published one) and only then runs it. Nothing is ever run without the person pressing a button, and a file whose checksum does not match is deleted.
     /// </summary>
     public static class UpdateDownloader
     {
@@ -67,6 +67,20 @@ namespace LifeVerse.Unity.UI
                 else System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo { FileName = path, UseShellExecute = true });
                 return true;
             }
+            catch (Exception exception) when (exception is System.ComponentModel.Win32Exception || exception is InvalidOperationException) { return false; }
+        }
+
+        /// <summary>What the installer of the game is told when the game itself starts it: go on without questions and open the game again at the end (see installer/LifeVerse.iss).</summary>
+        public const string SilentArguments = "/SILENT /SUPPRESSMSGBOXES /NORESTART /RELAUNCH=1";
+
+        public static System.Diagnostics.ProcessStartInfo InstallerStart(string path) => new System.Diagnostics.ProcessStartInfo { FileName = path, Arguments = SilentArguments, UseShellExecute = true };
+
+        /// <summary>Runs a downloaded installer of the game (Windows asks the person for permission itself); anything else is only opened. Returns whether something was started.</summary>
+        public static bool Install(string path)
+        {
+            if (!File.Exists(path)) return false;
+            if (!string.Equals(Path.GetExtension(path), ".exe", StringComparison.OrdinalIgnoreCase)) return Open(path);
+            try { System.Diagnostics.Process.Start(InstallerStart(path)); return true; }
             catch (Exception exception) when (exception is System.ComponentModel.Win32Exception || exception is InvalidOperationException) { return false; }
         }
 

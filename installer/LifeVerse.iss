@@ -14,6 +14,10 @@
 AppId={{6F1C2B7E-5D0A-4E7B-9C3A-1B2F4D8E9A10}
 AppName=LifeVerse
 AppVersion={#AppVersion}
+; the version written on the installer file itself: the administration panel reads it and refuses to publish an installer under another number
+VersionInfoVersion={#AppVersion}
+; an update closes the game if it is still open
+CloseApplications=yes
 AppPublisher=LifeVerse
 DefaultDirName={autopf}\LifeVerse
 DefaultGroupName=LifeVerse
@@ -45,6 +49,14 @@ Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""LifeVerse"" dir=in action=allow program=""{app}\LifeVerse.exe"" enable=yes profile=any"; Flags: runhidden; StatusMsg: "Liberando o LifeVerse no Firewall do Windows..."
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""LifeVerse"" dir=out action=allow program=""{app}\LifeVerse.exe"" enable=yes profile=any"; Flags: runhidden
 Filename: "{app}\LifeVerse.exe"; Description: "Abrir o LifeVerse"; Flags: nowait postinstall skipifsilent
+; an update the game itself started (/SILENT /RELAUNCH=1): the game opens again, as the person and not as administrator
+Filename: "{app}\LifeVerse.exe"; Flags: nowait runasoriginaluser; Check: RelaunchAsked
+
+[Code]
+function RelaunchAsked: Boolean;
+begin
+  Result := WizardSilent and (ExpandConstant('{param:RELAUNCH|0}') = '1');
+end;
 
 [UninstallRun]
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""LifeVerse"" program=""{app}\LifeVerse.exe"""; Flags: runhidden; RunOnceId: "LifeVerseFirewall"

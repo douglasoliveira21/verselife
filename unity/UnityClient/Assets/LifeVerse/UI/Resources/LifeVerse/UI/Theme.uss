@@ -537,3 +537,15 @@ TextField:focus .unity-base-text-field__input, .unity-base-text-field:focus > .u
 .lv-root .lv-pane-name { font-size: 23px; -unity-font: resource("LifeVerse/UI/Fonts/Fraunces-SemiBold"); white-space: normal; margin: 8px 0 0 0; padding: 0; }
 .lv-place-pane .lv-btn { padding-right: 9px; }
 .lv-place-pane .lv-btn.lv-go { min-height: 36px; }
+
+/* ------------------------------------------------ a tela de atualização, sobre a entrada ------------------------------------------------ */
+.lv-update { position: absolute; left: 0; top: 0; right: 0; bottom: 0; align-items: center; justify-content: center; padding: 20px; background-color: #0B1015; }
+.lv-update-veil { position: absolute; left: 0; top: 0; right: 0; bottom: 0; background-color: rgba(14, 9, 6, 0.66); }
+.lv-update-card { width: 540px; max-width: 100%; max-height: 100%; background-color: var(--lv-paper); border-radius: 14px; border-width: 1px 1px 6px 1px; border-color: var(--lv-line) var(--lv-line) var(--lv-wood) var(--lv-line); padding: 22px 26px 16px 26px; }
+.lv-update-card > * { margin-bottom: 6px; }
+.lv-update-icon { color: var(--lv-clay-text); margin-right: 12px; }
+.lv-root .lv-update-title { font-size: 26px; -unity-font: resource("LifeVerse/UI/Fonts/Fraunces-SemiBold"); margin: 0; padding: 0; flex-shrink: 1; }
+.lv-update-notes { max-height: 150px; }
+.lv-meter.lv-update-meter { height: 10px; margin-top: 6px; flex-shrink: 0; }
+.lv-update-buttons { flex-direction: row; flex-wrap: wrap; align-items: center; flex-shrink: 0; margin-top: 8px; padding-top: 10px; border-top-width: 2px; border-color: var(--lv-sand); }
+.lv-btn.lv-update-now { min-width: 150px; min-height: 36px; }

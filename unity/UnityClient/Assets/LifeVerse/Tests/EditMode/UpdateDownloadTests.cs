@@ -26,6 +26,26 @@ namespace LifeVerse.Unity.Tests.EditMode
             check.Apply(200, good.Replace(new string('A', 64), "curto")); Assert.AreEqual("", check.Sha256); check.Apply(200, good.Replace("s.exe", "pagina")); Assert.IsFalse(check.CanDownload);
         }
 
+        [Test]
+        public void TheInstallerOfTheGameRunsWithoutQuestionsAndOpensTheGameAgain()
+        {
+            var file = Path.Combine(Path.GetTempPath(), "LifeVerse-Setup-0.7.1.exe"); var start = UpdateDownloader.InstallerStart(file); Assert.IsTrue(start.UseShellExecute, "Windows asks for permission itself"); Assert.AreEqual(file, start.FileName);
+            foreach (var word in new[] { "/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/RELAUNCH=1" }) StringAssert.Contains(word, start.Arguments);
+            Assert.IsFalse(UpdateDownloader.Install(Path.Combine(Path.GetTempPath(), "nao-existe-" + Guid.NewGuid() + ".exe")));
+        }
+
+        [Test]
+        public void TheUpdateScreenSaysWhatIsWaitingAndWaitsWhileItWorks()
+        {
+            var screen = new UpdateScreen(null); var left = 0; var asked = 0;
+            screen.Describe(true, "0.7.0", "0.7.1", " Fotos grandes ", () => left++); screen.Offer("Atualizar agora", () => asked++);
+            Assert.AreEqual("Atualização obrigatória", screen.TitleText); StringAssert.Contains("0.7.1", screen.Versions); Assert.AreEqual("Fotos grandes", screen.Notes); Assert.AreEqual("Sair do jogo", screen.Leave.text);
+            screen.Press(); Assert.AreEqual(1, asked);
+            screen.Working("Baixando…", .5f); Assert.IsTrue(screen.Busy); screen.Press(); Assert.AreEqual(1, asked, "nothing starts twice"); Assert.AreEqual(.5f, screen.Progress);
+            screen.Failed("não deu"); Assert.IsFalse(screen.Busy); Assert.AreEqual("não deu", screen.Status); screen.Offer("Tentar de novo", () => asked++); screen.Press(); Assert.AreEqual(2, asked);
+            screen.Describe(false, "0.7.0", "0.7.1", "", () => left++); Assert.AreEqual("Depois", screen.Leave.text); Assert.AreEqual("Nova versão disponível", screen.TitleText);
+        }
+
         /// <summary>Runs the download on a pool thread: waiting for it on the editor's own thread would deadlock on its synchronisation context.</summary>
         private static DownloadResult Wait(Func<Task<DownloadResult>> start) => Task.Run(start).GetAwaiter().GetResult();
 

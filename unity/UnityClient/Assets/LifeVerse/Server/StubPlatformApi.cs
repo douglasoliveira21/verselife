@@ -93,6 +93,7 @@ namespace LifeVerse.Unity.Server
             }
             else if (request.HttpMethod == "GET" && path == "/api/v1/worlds/islands" && Routes.TryGetValue("GET /api/v1/worlds/islands", out var publicIslands)) json = publicIslands;   // public: no sign-in needed
             else if (request.HttpMethod == "GET" && path == "/api/v1/client/release" && Routes.TryGetValue("GET /api/v1/client/release", out var releaseInfo)) json = releaseInfo;   // public too
+            else if (request.HttpMethod == "GET" && path.StartsWith("/api/v1/client/download/") && Binary.TryGetValue(path, out var installer)) { context.Response.StatusCode = 200; context.Response.ContentType = "application/octet-stream"; context.Response.ContentLength64 = installer.Length; context.Response.OutputStream.Write(installer, 0, installer.Length); context.Response.Close(); return; }   // public, like the API's
             else if (request.HttpMethod == "GET" && path == "/health") { status = Healthy ? 200 : 503; json = Healthy ? "Healthy" : "Unhealthy"; }   // public, like the API's health check
             else if (!authorized) status = 401;
             else if (request.HttpMethod == "PUT" && path == "/api/v1/users/me/avatar") { AvatarSaved = true; lock (Bodies) Bodies.Add(("PUT " + path, body)); json = "{}"; }

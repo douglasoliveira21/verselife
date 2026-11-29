@@ -3,14 +3,23 @@
     scripts\build-unity-client.ps1                 build + zip + checksums
     scripts\build-unity-client.ps1 -Installer      also the Inno Setup installer (.tools\inno\ISCC.exe or iscc on the PATH)
     scripts\build-unity-client.ps1 -SkipBuild      package what is already in unity\UnityClient\Builds\Windows
+    scripts\build-unity-client.ps1 -Version 0.7.1 -Installer     a new version: writes it into the project, then builds
+  The installer it makes is what is sent in the administration panel (/admin, "Versão do jogo"); see docs/UPDATES.md.
   The version is the one in the Unity project (Player settings, "bundleVersion"); the same number goes in the file names and in the installer.
   The Unity editor is looked for in $env:UNITY_EXE, then in the Unity Hub folder of the project's editor version.
 #>
-param([switch]$SkipBuild, [switch]$Installer)
+param([switch]$SkipBuild, [switch]$Installer, [string]$Version)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $project = Join-Path $root 'unity\UnityClient'
-$settings = Get-Content (Join-Path $project 'ProjectSettings\ProjectSettings.asset') -Raw
+$settingsFile = Join-Path $project 'ProjectSettings\ProjectSettings.asset'
+if ($Version) {
+  if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw 'The version has three numbers, like 0.7.1' }
+  if ($SkipBuild) { throw 'A new version needs a new build: do not use -SkipBuild with -Version' }
+  $text = [IO.File]::ReadAllText($settingsFile)
+  [IO.File]::WriteAllText($settingsFile, [regex]::Replace($text, '(?m)^  bundleVersion: \S+', "  bundleVersion: $Version"))
+}
+$settings = Get-Content $settingsFile -Raw
 if ($settings -notmatch '(?m)^  bundleVersion: (\S+)') { throw 'bundleVersion not found in ProjectSettings.asset' }
 $version = $Matches[1]
 $out = Join-Path $root "artifacts\unity-$version"
