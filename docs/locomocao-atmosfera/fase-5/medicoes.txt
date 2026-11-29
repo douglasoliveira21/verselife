@@ -1,0 +1,15 @@
+event=locomotion_flight name=no-chao speed_ms=0.00 height_m=0.00 prone=0.00 pitch=0.0 roll=0.0 arms_ahead=0.00 landing=None clip=Idle first_frame=0
+event=locomotion_flight name=decolar speed_ms=0.00 height_m=7.50 prone=0.00 pitch=6.0 roll=0.0 arms_ahead=0.00 landing=None clip=FlyIdle first_frame=24
+event=locomotion_flight name=pairar speed_ms=0.00 height_m=7.50 prone=0.00 pitch=0.0 roll=0.0 arms_ahead=0.00 landing=None clip=FlyIdle first_frame=54
+event=locomotion_flight name=frente speed_ms=7.50 height_m=7.50 prone=1.00 pitch=0.0 roll=0.0 arms_ahead=0.00 landing=None clip=FlyMove first_frame=108
+event=locomotion_flight name=rapido speed_ms=14.00 height_m=7.50 prone=1.00 pitch=0.0 roll=0.0 arms_ahead=1.00 landing=None clip=FlyMove first_frame=168
+event=locomotion_flight name=curva speed_ms=14.00 height_m=7.50 prone=1.00 pitch=0.0 roll=28.7 arms_ahead=0.99 landing=None clip=FlyMove first_frame=234
+event=locomotion_flight name=frear speed_ms=12.46 height_m=7.50 prone=0.00 pitch=-0.1 roll=0.0 arms_ahead=0.00 landing=None clip=FlyIdle first_frame=306
+event=locomotion_flight name=de-costas speed_ms=7.50 height_m=7.50 prone=0.00 pitch=-20.0 roll=0.0 arms_ahead=0.00 landing=None clip=FlyIdle first_frame=348
+event=locomotion_flight name=de-lado speed_ms=7.50 height_m=7.50 prone=0.00 pitch=0.0 roll=24.0 arms_ahead=0.00 landing=None clip=FlyIdle first_frame=396
+event=locomotion_flight name=subir speed_ms=6.01 height_m=18.00 prone=0.00 pitch=6.0 roll=0.1 arms_ahead=0.00 landing=None clip=FlyIdle first_frame=444
+event=locomotion_flight name=descer speed_ms=0.00 height_m=12.00 prone=0.00 pitch=-7.9 roll=0.0 arms_ahead=0.00 landing=None clip=FlyIdle first_frame=486
+event=locomotion_flight name=soltar-o-voo speed_ms=0.00 height_m=0.00 prone=0.00 pitch=0.0 roll=0.0 arms_ahead=0.00 landing=None clip=Idle first_frame=510
+event=locomotion_flight name=voar-de-novo speed_ms=0.00 height_m=9.00 prone=0.00 pitch=6.0 roll=0.0 arms_ahead=0.00 landing=None clip=FlyIdle first_frame=588
+event=locomotion_flight name=pousar speed_ms=0.00 height_m=0.00 prone=0.00 pitch=0.0 roll=0.0 arms_ahead=0.00 landing=None clip=Idle first_frame=624
+event=locomotion_shots result=done frames=690

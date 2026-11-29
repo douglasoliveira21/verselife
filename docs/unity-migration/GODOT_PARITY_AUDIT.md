@@ -789,3 +789,8 @@ A pedido do dono, a interface do cliente Unity **deixou de imitar a do Godot** e
 - **Instabilidades:** `SixtyFourPlayersPlayThroughABadNetwork` também falha às vezes no código de 740cbe8; o autoteste falhou com fotos (câmera) e uma vez na música da ilha.
 - **Não verificado:** jogo montado, contêiner Linux do servidor, outra pessoa jogando, testes com PostgreSQL, FPS.
 
+### Feito: voo, Fase 5 (29/11/2026, branch `locomocao-atmosfera`, não publicado)
+- **Feito:** corpo em voo pela velocidade (pairar, deitar no caminho, braços à frente no rápido, curva, freio, subida, descida, decolagem, pernas para o chão, pouso suave, queda ao soltar); voo rápido de 14 m/s com a tecla de correr; câmera abre um pouco no voo rápido. Corrigidos o gravador de vídeos e o passo da música no autoteste.
+- **Verificado:** EditMode 315/315; autoteste do mundo no editor com janela, sem fotos (411); servidor de ilha 69/69; API 2655 passam, 49 pulados (um teste de tempo falhou uma vez sob carga); vídeo em `docs/locomocao-atmosfera/fase-5/`. Biblioteca Shared recompilada.
+- **Não verificado:** jogo montado, servidor publicado, outra pessoa jogando, FPS.
+
