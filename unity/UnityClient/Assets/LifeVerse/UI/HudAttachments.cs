@@ -23,6 +23,8 @@ namespace LifeVerse.Unity.UI
         private readonly UiRoot _ui; private readonly Func<Camera> _camera; private readonly Dictionary<Guid, Shown> _shown = new Dictionary<Guid, Shown>(); private readonly Dictionary<Guid, Task<GLTFast.GltfImport>> _imports = new Dictionary<Guid, Task<GLTFast.GltfImport>>();
         private readonly GameObject _host;
         public int Count => _shown.Values.Count(s => s.Root != null);
+        /// <summary>The HUD attachments are off the screen for now (menu Eu › Mostrar anexos de tela); they stay worn and come back as they were.</summary>
+        public bool Hidden { get => !_host.activeSelf; set => _host.SetActive(!value); }
         public Transform RootOf(Guid id) => _shown.TryGetValue(id, out var s) && s.Root != null ? s.Root.transform : null;
 
         public HudAttachments(UiRoot ui, Func<Camera> camera)

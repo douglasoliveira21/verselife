@@ -253,6 +253,13 @@ namespace LifeVerse.Unity.Avatar
             _waveLeft = _danceLeft = 0f; Client.Send(new GestureMessage(id)); Views?.ViewOf(Client.SelfPeerId)?.PlayGesture(id, ExtraGestures.Seconds); return true;
         }
 
+        /// <summary>Avatar › Parar animações: ends the wave or the dance (the others see it end) and the short gesture on the own body. A short gesture already sent ends by itself on the others' screens: the island has no message to stop it.</summary>
+        public void StopGestures()
+        {
+            _waveLeft = _danceLeft = 0f;
+            if (Client != null) Views?.ViewOf(Client.SelfPeerId)?.StopGesture();
+        }
+
         private void GestureKeys()
         {
             if (Typing) return;   // letters typed in the chat are not gestures

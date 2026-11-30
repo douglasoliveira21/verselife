@@ -144,7 +144,14 @@ namespace LifeVerse.Unity.UI
         public readonly Button BuyCoins; public Action BuyCoinsPressed;
 
         // ---- the menus: kept here, shown together on the sheet ("Mais"); one can also be opened alone under its title ----
-        public sealed class Menu { public string Title; public IReadOnlyList<(string Label, string Icon, Action Run)> Items; public Button Heading; }
+        /// <summary>A menu of the game: its title, its entries (with their submenus) and whether it shows ("Desenvolver" only when turned on).</summary>
+        public sealed class Menu
+        {
+            public string Title; public IReadOnlyList<MenuEntry> Entries; public Button Heading; public Func<bool> Visible;
+            public bool Shown => Visible == null || Visible();
+            /// <summary>The entries of the first level as (words, picture, action), as older code reads them.</summary>
+            public IReadOnlyList<(string Label, string Icon, Action Run)> Items => Entries.Select(e => e.IsLine ? (MenuLine, "", (Action)null) : (e.Label, e.Icon, e.Run)).ToList();
+        }
         private readonly List<Menu> _menus = new List<Menu>(); private VisualElement _openMenu;
         public IReadOnlyList<Menu> Menus => _menus;
         public IReadOnlyList<string> MenuTitles => _menus.Select(m => m.Title).ToList();
@@ -152,10 +159,20 @@ namespace LifeVerse.Unity.UI
         public VisualElement OpenMenu => _openMenu != null && _openMenu.parent != null ? _openMenu : Sheet.IsOpen ? Sheet : null;
 
         /// <summary>A menu of the game (Eu, Comunicar, Mundo, Conteúdo, Ajuda, Desenvolver): a title with a list of actions.</summary>
-        public Button AddMenu(string title, IReadOnlyList<(string Label, string Icon, Action Run)> items)
+        public Button AddMenu(string title, IReadOnlyList<(string Label, string Icon, Action Run)> items) => AddMenu(title, items.Select(i => MenuEntry.FromWords(i.Label, i.Icon, i.Run)).ToList());
+
+        /// <summary>A menu with entries that may have keys, marks, grey states and submenus. A menu with the same title is replaced.</summary>
+        public Button AddMenu(string title, IReadOnlyList<MenuEntry> entries, Func<bool> visible = null)
         {
-            var menu = new Menu { Title = title, Items = items }; menu.Heading = UiKit.Button(title, () => ToggleMenu(menu.Heading, menu.Items), "lv-btn-flat"); menu.Heading.name = "menu-" + title; _menus.Add(menu); return menu.Heading;
+            _menus.RemoveAll(m => m.Title == title);
+            var menu = new Menu { Title = title, Entries = entries, Visible = visible }; menu.Heading = UiKit.Button(title, () => ToggleMenu(menu.Heading, menu.Entries), "lv-btn-flat"); menu.Heading.name = "menu-" + title; _menus.Add(menu); return menu.Heading;
         }
+
+        /// <summary>Every entry of every menu, submenus included: the keys with Ctrl, Shift or Alt are looked up here.</summary>
+        public IEnumerable<MenuEntry> AllEntries => _menus.Where(m => m.Shown).SelectMany(m => MenuEntry.All(m.Entries));
+
+        /// <summary>The entry with this id in the menus (null when none).</summary>
+        public MenuEntry EntryOf(string id) => AllEntries.FirstOrDefault(e => e.Id == id);
 
         /// <summary>An entry with this label draws a line between two groups of a menu.</summary>
         public const string MenuLine = "-";
@@ -165,15 +182,16 @@ namespace LifeVerse.Unity.UI
         public void ToggleSheet() { if (Sheet.IsOpen) CloseSheet(); else OpenSheet(); }
 
         /// <summary>Opens (or closes) the list of a menu under an element.</summary>
-        public void ToggleMenu(Button title, IReadOnlyList<(string Label, string Icon, Action Run)> items)
+        public void ToggleMenu(Button title, IReadOnlyList<MenuEntry> items)
         {
             var wasThis = _openMenu != null && _openMenu.parent != null && _openMenu.userData == title; CloseMenu(); if (wasThis) return;
             var list = new VisualElement { name = "menu-list", userData = title }; list.AddToClassList("lv-menu");
             var at = title.worldBound; list.style.left = float.IsFinite(at.xMin) ? at.xMin : Edge; list.style.top = float.IsFinite(at.yMax) ? at.yMax + 2 : 90f;
-            foreach (var (label, icon, run) in items)
+            foreach (var item in MenuEntry.Tidy(items))
             {
-                if (label == MenuLine) { var line = new VisualElement { pickingMode = PickingMode.Ignore }; line.AddToClassList("lv-menu-separator"); list.Add(line); continue; }
-                var go = run; var entry = UiKit.WithIcon(UiKit.Button(label, () => { CloseMenu(); go?.Invoke(); }, "lv-btn-flat"), string.IsNullOrEmpty(icon) ? "dots" : icon, 15); entry.AddToClassList("lv-menu-item"); list.Add(entry);
+                if (item.IsLine) { var line = new VisualElement { pickingMode = PickingMode.Ignore }; line.AddToClassList("lv-menu-separator"); list.Add(line); continue; }
+                if (item.IsSubmenu) continue;   // the submenus open in the sheet
+                var go = item; var entry = UiKit.WithIcon(UiKit.Button(item.Label, () => { CloseMenu(); go.TryRun(); }, "lv-btn-flat"), string.IsNullOrEmpty(item.Icon) ? "dots" : item.Icon, 15); entry.AddToClassList("lv-menu-item"); list.Add(entry);
             }
             Ui.WindowLayer.Add(list); _openMenu = list; list.BringToFront();
             Ui.Root.RegisterCallback<PointerDownEvent>(OutsideMenu, TrickleDown.TrickleDown);
@@ -314,6 +332,18 @@ namespace LifeVerse.Unity.UI
         }
 
         public FloatingWindow WindowOf(string id) => _windows.TryGetValue(id, out var window) && window.IsOpen ? window : null;
+
+        /// <summary>Opens the window kept under this id, or brings it to the front when it is already open (as "Floater.ToggleOrBringToFront" of the Second Life viewer): never two of the same.</summary>
+        public FloatingWindow Show(string id, Func<FloatingWindow> create)
+        {
+            if (WindowOf(id) is { } open) { open.Raise(); return open; }
+            _windows.Remove(id); var window = create(); if (window == null) return null;
+            if (Icons.TryGetValue(id, out var icon)) window.SetIcon(icon); _windows[id] = window; window.Open();
+            if (BottomBar.Q<Button>("btn-" + id) is { } button) { var look = id == "inventory" ? "lv-btn-open-orange" : "lv-btn-open"; button.AddToClassList(look); window.Closed += () => button.RemoveFromClassList(look); }
+            return window;
+        }
+
+        public bool IsOpen(string id) => WindowOf(id) != null;
 
         /// <summary>The keys of the game, by what they do.</summary>
         public static readonly (string Title, (string Keys, string Does)[] Rows)[] HelpPages =

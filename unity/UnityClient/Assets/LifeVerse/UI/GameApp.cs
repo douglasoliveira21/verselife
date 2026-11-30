@@ -112,7 +112,7 @@ namespace LifeVerse.Unity.UI
         private void NameIsland()
         {
             var island = _island; Hud.SetIsland("Ilha " + island.ToString().Substring(0, 8));
-            Ui.ScreenLayer.Then(_api.ApiAsync("GET", "/api/v1/worlds/islands/" + island), r => { if (r.Status != 200 || island != _island) return; var name = Json.One(r.Body).Text("name"); if (!string.IsNullOrWhiteSpace(name)) Hud.SetIsland(name); });
+            Ui.ScreenLayer.Then(_api.ApiAsync("GET", "/api/v1/worlds/islands/" + island), r => { if (r.Status != 200 || island != _island) return; var name = Json.One(r.Body).Text("name"); if (!string.IsNullOrWhiteSpace(name)) { Hud.SetIsland(name); RememberVisit(island, name); } });
         }
 
         // ---- captions and the check of the files ----
@@ -237,7 +237,7 @@ namespace LifeVerse.Unity.UI
             Hud.Register("Carteira", "wallet", () => new WalletHubWindow(Context));
             Hud.Register("Buscar", "search", SearchWindow);
             Hud.Register("Construir", "build", () => { ToggleBuild(); return null; });
-            VoiceButton = Hud.Register("Voz", "voice", () => { if (Voice == null) return null; if (Voice.Off) { Notices.Show("A voz está desligada em Configurações > Voz.", NoticeKind.Info); return null; } if (Voice.BlockedIn != null) { Notices.Show(LifeVerse.Unity.Audio.VoiceChat.BlockedWords(Voice.BlockedIn), NoticeKind.Warn); return null; } Voice.Locked = !Voice.Locked; Notices.Show(Voice.Locked ? "Microfone aberto: quem está perto ouve você." : "Microfone fechado. Segure " + KeyBindings.KeyName(KeyBindings.Of(GameAction.Talk)) + " para falar.", NoticeKind.Info); return null; });
+            VoiceButton = Hud.Register("Voz", "voice", () => { ToggleVoice(); return null; });
             Bell = Hud.Register("Avisos", "notifications", () => new NotificationCenterWindow(Context, SetBell));
             Hud.Register("Mapa", "map", MapWindow);
             Hud.Register("Mais", Hud.FixedTool, () => { Hud.ToggleSheet(); return null; });
@@ -255,40 +255,8 @@ namespace LifeVerse.Unity.UI
             Hud.ToolShownAsked = SetToolShown;
             Hud.EdgeAsked = edge => { Settings.ToolbarEdge = edge; Settings.Save(SettingsPath); ApplyInterface(); };
             Hud.ModeAsked = mode => { Store.Set("interface.mode", mode); ApplyInterface(); if (mode == "immersive") Notices.Show("Modo imersivo: aperte F10 para mostrar a interface.", NoticeKind.Info, 8f); };
-            // the menus of the top bar, as in the Godot client
-            FloatingWindow Open(FloatingWindow w) { w?.Open(); return w; }
-            (string, string, Action) Line() => (Hud.MenuLine, "", null);
-            Hud.AddMenu("Eu", new (string, string, Action)[]
-            {
-                ("Meu perfil", "user", () => Open(new ProfileHubWindow(Context, _api.UserId))), ("Avatar: visuais, corpo, roupas e animações", "avatar", () => Open(OpenAvatarStudio())), ("Meu personagem", "user", () => OpenCharacter()?.Open()),
-                ("Anexos do corpo", "pin", () => Open(new AttachmentsWindow(Context, OwnAttachmentsChanged, EditAttachment, () => OwnAttachments))), Line(),
-                ("Inventário", "bag", () => Hud.Toggle("inventory", () => new InventoryManagerWindow(Context, Store))), ("Carteira", "coin", () => Hud.Toggle("wallet", () => new WalletHubWindow(Context))), ("Minhas propriedades", "home", () => Open(new MyPropertiesWindow(Context))), Line(),
-                ("Controles de movimento", "run", () => Hud.Toggle("move", MovePanel)), ("Controles da câmera", "camera", () => Hud.Toggle("camera", CameraPanel)),
-                ("Configurações", "settings", () => Hud.Toggle("settings", SettingsPanel)), ("Barra de ferramentas", "layers", () => Open(ToolbarWindow())), Line(), ("Sair da ilha", "power", BackToLogin),
-            });
-            Hud.AddMenu("Comunicar", new (string, string, Action)[]
-            {
-                ("Conversa local", "chat", () => Hud.Chat.Focus()), ("Pessoas", "people", () => Hud.Toggle("people", PeopleWindow)),
-                ("Mensagens e amigos", "chat-dots", () => Hud.Toggle("social", () => new SocialWindow(Context))), ("Grupos", "people", () => Open(new GroupsHubWindow(Context))), Line(),
-                ("Avisos", "bell", () => Hud.Toggle("notifications", () => new NotificationCenterWindow(Context, SetBell))), ("Gestos", "hand", () => OpenRadial(new Vector2(Screen.width / 2f, Screen.height / 2f) / Mathf.Max(.01f, Ui.Panel.scale))),
-            });
-            Hud.AddMenu("Mundo", new (string, string, Action)[]
-            {
-                ("Mapa do mundo", "globe", () => Hud.Toggle("map", MapWindow)), ("Ir para a Ilha de Boas-vindas", "home", GoToWelcome), ("Hora e clima só para você", "sun", () => Open(new LocalSkyWindow(Ui, () => Client != null ? Client.Environment : null))), ("Mini-mapa", "map", () => SetMinimap(!MinimapShown)), ("Buscar no LifeVerse", "search", () => Hud.Toggle("search", SearchWindow)),
-                ("Eventos, marcos e fotos", "calendar", () => Open(new DiscoveryWindow(Context, this, () => Player != null ? Player.GamePosition : Vector3.zero, () => Player != null ? Player.HeadingDegrees * Mathf.Deg2Rad : 0f))), Line(),
-                ("Sobre a ilha", "info", () => Open(new IslandInfoWindow(Context, _island))), ("Gerenciar esta ilha", "settings", () => Open(new IslandManagementWindow(Context, _island))), ("Gerenciar terrenos", "grid", () => Open(new LandManagementWindow(Context, _island, Here))),
-                ("Sobre este terreno", "pin", () => OpenParcelHere()), ("Mercado imobiliário", "home", () => Open(new RealEstateMarketWindow(Context))), ("Editar terreno   T", "mountain", ToggleTerrain), Line(),
-                ("Tirar foto   F12", "photo", TakePhoto), ("Ilha anterior", "chevron-left", () => TravelIslands(-1)), ("Próxima ilha", "chevron-right", () => TravelIslands(1)),
-            });
-            Hud.AddMenu("Conteúdo", new (string, string, Action)[]
-            {
-                ("Construir   B", "hammer", ToggleBuild), ("Mercado", "bag", () => Open(new MarketWindow(Context))), ("Ofertas de itens", "download", () => Open(new OffersWindow(Context))), ("Script de um objeto", "code", () => ScriptOpener()?.Open()),
-            });
-            Hud.AddMenu("Ajuda", new (string, string, Action)[] { ("Primeiros passos", "help", () => OpenWelcome()), ("Atalhos e controles", "help", () => Hud.Toggle("help", () => Hud.HelpWindow(Ui))), ("Manual dos scripts", "doc", () => Open(new ScriptDocsWindow(Context, _ => { }))) });
-            Hud.AddMenu("Desenvolver", new (string, string, Action)[]
-            {
-                ("Desempenho   F3", "chart", () => Hud.TogglePerformance()), ("Exportar diagnóstico", "download", () => { var path = SettingsEffects.WriteDiagnostics(Store, this); Notices.Show("Diagnóstico salvo em " + path, NoticeKind.Good); }),
-            });
+            // the menu ⋮, organised as the Second Life viewer's (GameApp.Menus.cs)
+            RegisterMenus();
             Hud.Presence.RegisterValueChangedCallback(e => { if (Current == Phase.Playing) Api.ApiAsync("PUT", "/api/v1/social/presence", System.Text.Json.JsonSerializer.Serialize(new { status = e.newValue, privacyJson = (string)null })); });
         }
 
@@ -315,7 +283,7 @@ namespace LifeVerse.Unity.UI
 
         public void RefreshOwnAttachments() => Ui.Root.Then(Api.ApiAsync("GET", AttachmentsWindow.Route), r =>
         {
-            if (r.Status != 200) return; var list = AttachmentData.ParseList(r.Body, out _); var worn = PeopleViews?.ViewOf(Client != null ? Client.SelfPeerId : 0)?.GetComponent<AvatarAttachments>(); if (worn != null) worn.Apply(list); HudWorn?.Apply(list);
+            if (r.Status != 200) return; var list = AttachmentData.ParseList(r.Body, out _); WornAttachments = list; var worn = PeopleViews?.ViewOf(Client != null ? Client.SelfPeerId : 0)?.GetComponent<AvatarAttachments>(); if (worn != null) worn.Apply(list); HudWorn?.Apply(list);
         });
 
         /// <summary>The editor of the character: the saved one is read from the API (the starter one when there is none) and a saved change shows on the avatar at once.</summary>
@@ -628,7 +596,7 @@ namespace LifeVerse.Unity.UI
         /// <summary>Puts the volumes and the voice settings on the sound system (called at the start and whenever the settings change).</summary>
         public void ApplyAudio()
         {
-            KeyBindings.Load(Settings.Keys); KeyBindings.Blocked = () => Hud != null && Hud.Chat != null && Hud.Chat.Typing || Ui != null && Ui.Root != null && Ui.Root.panel != null && Ui.Root.panel.focusController != null && Ui.Root.panel.focusController.focusedElement is TextField;
+            KeyBindings.Load(Settings.Keys); KeyBindings.Blocked = () => TypingNow() || Hud != null && Hud.Sheet != null && Hud.Sheet.IsOpen;   // the menu ⋮ open takes the arrows and the letters
             SettingsEffects.Resources(Store); MicDevices.Preferred = Settings.InputDevice; UiSounds.Enabled = Settings.UiSounds; Buses.SetAll(Settings.MasterVolume, Settings.AmbientVolume, Settings.EffectsVolume, Settings.MusicVolume, Settings.MediaVolume, Settings.VoiceVolume);
             if (Voice != null) { Voice.Gate = Settings.VoiceSensitivity; Voice.EchoGuard = Settings.EchoGuard; }
             SettingsEffects.Voice(Store, Voice, Hearing, ref _openMicApplied); SpeakingIndicators = Store == null || Store.Bool("voice.indicators");
@@ -758,6 +726,7 @@ namespace LifeVerse.Unity.UI
             if (Mouse.current is { } pointer && (pointer.leftButton.wasPressedThisFrame || pointer.rightButton.wasPressedThisFrame) && !UiKit.IsOver(Ui.Root, pointer.position.ReadValue())) GameKeyboard.ReleaseFocus(Ui.Root);   // a click on the world takes the keyboard back from a field
             if (Keyboard.current is { } keyboard && !Hud.Chat.Typing)
             {
+                MenuKeys();   // Ctrl+I, Ctrl+M… the keys of the menu ⋮
                 if (KeyBindings.Pressed(GameAction.Chat) && Time.frameCount > Hud.Chat.ReleasedFrame + 1) Hud.Chat.Focus();
                 if (KeyBindings.Pressed(GameAction.Performance)) Hud.TogglePerformance();
                 if (Follow != null && Follow.ZoomTarget.HasValue && (keyboard.escapeKey.wasPressedThisFrame || KeyBindings.Pressed(GameAction.Forward) || KeyBindings.Pressed(GameAction.Back) || KeyBindings.Pressed(GameAction.Left) || KeyBindings.Pressed(GameAction.Right) || KeyBindings.Pressed(GameAction.Jump))) Follow.ZoomTarget = null;

@@ -13,10 +13,10 @@ namespace LifeVerse.Unity.UI
     {
         private Vector2 Beside(float down = 0f) => new Vector2(DefaultX + _ui.Sheet.Size.x + 14f, DefaultY + down);
 
-        private void OpenGrid() => Child("build-grid", () => new BuildGridWindow(Ui, _b, _links.Remember));
+        public void OpenGrid() => Child("build-grid", () => new BuildGridWindow(Ui, _b, _links.Remember));
 
         /// <summary>The menu of the window.</summary>
-        private void OpenMenu() => Child("build-menu", () =>
+        public void OpenMenu() => Child("build-menu", () =>
         {
             var window = new FloatingWindow(Ui, "build-menu", "Mais ações", 270f, -1f, Beside()); var any = _b.Selection.Count > 0;
             Button Item(string name, string text, Action run, bool enabled = true)
@@ -44,7 +44,7 @@ namespace LifeVerse.Unity.UI
             return window;
         });
 
-        private void OpenSave() => Child("build-save", () =>
+        public void OpenSave() => Child("build-save", () =>
         {
             var window = new FloatingWindow(Ui, "build-save", "Guardar construção", 340f, -1f, Beside(40f));
             var name = UiKit.Field("Nome da construção", false, 160, First()?.Name ?? ""); name.name = "build-save-name"; window.Body.Add(name);
@@ -57,7 +57,7 @@ namespace LifeVerse.Unity.UI
         /// <summary>Saves the selection as a construction of the inventory (and takes it out of the world when asked).</summary>
         public void SaveConstruction(string name, bool take) => _b.SavePackage(name, take, message => Say(message, false));
 
-        private void PickPackage() => Child("build-packages", () =>
+        public void PickPackage() => Child("build-packages", () =>
         {
             var window = new FloatingWindow(Ui, "build-packages", "Construções do inventário", 380f, 420f, Beside(40f)); var list = new ScrollView(); list.style.flexGrow = 1; window.Body.Add(list);
             window.Then(_c.Api.ApiAsync("GET", "/api/v1/inventory/items?view=all&page=1&pageSize=100", null), r =>

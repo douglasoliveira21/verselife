@@ -79,6 +79,10 @@ namespace LifeVerse.Unity.UI
         public bool LoginMusicMuted { get; set; }
         /// <summary>The people seen lately, per account (user id).</summary>
         public Dictionary<string, List<string>> RecentPeople { get; set; } = new Dictionary<string, List<string>>();
+        /// <summary>The islands visited last, newest first, as "id|name" (menu Eu › Lugares visitados).</summary>
+        public List<string> VisitedIslands { get; set; } = new List<string>();
+        /// <summary>The menu "Desenvolver" shows in the ⋮ menu (Ctrl+Alt+Q, as the Second Life viewer's Develop menu).</summary>
+        public bool DevelopMenu { get; set; }
         public List<string> ToolbarOrder { get; set; } = new List<string>();
         public List<string> ToolbarHidden { get; set; } = new List<string>();
         /// <summary>Whether the person arranged the bar (otherwise it shows the default buttons in the default order).</summary>

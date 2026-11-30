@@ -92,9 +92,34 @@ namespace LifeVerse.Unity.Avatar
         private static bool Down(Keyboard board, Key key) => board != null && key != Key.None && board[key] != null && board[key].isPressed;
         private static bool Edge(Keyboard board, Key key) => board != null && key != Key.None && board[key] != null && board[key].wasPressedThisFrame;
 
-        /// <summary>The key of the action is held (or one of its extra keys).</summary>
-        public static bool Held(GameAction action) { var board = Board; if (Typing) return false; if (Down(board, Current[action])) return true; return Extra.TryGetValue(action, out var more) && more.Any(k => Down(board, k)); }
-        /// <summary>The key of the action went down this frame (extra keys do not count: they only keep walking and going down).</summary>
-        public static bool Pressed(GameAction action) { if (Typing) return false; return Edge(Board, Current[action]); }
+        /// <summary>The key of the action is held (or one of its extra keys). The left Ctrl goes down only alone: held a moment without a key of the menu (Ctrl+I, Ctrl+M…) with it.</summary>
+        public static bool Held(GameAction action)
+        {
+            var board = Board; if (Typing) return false; var alone = CtrlAlone(board);
+            // a key of the menu is being used (Alt held, or Ctrl after a shortcut): the letters are not walking
+            if (!IsModifier(Current[action]) && (Down(board, Key.LeftAlt) || Down(board, Key.RightAlt) || _ctrlChord)) return false;
+            if (Down(board, Current[action])) return true; return Extra.TryGetValue(action, out var more) && more.Any(k => k == Key.LeftCtrl ? alone : Down(board, k));
+        }
+        /// <summary>The key of the action went down this frame (extra keys do not count: they only keep walking and going down). Not with Ctrl or Alt held: those keys are the menu's.</summary>
+        public static bool Pressed(GameAction action) { if (Typing) return false; var board = Board; if (WithModifier(board) && !IsModifier(Current[action])) return false; return Edge(board, Current[action]); }
+
+        /// <summary>How long the left Ctrl is held alone before it counts as going down (a shortcut is quicker than this).</summary>
+        public const float CtrlAloneSeconds = .18f;
+        private static float _ctrlSince = -1f; private static bool _ctrlChord;
+        /// <summary>Tells that a key of the menu was used with the Ctrl held now: until it is let go, the Ctrl is not going down.</summary>
+        public static void ChordUsed() => _ctrlChord = true;
+        /// <summary>The clock read for the Ctrl (tests set it).</summary>
+        public static Func<float> Clock { get; set; } = () => UnityEngine.Time.unscaledTime;
+
+        private static bool CtrlAlone(Keyboard board)
+        {
+            if (!Down(board, Key.LeftCtrl) && !Down(board, Key.RightCtrl)) { _ctrlSince = -1f; _ctrlChord = false; return false; }
+            if (!Down(board, Key.LeftCtrl)) return false;
+            var now = Clock(); if (_ctrlSince < 0f) _ctrlSince = now;
+            return !_ctrlChord && now - _ctrlSince >= CtrlAloneSeconds;
+        }
+
+        private static bool WithModifier(Keyboard board) => board != null && (Down(board, Key.LeftCtrl) || Down(board, Key.RightCtrl) || Down(board, Key.LeftAlt) || Down(board, Key.RightAlt));
+        private static bool IsModifier(Key key) => key == Key.LeftCtrl || key == Key.RightCtrl || key == Key.LeftAlt || key == Key.RightAlt;
     }
 }
