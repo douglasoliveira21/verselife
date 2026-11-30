@@ -2,6 +2,8 @@
 
 > **Conferido no cliente Unity em 28/11/2026.** Modelos entram por **Construir (B) → Criar → Importar um modelo 3D**; a animação de um modelo colocado é controlada em **Construir → Recursos → Animação do modelo** (ou por script, `animation.play`).
 
+Para escolher o arquivo, o jogo abre a janela **Abrir** do Windows, já filtrada pelos tipos aceitos.
+
 O que o jogo aceita no inventário (botão *Importar* ou um `.zip` com vários arquivos), o que o servidor confere e como isso foi testado.
 
 | Tipo | Formatos aceitos | O que o servidor confere |

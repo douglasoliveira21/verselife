@@ -802,3 +802,10 @@ A pedido do dono, a interface do cliente Unity **deixou de imitar a do Godot** e
 ### Publicação da 0.8.0 conferida (29/11/2026, 18:09 UTC, de fora, sem entrar em conta)
 - **Jogo publicado:** 0.8.0 como última e mínima, SHA-256 e 99.548.935 bytes iguais aos do instalador testado; o 0.7.5 responde 404; API saudável e painel respondendo; sem texto do que mudou. O arquivo não foi baixado.
 - **Servidor de ilha NÃO atualizado:** a porta UDP 7800 respondeu duas vezes protocolo 12. O jogo 0.8.0 (protocolo 13) não entra em ilha até o serviço das ilhas passar a usar o pacote novo.
+
+### Feito: janela de arquivos do Windows nos envios (29 e 30/11/2026, não commitado nem publicado)
+- **Feito:** todo pedido de arquivo (modelo, imagem, foto, .zip, avatar, textura do modelo, mapa de alturas, versão nova de item) abre a janela **Abrir** do Windows, filtrada pelos tipos aceitos. Ela roda numa linha de execução própria, então o jogo continua desenhando e ligado; em tela cheia exclusiva o jogo passa para tela cheia em janela enquanto ela está aberta. A lista de arquivos do jogo fica só para quando a janela do Windows falha.
+- **Verificado:** EditMode 317 aprovados e 1 pulado (o que abre a janela real, rodado à parte e aprovado: a janela apareceu, devolveu o arquivo escolhido, com acento e espaços, e a desistência não devolveu nada); autoteste do mundo no editor com janela, sem fotos (415).
+- **Verificado no jogo montado (30/11/2026)**, com `LifeVerse.exe -lifeverse-file-window-check` (abre a janela real e responde como uma pessoa), em janela e em tela cheia exclusiva: a janela pertence à janela do jogo, o jogo continua desenhando atrás dela, o arquivo escolhido chega (com acento e espaços), desistir não faz nada, e a tela cheia exclusiva vira tela cheia em janela enquanto a janela está aberta e volta depois. Autoteste do mundo no jogo montado: 415.
+- **Não verificado:** uma pessoa usando com o mouse de verdade.
+

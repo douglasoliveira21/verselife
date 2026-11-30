@@ -58,11 +58,11 @@ namespace LifeVerse.Unity.UI
                 return line;
             }, "Sem versões.");
             _versions.style.maxHeight = 130; Body.Add(_versions);
-            Body.Add(UiKit.Button("Publicar uma nova versão…", () => new FilePickerWindow(_c.Ui, "Escolha o arquivo da nova versão", null, path =>
+            Body.Add(UiKit.Button("Publicar uma nova versão…", () => FileChooser.Open(_c.Ui, "Escolha o arquivo da nova versão", null, path =>
             {
                 byte[] bytes; try { bytes = System.IO.File.ReadAllBytes(path); } catch (Exception exception) when (exception is System.IO.IOException || exception is UnauthorizedAccessException) { _versionStatus.text = exception.Message; return; }
                 this.Then(_c.Api.FileCallAsync(HttpMethod.Post, "/api/v1/assets/" + asset + "/versions", System.IO.Path.GetFileName(path), bytes, null), r => { if (r.Status >= 200 && r.Status < 300) { _c.Notices.Show("Nova versão publicada.", NoticeKind.Good); _versions.Reload(); } else { _versionStatus.text = UiTasks.Explain(r.Status); _versionStatus.AddToClassList("lv-bad"); } });
-            }).Open(), "lv-btn-secondary"));
+            }), "lv-btn-secondary"));
         }
 
         private static string Bytes(long n) => n <= 0 ? "" : n < 1024 ? n + " B" : n < 1024 * 1024 ? n / 1024 + " KB" : (n / 1024f / 1024f).ToString("F1") + " MB";

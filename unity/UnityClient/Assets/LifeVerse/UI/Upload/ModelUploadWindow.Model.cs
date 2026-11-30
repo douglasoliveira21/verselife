@@ -53,7 +53,7 @@ namespace LifeVerse.Unity.UI
             for (var i = 0; i < 4; i++)
             {
                 var level = i; var key = LevelKeys[i];
-                Click("lod_browse_" + key, () => new FilePickerWindow(_c.Ui, "Escolha o modelo do nível " + LevelNames[level].ToLowerInvariant(), Uploads.ModelFilter, path => LoadLevel(level, path)).Open());
+                Click("lod_browse_" + key, () => FileChooser.Open(_c.Ui, "Escolha o modelo do nível " + LevelNames[level].ToLowerInvariant(), Uploads.ModelFilter, path => LoadLevel(level, path)));
                 if (_canvas.Text("lod_file_" + key) is { } file) file.isReadOnly = true;
                 Picked("lod_source_" + key, choice => ChooseSource(level, choice));
                 if (_canvas.Part("status_icon_" + key) is { } icon) icon.pickingMode = PickingMode.Position;

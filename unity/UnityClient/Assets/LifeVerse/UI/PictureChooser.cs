@@ -21,7 +21,7 @@ namespace LifeVerse.Unity.UI
                 Uploads.Send(context, file, "textures", result => { if (result.Ok && result.AssetId != Guid.Empty) chosen(result.AssetId); else refused(result.Message); });
             }
             if (path != null) { Send(path); return; }
-            new FilePickerWindow(context.Ui, title, Uploads.ImageFilter, Send, Directory.Exists(DiscoveryWindow.PhotoFolder) ? DiscoveryWindow.PhotoFolder : null).Open();
+            FileChooser.Open(context.Ui, title, Uploads.ImageFilter, Send, Directory.Exists(DiscoveryWindow.PhotoFolder) ? DiscoveryWindow.PhotoFolder : null);
         }
 
         /// <summary>Asks for one of the images of the inventory.</summary>

@@ -72,6 +72,7 @@ namespace LifeVerse.Unity.Server
 
         private IEnumerator Start()
         {
+            LifeVerse.Unity.UI.FileChooser.UseSystem = () => false;   // nobody is there to answer a window of Windows
             string failure = null;
             yield return Run(error => failure = error);
             Console.WriteLine(failure == null ? $"event=world_sync_check result=passed checks={_checks}" : $"event=world_sync_check result=failed error={failure}");
@@ -911,6 +912,26 @@ namespace LifeVerse.Unity.Server
                 picIsle.SetCover(picAsset);
                 yield return Until(() => stub.ReceivedAny(b => b.Route == "PUT " + picBase + "/general" && b.Body.Contains("\"coverImageUrl\":\"asset:" + picAsset + "\"")), "a imagem da ilha ser salva: " + picIsle.Status); _checks++;
                 yield return Until(() => picIsle.PicturesShown > picDrawn && picIsle.Actions.ContainsKey("Tirar"), "a foto nova aparecer na página: " + picIsle.Status); _checks++; yield return Snap("ui-island-picture"); picIsle.Close(); app.Ui.Panel.scale = picScale; yield return null; yield return null;
+
+                // choosing a file: the window of Windows runs beside the game, which goes on drawing, and hands the file over on the game's thread
+                {
+                    var oldUse = LifeVerse.Unity.UI.FileChooser.UseSystem; var oldDialog = LifeVerse.Unity.UI.FileChooser.Dialog; var oldTell = LifeVerse.Unity.UI.FileChooser.Tell;
+                    var gameThread = System.Threading.Thread.CurrentThread.ManagedThreadId; var windowThread = 0; var heldThread = 0; var windows = 0; var told = ""; var gate = new System.Threading.ManualResetEventSlim(false);
+                    var reply = new LifeVerse.Unity.UI.WindowsFileDialog.Answer { Path = picFile };
+                    LifeVerse.Unity.UI.FileChooser.UseSystem = () => true; LifeVerse.Unity.UI.FileChooser.Tell = words => told = words;
+                    LifeVerse.Unity.UI.FileChooser.Dialog = (owner, title, extensions, folder) => { windowThread = System.Threading.Thread.CurrentThread.ManagedThreadId; windows++; gate.Wait(5000); return reply; };
+                    var picked = ""; void Ask(string[] kinds) => LifeVerse.Unity.UI.FileChooser.Open(app.Ui, "arquivo", kinds, path => { picked = path; heldThread = System.Threading.Thread.CurrentThread.ManagedThreadId; });
+                    Ask(LifeVerse.Unity.UI.Uploads.ImageFilter); var frame = Time.frameCount; yield return null; yield return null; yield return null; Ask(LifeVerse.Unity.UI.Uploads.ImageFilter);
+                    Expect(Time.frameCount > frame && picked.Length == 0 && windows == 1 && LifeVerse.Unity.UI.FileChooser.Waiting, "com a janela de arquivos aberta o jogo segue desenhando e não abre outra: " + windows);
+                    gate.Set(); yield return Until(() => picked.Length > 0, "o arquivo escolhido chegar ao jogo");
+                    Expect(picked == picFile && heldThread == gameThread && windowThread != gameThread, "a janela fica fora do jogo e o arquivo é entregue nele"); _checks++;
+                    picked = ""; Ask(new[] { ".zip" }); yield return Until(() => told.Length > 0, "um arquivo de outro tipo é recusado com a explicação"); Expect(picked.Length == 0, "o arquivo recusado não segue"); _checks++;
+                    reply = new LifeVerse.Unity.UI.WindowsFileDialog.Answer(); Ask(null); yield return Until(() => !LifeVerse.Unity.UI.FileChooser.Waiting, "a desistência fechar"); yield return new WaitForSeconds(.2f);
+                    Expect(picked.Length == 0 && !app.Ui.WindowLayer.Children().Any(w => w is LifeVerse.Unity.UI.FilePickerWindow), "desistir não faz nada"); _checks++;
+                    reply = new LifeVerse.Unity.UI.WindowsFileDialog.Answer { Error = 2 }; Ask(null); yield return Until(() => app.Ui.WindowLayer.Children().Any(w => w is LifeVerse.Unity.UI.FilePickerWindow), "se a janela do Windows falha, abre a lista do jogo"); _checks++;
+                    foreach (var child in app.Ui.WindowLayer.Children().ToList()) if (child is LifeVerse.Unity.UI.FilePickerWindow list) list.Close();
+                    LifeVerse.Unity.UI.FileChooser.UseSystem = oldUse; LifeVerse.Unity.UI.FileChooser.Dialog = oldDialog; LifeVerse.Unity.UI.FileChooser.Tell = oldTell;
+                }
                 System.IO.File.Delete(picFile);
             }
 

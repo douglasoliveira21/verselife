@@ -9,7 +9,7 @@ using UnityEngine.UIElements;
 namespace LifeVerse.Unity.UI
 {
     /// <summary>
-    /// A small file browser (the game has no native "open file" dialog): the folder you are in with the folders and the files that match the filter, a way up, the places most used (the
+    /// The game's own file list, for where the "Abrir" window of Windows is not available (see <see cref="FileChooser"/>): the folder you are in with the folders and the files that match the filter, a way up, the places most used (the
     /// game's Photos folder, Pictures, Documents, Desktop, Downloads, the home folder) and a field to type a path. Choosing a file tells the caller its path and closes the window.
     /// </summary>
     public sealed class FilePickerWindow : FloatingWindow
@@ -73,7 +73,7 @@ namespace LifeVerse.Unity.UI
         /// <summary>Lets the person pick a file and sends it to the platform; <paramref name="done"/> gets the identifier of the new asset (and its storage key), or the reason it failed.</summary>
         public static void PickAndUpload(ApiContext context, string title, string[] filter, string category, Action<UploadResult> done, string start = null)
         {
-            new FilePickerWindow(context.Ui, title, filter, path => Send(context, path, category, done), start).Open();
+            FileChooser.Open(context.Ui, title, filter, path => Send(context, path, category, done), start);
         }
 
         public static void Send(ApiContext context, string path, string category, Action<UploadResult> done)

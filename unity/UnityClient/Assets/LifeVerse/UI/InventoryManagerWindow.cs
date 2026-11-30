@@ -364,7 +364,7 @@ namespace LifeVerse.Unity.UI
         private void Pack()
         {
             Line("Um pacote é um arquivo .zip com texturas, sons, modelos e outros arquivos: cada um vira um item, todos juntos numa pasta nova com o nome do .zip. Se algum arquivo não for aceito, nada é criado.", "lv-small", "lv-muted");
-            Buttons(Btn("Escolher o .zip…", () => new FilePickerWindow(_c.Ui, "Escolher um pacote", new[] { ".zip" }, Unpack).Open(), "lv-btn-primary"));
+            Buttons(Btn("Escolher o .zip…", () => FileChooser.Open(_c.Ui, "Escolher um pacote", new[] { ".zip" }, Unpack), "lv-btn-primary"));
             if (LastPack.Length > 0) Line(LastPack);
         }
 

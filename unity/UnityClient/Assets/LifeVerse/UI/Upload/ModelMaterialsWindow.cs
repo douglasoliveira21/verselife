@@ -69,7 +69,7 @@ namespace LifeVerse.Unity.UI
                     if (picture.Problem.Length > 0) about.Add(Line(picture.Problem, "up-bad"));
                     var buttons = new VisualElement(); buttons.AddToClassList("up-card-head"); card.Add(buttons);
                     var image = index;
-                    var change = new Button(() => new FilePickerWindow(Ui, "Escolha a imagem", new[] { ".png", ".jpg", ".jpeg" }, path => _replace(image, path)).Open()) { text = "Trocar imagem…", name = "replace-" + image }; change.AddToClassList("lv-btn"); change.AddToClassList("up-small"); buttons.Add(change);
+                    var change = new Button(() => FileChooser.Open(Ui, "Escolha a imagem", new[] { ".png", ".jpg", ".jpeg" }, path => _replace(image, path))) { text = "Trocar imagem…", name = "replace-" + image }; change.AddToClassList("lv-btn"); change.AddToClassList("up-small"); buttons.Add(change);
                     var take = new Button(() => _remove(image)) { text = "Tirar", name = "remove-" + image }; take.AddToClassList("lv-btn"); take.AddToClassList("up-small"); take.SetEnabled(kept); buttons.Add(take);
                 }
             }

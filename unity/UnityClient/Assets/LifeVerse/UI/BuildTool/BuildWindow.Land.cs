@@ -80,7 +80,7 @@ namespace LifeVerse.Unity.UI
             _islandBox = new VisualElement(); _islandBox.style.marginTop = 10; _islandBox.Add(Heading("Ilha (editores)"));
             _sea = Spin(_islandBox, "Mar (m)", TerrainMap.MinSeaLevel, TerrainMap.MaxSeaLevel, .1f, "0.0", _ => { }); _sea.Show(TerrainMap.DefaultSeaLevel);
             _islandBox.Add(Small("Aplicar o mar", () => { if (_sea.Value is { } level) _t.ApplySeaLevel(level); else _t.Say("Digite o nível do mar em metros."); }));
-            _islandBox.Add(UiKit.Row(Small("Exportar", () => _t.Export()), Small("Importar…", () => new FilePickerWindow(context.Ui, "Escolha o mapa de alturas (RAW 16 bits)", new[] { ".r16", ".raw" }, path => _t.Import(path)).Open()))); column.Add(_islandBox);
+            _islandBox.Add(UiKit.Row(Small("Exportar", () => _t.Export()), Small("Importar…", () => FileChooser.Open(context.Ui, "Escolha o mapa de alturas (RAW 16 bits)", new[] { ".r16", ".raw" }, path => _t.Import(path))))); column.Add(_islandBox);
         }
 
         private static Label Heading(string text) { var label = UiKit.Text(text, "lv-small"); label.AddToClassList("bt-title"); label.style.marginBottom = 4; return label; }

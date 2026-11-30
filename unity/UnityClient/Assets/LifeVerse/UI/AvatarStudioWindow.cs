@@ -79,7 +79,7 @@ namespace LifeVerse.Unity.UI
             return lines.Count == 0 ? "" : " " + string.Join(" ", lines);
         }
 
-        private void PickFile(string kind, string title) => new FilePickerWindow(_c.Ui, title, new[] { ".glb" }, path => Upload(kind, path)).Open();
+        private void PickFile(string kind, string title) => FileChooser.Open(_c.Ui, title, new[] { ".glb" }, path => Upload(kind, path));
 
         // ---- Visuais salvos ----
 

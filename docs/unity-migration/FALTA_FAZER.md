@@ -363,6 +363,8 @@ Pedido em 8 fases. Estado atual, problemas, os 55 estados, recursos gratuitos e 
 
 **URGENTE, 29/11/2026 18:09 UTC:** o jogo 0.8.0 foi publicado, mas o servidor de ilha em produção ainda era o antigo (protocolo 12). Atualizar o serviço das ilhas ([passo 3](../locomocao-atmosfera/PUBLICAR-0.8.0.md)) e conferir de novo.
 
+**Janela de arquivos do Windows nos envios (29/11/2026; verificada no jogo montado em 30/11/2026, em janela e em tela cheia exclusiva):** falta commitar, publicar uma versão do jogo (0.8.1; o servidor de ilha não muda) e uma pessoa experimentar com o mouse. Falta também: escolher vários arquivos de uma vez e um botão para colocar na ilha um modelo que já está no inventário.
+
 **Instabilidades de testes vistas (existem sem as mudanças ou fora delas):** `SixtyFourPlayersPlayThroughABadNetwork` falha às vezes (um jogador sem a mensagem de chat; igual no código anterior); o autoteste do mundo falha com `-lifeverse-world-shots` no menu do botão direito (a câmera das fotos deixa um objeto na frente) (o passo da música da ilha, que falhou duas vezes, foi corrigido na Fase 5).
 
 **Falta:**

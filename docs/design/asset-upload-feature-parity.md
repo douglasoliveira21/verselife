@@ -46,7 +46,7 @@ Os dados de produção ainda não foram conferidos para o achado 1.
 | Itens desligados sem permissão | `File.EnableUpload*` | Menu desliga conforme conta e região | Parcial: a rota de capacidades existe | Menu consultando a rota | Janelas | Parcial | `B/Modules/Assets/Uploads/UploadEndpoints.cs` |
 | Custo visível no menu | "Sound (L$[COST])…" | Preço no próprio item | Parcial: o servidor informa os preços; o menu ainda não existe | Menu mostrando o preço | Janelas; valores seus | Parcial | `B/Modules/Assets/Uploads/UploadEndpoints.cs` |
 | Atalhos Ctrl+U (imagem) e Ctrl+Alt+U (modelo) | `menu_viewer.xml` | Abrem o seletor | Não | Registrar em `KeyBindings` | Menu Upload | Ausente | `U/Avatar/KeyBindings.cs` |
-| Seletor de arquivos no jogo compilado | `llfilepicker.cpp` | Diálogo do sistema com filtro por tipo | Parcial: navegador próprio, um arquivo, filtros de imagem e modelo, usa emoji como ícone | Seleção múltipla, filtros de todos os tipos, ícones do jogo | D7 se for o diálogo do sistema | Parcial | `U/UI/FilePicker.cs:20`, `:47`, `:70` |
+| Seletor de arquivos no jogo compilado | `llfilepicker.cpp` | Diálogo do sistema com filtro por tipo | Parcial: janela "Abrir" do Windows com filtro por tipo, um arquivo por vez (a lista do jogo fica só para quando ela falha) | Seleção múltipla | — | Parcial | `U/UI/FileChooser.cs`, `U/UI/WindowsFileDialog.cs` |
 | Pastas de destino por tipo | Preferências › Uploads (`panel_preferences_uploads.xml`) | Pasta padrão para imagem, som, animação, modelo, material | Não: o item cai na raiz | Preferência por conta e `folderId` no envio | API de envio | Ausente | `B/Modules/Assets/AssetEndpoints.cs:36` |
 | Permissões padrão dos envios | `floater_perms_default.xml`, linha Uploads | Próximo dono copia/modifica/transfere, grupo, todos | Não: todo envio nasce com todos os direitos | Preferência aplicada pelo servidor | API de envio | Ausente | `B/Data/Entities.cs:680-684` |
 | Nome (63) e descrição (127) na janela | Todas as janelas de envio | Nome começa com o do arquivo; título da janela é o arquivo | Parcial: nome tirado do arquivo no servidor (até 160); descrição sempre vazia e sem edição | Campos na janela, no envio e no item | API de envio e de item | Parcial | `B/Modules/Assets/AssetEndpoints.cs:36`, `:13` |
@@ -289,7 +289,7 @@ Nenhuma bloqueia os protótipos da Fase 2, que usariam valores marcados como exe
 | D4 | Mudanças de API e banco: cotação, estados do envio, LODs, material como asset, animação no inventário, prioridade | Desenhar na Fase 3 e aprovar antes de migrar |
 | D5 | FBX, FLAC, conversão no servidor | Adiar; entregar primeiro os formatos originais |
 | D6 | Limites (resolução, duração, tamanho, frequência, cotas) | Manter os atuais como padrão, todos configuráveis; não impor os do Second Life |
-| D7 | Seletor de arquivos | Evoluir o próprio, com seleção múltipla e ícones do jogo (sem dependência) |
+| D7 | Seletor de arquivos | **Decidido em 29/11/2026:** a janela de arquivos do Windows (sem dependência nova). Seleção múltipla continua pendente |
 | D8 | Extensões marcadas na matriz | Incluir as de prévia (câmera, canais, tocar som, fila do lote); deixar o resto para depois |
 | D9 | Onde gerar miniaturas | No cliente, com o servidor conferindo tamanho e formato (sem biblioteca nova) |
 | D10 | Armazenamento (URLs assinadas, envio em partes, limpeza) | Manter o atual; reavaliar com medições |
