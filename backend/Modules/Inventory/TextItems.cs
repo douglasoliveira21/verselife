@@ -1,0 +1,172 @@
+using System.IdentityModel.Tokens.Jwt;
+using System.Security.Cryptography;
+using System.Text;
+using LifeVerse.Api.Data;
+using LifeVerse.Api.Modules.Assets;
+using LifeVerse.Shared.Items;
+using Microsoft.EntityFrameworkCore;
+
+namespace LifeVerse.Api.Modules.Inventory;
+
+public sealed record TextItemCreateRequest(string Kind, string? Name, string? Text, Guid? FolderId, bool? InInventory);
+public sealed record TextItemSaveRequest(string? Name, string Text);
+
+/// <summary>What a script or a notecard holds, as the editor shows it.</summary>
+public sealed record TextItemView(Guid? ItemId, Guid AssetId, string Name, string Kind, string Category, string Text, bool CanModify);
+
+/// <summary>
+/// Scripts and notecards as things of the inventory, like the Second Life viewer's "Novo script" and "Nova nota": a small text kept
+/// through the same asset storage as every other item. Saving a change makes a new asset and points the item at it (as Second Life
+/// does), so copies already given away or put in objects keep the text they had. A notecard (or script) made inside an object's
+/// contents is an asset of its own with no inventory item; the contents only hold the reference.
+/// </summary>
+public static class TextItems
+{
+    public const int MaxBytes = 64 * 1024, MaxName = 120;
+    public const string ScriptMime = "text/x-lua", NotecardMime = "text/plain";
+    public const string DefaultScript = "-- Script novo: mude à vontade.\nfunction on_start(event)\n  object.set_text(\"Olá!\", \"#12F2E0\")\nend\n";
+
+    public static string? CategoryOf(string? kind) => (kind ?? string.Empty).Trim().ToLowerInvariant() switch { "script" or "scripts" => "scripts", "notecard" or "notecards" or "nota" => "notecards", _ => null };
+    public static string KindOf(string category) => category == "scripts" ? "script" : "notecard";
+    private static string MimeOf(string category) => category == "scripts" ? ScriptMime : NotecardMime;
+    private static string DefaultName(string category) => category == "scripts" ? "Script novo" : "Nota nova";
+
+    /// <summary>The name as kept, or null when it cannot be used (empty is replaced by the default name).</summary>
+    public static string? CleanName(string? name, string category)
+    {
+        var clean = (name ?? string.Empty).Trim(); if (clean.Length == 0) return DefaultName(category);
+        return clean.Length > MaxName || clean.Any(char.IsControl) ? null : clean;
+    }
+
+    /// <summary>Null when the text can be kept.</summary>
+    public static string? CheckText(string? text) => text is null ? null : text.Contains('\0') ? "invalid_text" : Encoding.UTF8.GetByteCount(text) > MaxBytes ? "text_too_long" : null;
+
+    private static async Task<Asset> StoreAsync(LifeVerseDbContext db, AssetStorageService storage, Guid owner, Guid creator, string name, string category, string text, DateTimeOffset now, CancellationToken ct)
+    {
+        var bytes = Encoding.UTF8.GetBytes(text); var hash = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+        var asset = new Asset { Id = Guid.NewGuid(), OwnerUserId = owner, CreatorUserId = creator, Name = name, Category = category, LicenseJson = "{\"source\":\"text-item\"}", Status = "ready", CreatedAt = now, UpdatedAt = now };
+        var key = await storage.PutAsync(owner, hash, bytes, ct);
+        db.Assets.Add(asset);
+        db.AssetVersions.Add(new AssetVersion { Id = Guid.NewGuid(), AssetId = asset.Id, Version = 1, ContentHash = hash, StorageKey = key, MimeType = MimeOf(category), ByteSize = bytes.Length, ValidationJson = "{}", CreatedAt = now });
+        return asset;
+    }
+
+    /// <summary>A new script or notecard: in the inventory (an item, in the folder asked for) or only as an asset for an object's contents.</summary>
+    public static async Task<InventoryOutcome> CreateAsync(LifeVerseDbContext db, AssetStorageService storage, Guid owner, TextItemCreateRequest request, long quota, DateTimeOffset now, CancellationToken ct)
+    {
+        if (CategoryOf(request.Kind) is not { } category) return InventoryOutcome.Fail("invalid_kind");
+        if (CleanName(request.Name, category) is not { } name) return InventoryOutcome.Fail("invalid_name");
+        var text = request.Text ?? (category == "scripts" ? DefaultScript : string.Empty); if (CheckText(text) is { } bad) return InventoryOutcome.Fail(bad);
+        var inInventory = request.InInventory != false;
+        if (inInventory)
+        {
+            if (request.FolderId is { } folder && !await db.InventoryFolders.AnyAsync(f => f.Id == folder && f.OwnerUserId == owner && f.DeletedAt == null, ct)) return InventoryOutcome.Fail("not_found");
+            if (await db.InventoryItems.CountAsync(i => i.OwnerUserId == owner && i.DeletedAt == null, ct) >= ItemTransfers.MaxItemsPerPerson) return InventoryOutcome.Fail("inventory_full");
+        }
+        if (!await InventoryStorage.FitsAsync(db, owner, Encoding.UTF8.GetByteCount(text), quota, ct)) return InventoryOutcome.Fail("storage_full");
+        var asset = await StoreAsync(db, storage, owner, owner, name, category, text, now, ct);
+        InventoryItem? item = null;
+        if (inInventory) { item = new InventoryItem { Id = Guid.NewGuid(), OwnerUserId = owner, AssetId = asset.Id, FolderId = request.FolderId, DisplayName = name, Origin = "created", CreatedAt = now, UpdatedAt = now }; db.InventoryItems.Add(item); }
+        await db.SaveChangesAsync(ct);
+        return InventoryOutcome.Done(new TextItemView(item?.Id, asset.Id, name, KindOf(category), category, text, true));
+    }
+
+    private static async Task<string?> ReadTextAsync(LifeVerseDbContext db, AssetStorageService storage, Asset asset, CancellationToken ct)
+    {
+        var version = await db.AssetVersions.AsNoTracking().SingleOrDefaultAsync(v => v.AssetId == asset.Id && v.Version == asset.CurrentVersion, ct);
+        if (version is null || (version.MimeType != ScriptMime && version.MimeType != NotecardMime)) return null;
+        await using var stream = await storage.OpenReadAsync(version.StorageKey, ct); if (stream is null) return null;
+        using var reader = new StreamReader(stream, Encoding.UTF8); return await reader.ReadToEndAsync(ct);
+    }
+
+    private static async Task<(InventoryItem? Item, Asset? Asset)> MineAsync(LifeVerseDbContext db, Guid user, Guid itemId, bool tracking, CancellationToken ct)
+    {
+        var items = tracking ? db.InventoryItems : db.InventoryItems.AsNoTracking();
+        var item = await items.SingleOrDefaultAsync(i => i.Id == itemId && i.OwnerUserId == user && i.DeletedAt == null && i.Status == "active", ct); if (item is null) return (null, null);
+        var asset = await db.Assets.AsNoTracking().SingleOrDefaultAsync(a => a.Id == item.AssetId && a.DeletedAt == null && (a.Category == "scripts" || a.Category == "notecards"), ct);
+        return (item, asset);
+    }
+
+    /// <summary>Opens a script or notecard of the person's inventory. A notecard is always readable by whoever holds it; a script only when it may be modified (its source is what the Modify right protects).</summary>
+    public static async Task<InventoryOutcome> ReadAsync(LifeVerseDbContext db, AssetStorageService storage, Guid user, Guid itemId, CancellationToken ct)
+    {
+        var (item, asset) = await MineAsync(db, user, itemId, false, ct); if (item is null || asset is null) return InventoryOutcome.Fail("not_found");
+        if (asset.Category == "scripts" && !ContentRules.CanReadSource(ContentKind.Script, item.OwnerRights)) return InventoryOutcome.Fail("no_modify");
+        var text = await ReadTextAsync(db, storage, asset, ct); if (text is null) return InventoryOutcome.Fail("missing_data");
+        return InventoryOutcome.Done(new TextItemView(item.Id, asset.Id, item.DisplayName, KindOf(asset.Category), asset.Category, text, ItemRights.Has(item.OwnerRights, Right.Modify)));
+    }
+
+    /// <summary>Saves a changed text (and name): a new asset for this item only, which needs the Modify right.</summary>
+    public static async Task<InventoryOutcome> SaveAsync(LifeVerseDbContext db, AssetStorageService storage, Guid user, Guid itemId, TextItemSaveRequest request, long quota, DateTimeOffset now, CancellationToken ct)
+    {
+        var (item, asset) = await MineAsync(db, user, itemId, true, ct); if (item is null || asset is null) return InventoryOutcome.Fail("not_found");
+        if (!ItemRights.Has(item.OwnerRights, Right.Modify)) return InventoryOutcome.Fail("no_modify");
+        if (CleanName(request.Name ?? item.DisplayName, asset.Category) is not { } name) return InventoryOutcome.Fail("invalid_name");
+        var text = request.Text ?? string.Empty; if (CheckText(text) is { } bad) return InventoryOutcome.Fail(bad);
+        if (!await InventoryStorage.FitsAsync(db, user, Encoding.UTF8.GetByteCount(text), quota, ct)) return InventoryOutcome.Fail("storage_full");
+        var saved = await StoreAsync(db, storage, user, asset.CreatorUserId, name, asset.Category, text, now, ct);
+        item.AssetId = saved.Id; item.DisplayName = name; item.UpdatedAt = now; item.LastUsedAt = now; item.Revision++;
+        await db.SaveChangesAsync(ct);
+        return InventoryOutcome.Done(new TextItemView(item.Id, saved.Id, name, KindOf(saved.Category), saved.Category, text, true));
+    }
+
+    /// <summary>
+    /// Opens a notecard by its asset: one the person made or holds, or one in the contents of an object of an island they may build on
+    /// (what the Conteúdo tab opens). Scripts are not read this way: an object's scripts have their own editor.
+    /// </summary>
+    public static async Task<InventoryOutcome> ReadAssetAsync(LifeVerseDbContext db, AssetStorageService storage, Guid user, Guid assetId, Guid? islandId, Guid? objectId, CancellationToken ct)
+    {
+        var asset = await db.Assets.AsNoTracking().SingleOrDefaultAsync(a => a.Id == assetId && a.DeletedAt == null && a.Category == "notecards", ct); if (asset is null) return InventoryOutcome.Fail("not_found");
+        var allowed = asset.OwnerUserId == user || await db.InventoryItems.AsNoTracking().AnyAsync(i => i.OwnerUserId == user && i.AssetId == assetId && i.DeletedAt == null && i.Status == "active", ct);
+        if (!allowed && islandId is { } island && objectId is { } objectKey)
+        {
+            var target = await db.BuildObjects.AsNoTracking().Where(o => o.Id == objectKey && o.IslandId == island && o.DeletedAt == null).Select(o => new { o.ContentJson }).SingleOrDefaultAsync(ct);
+            allowed = target is not null && ContentAssets.AssetIds(target.ContentJson).Contains(assetId) && await CanBuildAsync(db, island, user, ct);
+        }
+        if (!allowed) return InventoryOutcome.Fail("not_found");
+        var text = await ReadTextAsync(db, storage, asset, ct); if (text is null) return InventoryOutcome.Fail("missing_data");
+        return InventoryOutcome.Done(new TextItemView(null, asset.Id, asset.Name, "notecard", asset.Category, text, asset.OwnerUserId == user));
+    }
+
+    private static async Task<bool> CanBuildAsync(LifeVerseDbContext db, Guid islandId, Guid user, CancellationToken ct) =>
+        await db.Islands.AnyAsync(i => i.Id == islandId && i.DeletedAt == null && i.OwnerUserId == user, ct)
+        || await db.IslandPermissions.AnyAsync(p => p.IslandId == islandId && p.UserId == user && p.RevokedAt == null && (p.Permission == "edit" || p.Permission == "build" || p.Permission == "admin"), ct);
+
+    /// <summary>The text of a script of the person's inventory for putting it in an object: it must be theirs, copyable (the inventory keeps it) and modifiable (an object's scripts can be read by whoever builds there).</summary>
+    public static async Task<(string? Name, string? Source, string? Error)> ScriptForObjectAsync(LifeVerseDbContext db, AssetStorageService storage, Guid user, Guid itemId, CancellationToken ct)
+    {
+        var (item, asset) = await MineAsync(db, user, itemId, false, ct); if (item is null || asset is null || asset.Category != "scripts") return (null, null, "not_found");
+        if (!ItemRights.Has(item.OwnerRights, Right.Copy)) return (null, null, "no_copy");
+        if (!ItemRights.Has(item.OwnerRights, Right.Modify)) return (null, null, "no_modify");
+        var text = await ReadTextAsync(db, storage, asset, ct); return text is null ? (null, null, "missing_data") : (item.DisplayName, text, null);
+    }
+
+    // ---- endpoints -------------------------------------------------------------------------------------------------------------
+
+    public static IEndpointRouteBuilder MapTextItemEndpoints(this IEndpointRouteBuilder endpoints)
+    {
+        var group = endpoints.MapGroup("/api/v1/inventory/text-items").WithTags("Inventory").RequireAuthorization().AddEndpointFilter(InventoryEndpoints.StaleToConflict);
+        group.MapPost("", async (TextItemCreateRequest request, HttpContext context, LifeVerseDbContext db, AssetStorageService storage, IConfiguration configuration, TimeProvider clock, CancellationToken ct) =>
+            !TryUser(context, out var me) ? Results.Unauthorized() : Respond(await CreateAsync(db, storage, me, request, InventoryStorage.QuotaOf(configuration), clock.GetUtcNow(), ct), created: true));
+        group.MapGet("/{itemId:guid}", async (Guid itemId, HttpContext context, LifeVerseDbContext db, AssetStorageService storage, CancellationToken ct) =>
+            !TryUser(context, out var me) ? Results.Unauthorized() : Respond(await ReadAsync(db, storage, me, itemId, ct)));
+        group.MapPut("/{itemId:guid}", async (Guid itemId, TextItemSaveRequest request, HttpContext context, LifeVerseDbContext db, AssetStorageService storage, IConfiguration configuration, TimeProvider clock, CancellationToken ct) =>
+            !TryUser(context, out var me) ? Results.Unauthorized() : Respond(await SaveAsync(db, storage, me, itemId, request, InventoryStorage.QuotaOf(configuration), clock.GetUtcNow(), ct)));
+        endpoints.MapGet("/api/v1/inventory/text-assets/{assetId:guid}", async (Guid assetId, Guid? islandId, Guid? objectId, HttpContext context, LifeVerseDbContext db, AssetStorageService storage, CancellationToken ct) =>
+            !TryUser(context, out var me) ? Results.Unauthorized() : Respond(await ReadAssetAsync(db, storage, me, assetId, islandId, objectId, ct))).WithTags("Inventory").RequireAuthorization();
+        return endpoints;
+    }
+
+    private static bool TryUser(HttpContext context, out Guid id) => Guid.TryParse(context.User.FindFirst(JwtRegisteredClaimNames.Sub)?.Value, out id);
+
+    private static IResult Respond(InventoryOutcome outcome, bool created = false) => outcome.Ok
+        ? (created && outcome.Data is TextItemView view ? Results.Created(view.ItemId is { } id ? $"/api/v1/inventory/text-items/{id}" : $"/api/v1/inventory/text-assets/{view.AssetId}", view) : Results.Ok(outcome.Data))
+        : outcome.Error switch
+        {
+            "not_found" => Results.NotFound(new { error = outcome.Error }),
+            "no_modify" or "no_copy" => Results.Json(new { error = outcome.Error }, statusCode: StatusCodes.Status403Forbidden),
+            "inventory_full" or "storage_full" => Results.Conflict(new { error = outcome.Error }),
+            "missing_data" => Results.Problem(statusCode: 502, title: "The stored text could not be read."),
+            _ => Results.BadRequest(new { error = outcome.Error })
+        };
+}

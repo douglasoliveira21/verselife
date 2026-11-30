@@ -551,6 +551,7 @@ namespace LifeVerse.Unity.UI
             Context.SendToIsland = json => Client != null && Client.Connected && Client.SendScriptResponse(json);
             Builder = new BuildEditor(Context, () => Client, () => Follow != null ? Follow.Camera : null, () => Player != null ? Player.GamePosition : Vector3.zero, () => Client != null ? Client.Terrain : null);
             Builder.Attach();
+            Context.DropInWorld = (item, ctrl) => UnityEngine.InputSystem.Mouse.current != null && DropFromInventory(item, ctrl, UnityEngine.InputSystem.Mouse.current.position.ReadValue());
             // sound: the soundscape, what scripts play, the music of the parcel, and proximity voice
             Ambient = new GameObject("Ambient").AddComponent<AmbientSound>(); Ambient.transform.SetParent(_world.transform);
             Texts = new GameObject("ObjectTexts").AddComponent<ObjectTexts>(); Texts.transform.SetParent(_world.transform); Texts.Attach(Client);
@@ -564,6 +565,14 @@ namespace LifeVerse.Unity.UI
             TerrainTools = new TerrainEditor(Context, () => Client, () => Follow != null ? Follow.Camera : null, () => Client != null ? Client.Terrain : null);
             Effects = new GameObject("Effects").AddComponent<ObjectEffects>(); Effects.transform.SetParent(_world.transform); Effects.Attach(Client);
             HudWorn = new HudAttachments(Ui, () => Follow != null ? Follow.Camera : null); RefreshOwnAttachments();
+        }
+
+        /// <summary>An item of the inventory let go over the world at a point of the screen (pixels, origin at the bottom left). False when a window is under that point.</summary>
+        public bool DropFromInventory(DroppedItem item, bool ctrl, Vector2 screen)
+        {
+            if (UiKit.IsOver(Ui.Root, screen) || Follow == null || Follow.Camera == null || Builder == null) return false;
+            Builder.DropItem(item, Follow.Camera.ScreenPointToRay(screen), ctrl, (text, bad) => Notices.Show(text, bad ? NoticeKind.Warn : NoticeKind.Good));
+            return true;
         }
 
         /// <summary>The particles and lights that scripts put on objects.</summary>

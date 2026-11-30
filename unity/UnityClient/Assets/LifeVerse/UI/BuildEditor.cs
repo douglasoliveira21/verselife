@@ -83,7 +83,7 @@ namespace LifeVerse.Unity.UI
     /// link. It never changes the world by itself: every change is a command the island checks and the API decides; what comes back is what the world shows. A selection takes a lease on the objects (the island tells the others
     /// "being edited by …" and refuses them) that is renewed while the selection is kept.
     /// </summary>
-    public sealed class BuildEditor : VisualElement
+    public sealed partial class BuildEditor : VisualElement
     {
         private sealed class Step { public string Label; public Action Undo, Redo; }
         private sealed class Handle { public int Axis; public Vector2 From, To; public Color Colour; }
@@ -384,10 +384,10 @@ namespace LifeVerse.Unity.UI
 
         public Guid LastSavedItem { get; private set; }
 
-        /// <summary>Puts a construction of the inventory in the world in front of the person. One that cannot be copied is placed by the island itself.</summary>
-        public void PlacePackage(Guid itemId, Action<string> done)
+        /// <summary>Puts a construction of the inventory in the world in front of the person (or at a point, when it is dropped there). One that cannot be copied is placed by the island itself.</summary>
+        public void PlacePackage(Guid itemId, Action<string> done, Vector3? at = null)
         {
-            var ground = PlacePoint(0f);
+            var ground = at ?? PlacePoint(0f);
             this.Then(_c.Api.ApiAsync("GET", "/api/v1/inventory/build-packages/" + itemId, null), r =>
             {
                 if (r.Status == 403 && (r.Body ?? "").Contains("use_rez")) { if (_client() != null && Submit(JsonSerializer.Serialize(new { operation = "rez", packageItemId = itemId, originX = ground.x, originY = ground.y, originZ = ground.z, expectedRevision = 0 }, BuildCommands.Web))) done("Pedindo à ilha para colocar a construção…"); return; }

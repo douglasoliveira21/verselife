@@ -82,14 +82,14 @@ namespace LifeVerse.Unity.UI
 
         public static string CategoryWords(string category) => category switch
         {
-            "objects" => "objeto", "textures" => "textura", "sounds" => "som", "animations" => "animação", "clothing" => "roupa", "accessories" => "acessório", "models" => "modelo", "scripts" => "script", "packages" => "construção", "packs" => "pacote", _ => category,
+            "objects" => "objeto", "textures" => "textura", "sounds" => "som", "animations" => "animação", "clothing" => "roupa", "accessories" => "acessório", "models" => "modelo", "scripts" => "script", "notecards" => "nota", "packages" => "construção", "packs" => "pacote", _ => category,
         };
 
         /// <summary>The picture of a kind of item.</summary>
         private static Icon Tinted(Icon icon, string kind) { icon.AddToClassList(kind); return icon; }
         public static string IconOfCategory(string category) => category switch
         {
-            "objects" => "cube", "textures" => "texture", "sounds" => "volume", "animations" => "play", "clothing" => "avatar", "accessories" => "star", "models" => "cube", "scripts" => "code", "packages" => "home", "packs" => "folder", _ => "bag",
+            "objects" => "cube", "textures" => "texture", "sounds" => "volume", "animations" => "play", "clothing" => "avatar", "accessories" => "star", "models" => "cube", "scripts" => "code", "notecards" => "doc", "packages" => "home", "packs" => "folder", _ => "bag",
         };
 
         /// <summary>A refusal of the inventory in words.</summary>
@@ -126,7 +126,7 @@ namespace LifeVerse.Unity.UI
 
         private void DrawList(string view, JsonElement root, int page, Guid? folder, bool clear = true)
         {
-            if (clear) { Reset(); SearchBar(() => Items(view, 1, folder)); }
+            if (clear) { Reset(); SearchBar(() => Items(view, 1, folder)); NewText(folder, () => Items(view, page, folder)); }
             var items = Arr(root, "items"); Line(I(root, "total") + (I(root, "total") == 1 ? " item" : " itens"), "lv-small", "lv-muted");
             foreach (var item in items) ItemRow(item, view, () => Items(view, page, folder));
             if (items.Count == 0) Line(view == "updated" ? "Nenhum item com versão nova." : "Nada por aqui.", "lv-small", "lv-muted");
@@ -151,7 +151,7 @@ namespace LifeVerse.Unity.UI
             var row = Row(id, cells.ToArray()); if (view == "trash") return;
             // the right button opens the quick actions under the row (wear, details, bin); a left drag carries the item onto a folder
             row.RegisterCallback<PointerDownEvent>(e => { if (e.button == 1) { ToggleQuick(row, item, reload); e.StopPropagation(); } });
-            Draggable(row, id, name, reload);
+            Draggable(row, item, reload);
         }
 
         /// <summary>The quick actions of an item (the right button on its row): wear it, open its details, or send it to the bin.</summary>
@@ -164,7 +164,25 @@ namespace LifeVerse.Unity.UI
             quick.name = "quick-" + id; quick.style.marginLeft = 28; quick.style.marginBottom = 4; var at = row.parent.IndexOf(row); row.parent.Insert(at + 1, quick); return quick;
         }
 
-        // ---- dragging an item onto a folder ----
+        // ---- new notecards and scripts (the viewer's "Nova nota" and "Novo script") ----
+
+        /// <summary>The window of the notecard or script opened last (for the checks).</summary>
+        public TextItemWindow TextWindow { get; private set; }
+
+        private void NewText(Guid? folder, Action reload) => Buttons(Btn("Nova nota", () => CreateText("notecard", folder, reload)), Btn("Novo script", () => CreateText("script", folder, reload)));
+
+        /// <summary>Makes a notecard or a script in a folder (null: without a folder) and opens it.</summary>
+        public void CreateText(string kind, Guid? folder, Action reload) => this.Then(_c.Api.ApiAsync("POST", TextItemWindow.Route, JsonSerializer.Serialize(new { kind, folderId = folder })), r =>
+        {
+            if (r.Status != 201 && r.Status != 200) { Say(TextItemWindow.Refusal(r.Status, r.Body), true); return; }
+            var made = Json.One(r.Body); Say((kind == "script" ? "Script novo" : "Nota nova") + " no inventário.", false); reload?.Invoke();
+            OpenText(made.Id("itemId"), made.Text("name"));
+        });
+
+        /// <summary>Opens a notecard or script of the inventory.</summary>
+        public void OpenText(Guid item, string name) { TextWindow = TextItemWindow.ForItem(_c, item, name); TextWindow.Open(); }
+
+        // ---- dragging an item onto a folder, the Conteúdo tab or the world ----
         private Label _ghost; private Guid _dragging; private Vector2 _dragFrom; private bool _dragMoved;
 
         /// <summary>The folder ("" for the top) of the row under a point of the panel, or null when it is not a folder.</summary>
@@ -174,21 +192,33 @@ namespace LifeVerse.Unity.UI
             return null;
         }
 
-        private void Draggable(VisualElement row, Guid id, string name, Action reload)
+        /// <summary>Whether a point of the panel is over the Conteúdo tab of the Construir window.</summary>
+        public static bool OverContent(VisualElement picked) { for (var e = picked; e != null; e = e.parent) if (e.userData is string tag && tag == "drop-content") return true; return false; }
+
+        /// <summary>Where a dragged item was let go: a folder moves it, the Conteúdo tab puts it in the object, the world places it (or puts it in the object under the cursor).</summary>
+        public string Drop(DroppedItem item, VisualElement picked, bool ctrl, Action reload)
         {
+            var folder = FolderUnder(picked); if (folder != null) { DropOnFolder(item.ItemId, folder, reload); return "folder"; }
+            if (OverContent(picked)) { if (_c.DropOnContent != null) { _c.DropOnContent(item); return "content"; } }
+            else if (_c.DropInWorld != null && _c.DropInWorld(item, ctrl)) return "world";
+            Say("Solte o item numa pasta, na aba Conteúdo de um objeto, num objeto ou no chão.", false); return "";
+        }
+
+        private void Draggable(VisualElement row, JsonElement item, Action reload)
+        {
+            var id = G(item, "itemId"); var name = S(item, "name"); var dropped = new DroppedItem(id, G(item, "assetId"), name, S(item, "category"));
             row.RegisterCallback<PointerDownEvent>(e => { if (e.button != 0 || e.target is Button || e.target is Toggle || (e.target as VisualElement)?.parent is Toggle) return; _dragging = id; _dragFrom = e.position; _dragMoved = false; row.CapturePointer(e.pointerId); });
             row.RegisterCallback<PointerMoveEvent>(e =>
             {
                 if (_dragging != id || !row.HasPointerCapture(e.pointerId)) return;
                 if (!_dragMoved && ((Vector2)e.position - _dragFrom).sqrMagnitude < 36f) return; _dragMoved = true;
                 if (_ghost == null) { _ghost = UiKit.Text("", "lv-glass", "lv-small"); _ghost.style.position = Position.Absolute; _ghost.pickingMode = PickingMode.Ignore; _ghost.style.paddingLeft = _ghost.style.paddingRight = 8; }
-                if (_ghost.parent == null) _c.Ui.WindowLayer.Add(_ghost); _ghost.text = "📦 " + name + "  →  solte numa pasta"; _ghost.style.left = e.position.x + 12; _ghost.style.top = e.position.y + 8;
+                if (_ghost.parent == null) _c.Ui.WindowLayer.Add(_ghost); _ghost.text = "📦 " + name + "  →  solte numa pasta, num objeto ou no chão"; _ghost.style.left = e.position.x + 12; _ghost.style.top = e.position.y + 8;
             });
             row.RegisterCallback<PointerUpEvent>(e =>
             {
                 if (_dragging != id) return; _dragging = Guid.Empty; if (row.HasPointerCapture(e.pointerId)) row.ReleasePointer(e.pointerId); _ghost?.RemoveFromHierarchy(); if (!_dragMoved) return;
-                var target = FolderUnder(row.panel?.Pick(e.position)); if (target == null) { Say("Solte o item sobre uma pasta (ou sobre Início).", false); return; }
-                DropOnFolder(id, target, reload);
+                Drop(dropped, row.panel?.Pick(e.position), e.ctrlKey || e.commandKey, reload);
             });
         }
 
@@ -233,6 +263,7 @@ namespace LifeVerse.Unity.UI
             Title("Nome"); var rename = Field("Nome no inventário", name, 120); Buttons(Btn("Renomear", () => { if (rename.value.Trim().Length == 0) { Say("Dê um nome ao item.", true); return; } Change("PATCH", Inv + "/items/" + id, new { displayName = rename.value.Trim() }, "Item renomeado.", back); }));
             Title("Pasta"); var folder = Choice("Pasta", FolderOptions(true), Has(item, "folderId") ? S(item, "folderId") : "");
             Buttons(Btn("Mudar de pasta", () => { var to = IdOf(folder); Change("PATCH", Inv + "/items/" + id, to.Length == 0 ? (object)new { clearFolder = true } : new { folderId = Guid.Parse(to) }, "Item mudou de pasta.", back); }));
+            if (S(item, "category") is "scripts" or "notecards") Buttons(Btn(S(item, "category") == "scripts" ? "Abrir o script" : "Abrir a nota", () => OpenText(id, name), "lv-btn-primary"));
             var kind = ItemPreviewWindow.KindOf(S(item, "category"), S(item, "mimeType"));
             if (kind != ItemPreviewKind.None) Buttons(Btn(kind == ItemPreviewKind.Package ? "Ver o conteúdo" : "Pré-visualizar", () => { Preview = new ItemPreviewWindow(_c, id, G(item, "assetId"), name, S(item, "category"), S(item, "mimeType"), I(item, "size")); Preview.Open(); }, "lv-btn-primary"));
             Title("Ações"); var slot = Choice("Vestir em", Slots.ToList(), "accessory");
@@ -280,7 +311,7 @@ namespace LifeVerse.Unity.UI
                 var row = UiKit.Row(Tinted(new Icon(IconOfCategory(S(item, "category")), 16), "lv-accent"), UiKit.Text(name), UiKit.Text(CategoryWords(S(item, "category")), "lv-small", "lv-muted"), UiKit.Spacer(), Btn("Detalhes", () => Detail(data, () => Show("arvore"))));
                 foreach (var cell in row.Children()) cell.style.marginRight = 8; row.AddToClassList("lv-row"); into.Add(row); RowIds.Add(id);
                 row.RegisterCallback<PointerDownEvent>(e => { if (e.button == 1) { ToggleQuick(row, data, () => Show("arvore")); e.StopPropagation(); } });
-                Draggable(row, id, name, () => Show("arvore"));
+                Draggable(row, data, () => Show("arvore"));
             }
             if (folder != null && into.childCount == 0) into.Add(UiKit.Text("Pasta vazia.", "lv-small", "lv-muted"));
         });
@@ -298,7 +329,8 @@ namespace LifeVerse.Unity.UI
             Buttons(crumbs.ToArray());
             var children = _folders.Where(f => (Guid.TryParse(S(f, "parentId"), out var p) ? p : (Guid?)null) == open).OrderBy(f => S(f, "name")).ToList();
             Title("Pastas aqui (" + children.Count + ")"); var newName = Field("Nome (para criar ou renomear)", "", 60);
-            Buttons(Btn("Criar pasta", () => { if (newName.value.Trim().Length == 0) { Say("Dê um nome à pasta.", true); return; } Change("POST", Inv + "/folders", new { name = newName.value.Trim(), parentId = open }, "Pasta criada.", () => Folders(open)); }, "lv-btn-primary"));
+            Buttons(Btn("Criar pasta", () => { if (newName.value.Trim().Length == 0) { Say("Dê um nome à pasta.", true); return; } Change("POST", Inv + "/folders", new { name = newName.value.Trim(), parentId = open }, "Pasta criada.", () => Folders(open)); }, "lv-btn-primary"),
+                Btn("Nova nota aqui", () => CreateText("notecard", open, () => Folders(open))), Btn("Novo script aqui", () => CreateText("script", open, () => Folders(open))));
             foreach (var f in children)
             {
                 var id = G(f, "id"); var name = S(f, "name"); var box = new Toggle(); Toggles["folder:" + id] = box;

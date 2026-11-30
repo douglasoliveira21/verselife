@@ -1298,6 +1298,7 @@ namespace LifeVerse.Unity.Server
             app.BuildPanel.PhysicalToggle.value = true; yield return Until(() => app.Client.Objects.StateOf(madeId).PhysicsJson.Contains("physical"), "o objeto virar físico"); Expect(LifeVerse.Shared.Building.PhysicsRules.Validate(app.Client.Objects.StateOf(madeId).PhysicsJson) == null, "a física enviada passa nas regras da ilha"); _checks++;
             Expect(LifeVerse.Unity.UI.BuildWindow.SaleProblem("original", "abc", out _) != null && LifeVerse.Unity.UI.BuildWindow.SaleProblem("original", "-5", out _) != null && LifeVerse.Unity.UI.BuildWindow.SaleProblem("nada", "5", out _) != null && LifeVerse.Unity.UI.BuildWindow.SaleProblem("copy", "250", out var priced) == null && priced == 250, "a venda confere o preço e o modo antes de enviar");
             var soundId = Guid.NewGuid(); app.BuildPanel.AddContentEntry(soundId, "Porta rangendo", "sounds"); yield return Until(() => app.Client.Objects.StateOf(madeId).ContentJson.Contains(soundId.ToString()), "o item entrar no conteúdo do objeto"); app.BuildPanel.Refresh(); Expect(app.BuildPanel.ContentText.Contains("Porta rangendo"), "o conteúdo aparece na lista: " + app.BuildPanel.ContentText); _checks++;
+            yield return DropChecks(app, stub, madeId);
             app.Builder.Mode = LifeVerse.Unity.UI.BuildEditor.GizmoMode.Rotate; var yawBefore = app.Client.Objects.StateOf(madeId).RotationY; app.Builder.EndDragForTesting(1, 30f); yield return Until(() => Mathf.Abs(Mathf.DeltaAngle(app.Client.Objects.StateOf(madeId).RotationY, yawBefore + 30f)) < .01f, "girar 30 graus em torno do eixo vertical");
             app.Builder.Mode = LifeVerse.Unity.UI.BuildEditor.GizmoMode.Scale; var widthBefore = app.Client.Objects.StateOf(madeId).ScaleX; app.Builder.EndDragForTesting(0, .5f); yield return Until(() => Mathf.Abs(app.Client.Objects.StateOf(madeId).ScaleX - (widthBefore + .5f)) < .001f, "esticar meio metro no eixo X"); app.Builder.Mode = LifeVerse.Unity.UI.BuildEditor.GizmoMode.Move; _checks++;
             Expect(app.Builder.AmountFor(.37f, 0f, false) == 0.25f && Mathf.Abs(app.Builder.AmountFor(.37f, 0f, true) - .37f) < 1e-5f, "a grade prende o movimento de 0,25 em 0,25"); app.Builder.Mode = LifeVerse.Unity.UI.BuildEditor.GizmoMode.Rotate; Expect(app.Builder.AmountFor(0f, 40f, false) == 15f || app.Builder.AmountFor(0f, 40f, false) == 30f, "o giro prende de 15 em 15 graus"); app.Builder.Mode = LifeVerse.Unity.UI.BuildEditor.GizmoMode.Move; _checks++;
@@ -2067,6 +2068,61 @@ namespace LifeVerse.Unity.Server
         }
 
         /// <summary>The menu ⋮ as the Second Life viewer's: the menus and their order, Desenvolver hidden, a submenu at the side, the windows opened once only, the marks following the game, and no key used twice.</summary>
+        /// <summary>Items of the inventory let go on the world and on the Conteúdo tab, notecards made inside an object, and scripts and notecards of the inventory (the island is real; the API is the stub).</summary>
+        private IEnumerator DropChecks(LifeVerse.Unity.UI.GameApp app, StubPlatformApi stub, Guid madeId)
+        {
+            var contentBefore = app.Client.Objects.StateOf(madeId).ContentJson; // put back at the end, for the checks that come after
+            var camera = app.Follow.Camera; var target = app.Client.Objects.ViewOf(madeId).transform.position; var toObject = new Ray(camera.transform.position, (target - camera.transform.position).normalized);
+            var sound = new LifeVerse.Unity.UI.DroppedItem(Guid.NewGuid(), Guid.NewGuid(), "Sino", "sounds");
+            Expect(app.Builder.DropItem(sound, toObject, false, null) == LifeVerse.Unity.UI.DropAction.Content, "um som solto sobre o objeto vai para o conteúdo: " + app.Builder.LastDrop);
+            yield return Until(() => app.Client.Objects.StateOf(madeId).ContentJson.Contains(sound.AssetId.ToString()), "o som chegar ao conteúdo do objeto pela ilha"); _checks++;
+            var picture = new LifeVerse.Unity.UI.DroppedItem(Guid.NewGuid(), Guid.NewGuid(), "Madeira", "textures");
+            Expect(app.Builder.DropItem(picture, toObject, false, null) == LifeVerse.Unity.UI.DropAction.Texture, "uma imagem solta sobre o objeto vira a textura dele");
+            yield return Until(() => app.Client.Objects.StateOf(madeId).MaterialJson.Contains(picture.AssetId.ToString()), "a textura chegar ao objeto"); app.BuildPanel.EditMaterial(m => m.Remove("texture"));
+            var pictureInside = new LifeVerse.Unity.UI.DroppedItem(Guid.NewGuid(), Guid.NewGuid(), "Foto", "textures");
+            Expect(app.Builder.DropItem(pictureInside, toObject, true, null) == LifeVerse.Unity.UI.DropAction.Content, "com Ctrl a imagem vai para o conteúdo");
+            yield return Until(() => app.Client.Objects.StateOf(madeId).ContentJson.Contains(pictureInside.AssetId.ToString()), "a imagem chegar ao conteúdo com Ctrl"); _checks++;
+
+            var island = app.Context.CurrentIsland(); var scriptItem = Guid.NewGuid(); var scriptRoute = "POST /api/v1/worlds/" + island + "/objects/" + madeId + "/scripts/from-inventory";
+            stub.Routes[scriptRoute] = "{\"id\":\"" + Guid.NewGuid() + "\",\"name\":\"Porta\",\"version\":1}";
+            Expect(app.Builder.DropItem(new LifeVerse.Unity.UI.DroppedItem(scriptItem, Guid.NewGuid(), "Porta", "scripts"), toObject, false, null) == LifeVerse.Unity.UI.DropAction.Script, "um script solto sobre o objeto vira script dele");
+            yield return Until(() => app.Builder.LastDrop.Contains("rodando") && stub.ReceivedAny(b => b.Route == scriptRoute && b.Body.Contains(scriptItem.ToString())), "a API receber o script do inventário para o objeto: " + app.Builder.LastDrop); _checks++;
+
+            var down = new Ray(camera.transform.position + camera.transform.right * 40f, Vector3.down);
+            var note = new LifeVerse.Unity.UI.DroppedItem(Guid.NewGuid(), Guid.NewGuid(), "Recado", "notecards");
+            Expect(app.Builder.DropItem(note, down, false, null) == LifeVerse.Unity.UI.DropAction.None && app.Builder.LastDrop.Contains("objeto"), "uma nota solta no chão não fica lá e a pessoa sabe por quê: " + app.Builder.LastDrop);
+            var modelAsset = Guid.NewGuid(); var countBefore = app.Builder.Created; string refused = null; System.Action<string> onRefused = code => refused = code; app.Client.BuildRejected += onRefused;
+            Expect(app.Builder.DropItem(new LifeVerse.Unity.UI.DroppedItem(Guid.NewGuid(), modelAsset, "Banco", "models"), down, false, null) == LifeVerse.Unity.UI.DropAction.Place, "um modelo solto no chão é colocado ali: " + app.Builder.LastDrop);
+            yield return Until(() => app.Builder.Created > countBefore || refused != null, "a ilha responder ao modelo solto no chão"); app.Client.BuildRejected -= onRefused;
+            Expect(refused == null, "a ilha aceitou o modelo solto no chão: " + refused);
+            if (app.Builder.Created > countBefore) { var placed = app.Client.Objects.Ids.Where(id => (app.Client.Objects.StateOf(id)?.GeometryJson ?? "").Contains(modelAsset.ToString())).ToList(); Expect(placed.Count == 1, "o modelo está no mundo onde foi solto"); app.Builder.Delete(placed, false); }
+            _checks++;
+
+            app.Builder.Select(new[] { madeId }); app.BuildPanel.Refresh(); app.BuildPanel.Show("Conteúdo");
+            var bell = new LifeVerse.Unity.UI.DroppedItem(Guid.NewGuid(), Guid.NewGuid(), "Campainha", "sounds"); var inventory = new LifeVerse.Unity.UI.InventoryManagerWindow(app.Context); inventory.Open();
+            var tagged = new UnityEngine.UIElements.VisualElement { userData = "drop-content" }; var inside = new UnityEngine.UIElements.Label(); tagged.Add(inside);
+            Expect(LifeVerse.Unity.UI.InventoryManagerWindow.OverContent(inside) && inventory.Drop(bell, inside, false, null) == "content", "soltar sobre a aba Conteúdo põe o item no objeto escolhido");
+            yield return Until(() => app.Client.Objects.StateOf(madeId).ContentJson.Contains(bell.AssetId.ToString()), "o item solto na aba Conteúdo chegar ao objeto"); _checks++;
+
+            var noteAsset = Guid.NewGuid(); stub.Routes["POST /api/v1/inventory/text-items"] = "{\"itemId\":null,\"assetId\":\"" + noteAsset + "\",\"name\":\"Nota nova\",\"kind\":\"notecard\",\"category\":\"notecards\",\"text\":\"\",\"canModify\":true}";
+            stub.Routes["GET /api/v1/inventory/text-assets/" + noteAsset] = "{\"assetId\":\"" + noteAsset + "\",\"name\":\"Nota nova\",\"kind\":\"notecard\",\"category\":\"notecards\",\"text\":\"Bem-vindo\",\"canModify\":true}";
+            app.BuildPanel.NewNotecard(); yield return Until(() => app.Client.Objects.StateOf(madeId).ContentJson.Contains(noteAsset.ToString()), "a nota nova entrar no conteúdo do objeto");
+            yield return Until(() => app.BuildPanel.NoteWindow != null && app.BuildPanel.NoteWindow.Loaded, "a nota nova abrir para escrever: " + (app.BuildPanel.NoteWindow != null ? app.BuildPanel.NoteWindow.Note : ""));
+            Expect(app.BuildPanel.NoteWindow.Text == "Bem-vindo" && app.BuildPanel.NoteWindow.CanSave, "a nota mostra o texto e pode ser salva");
+            app.BuildPanel.NoteWindow.Text = "Regras da casa"; app.BuildPanel.NoteWindow.Save(); yield return Until(() => app.BuildPanel.NoteWindow.Note.StartsWith("Salvo"), "salvar a nota do objeto: " + app.BuildPanel.NoteWindow.Note);
+            Expect(stub.ReceivedAny(b => b.Route == "POST /api/v1/inventory/text-items" && b.Body.Contains("Regras da casa") && b.Body.Contains("\"inInventory\":false")), "a nota salva vai como nota do objeto, fora do inventário"); app.BuildPanel.NoteWindow.Close(); _checks++;
+
+            var newItem = Guid.NewGuid(); stub.Routes["POST /api/v1/inventory/text-items"] = "{\"itemId\":\"" + newItem + "\",\"assetId\":\"" + Guid.NewGuid() + "\",\"name\":\"Script novo\",\"kind\":\"script\",\"category\":\"scripts\",\"text\":\"\",\"canModify\":true}";
+            stub.Routes["GET /api/v1/inventory/text-items/" + newItem] = "{\"itemId\":\"" + newItem + "\",\"assetId\":\"" + Guid.NewGuid() + "\",\"name\":\"Script novo\",\"kind\":\"script\",\"category\":\"scripts\",\"text\":\"function on_start(event)\\nend\\n\",\"canModify\":true}";
+            stub.Routes["PUT /api/v1/inventory/text-items/" + newItem] = "{\"itemId\":\"" + newItem + "\",\"assetId\":\"" + Guid.NewGuid() + "\",\"name\":\"Porta\",\"kind\":\"script\",\"category\":\"scripts\",\"text\":\"\",\"canModify\":true}";
+            inventory.CreateText("script", null, null); yield return Until(() => inventory.TextWindow != null && inventory.TextWindow.Loaded, "o script novo do inventário abrir: " + inventory.Status);
+            Expect(inventory.TextWindow.Text.Contains("on_start") && stub.ReceivedAny(b => b.Route == "POST /api/v1/inventory/text-items" && b.Body.Contains("\"kind\":\"script\"")), "o script novo é criado no inventário e mostra o código");
+            inventory.TextWindow.NameText = "Porta"; inventory.TextWindow.Save(); yield return Until(() => inventory.TextWindow.Note == "Salvo.", "salvar o script do inventário: " + inventory.TextWindow.Note);
+            Expect(stub.ReceivedAny(b => b.Route == "PUT /api/v1/inventory/text-items/" + newItem && b.Body.Contains("\"name\":\"Porta\"")), "o script salvo vai com o nome novo"); inventory.TextWindow.Close(); inventory.Close(); _checks++;
+            app.Builder.Edit(new[] { madeId }, s => s.ContentJson = contentBefore, "conteúdo", false); yield return Until(() => app.Client.Objects.StateOf(madeId).ContentJson == contentBefore, "o conteúdo voltar ao que era antes destes testes");
+            app.Builder.Select(new[] { madeId });
+        }
+
         private IEnumerator MenuChecks(LifeVerse.Unity.UI.GameApp app)
         {
             var sheet = app.Hud.Sheet; var columns = UnityEngine.UIElements.UQueryExtensions.Query<UnityEngine.UIElements.Button>(sheet, (string)null, "lv-sheet-heading").ToList().Select(b => b.text).ToList();

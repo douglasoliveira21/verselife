@@ -11,6 +11,10 @@ namespace LifeVerse.Unity.UI
     {
         public UiRoot Ui; public LifeVerse.Unity.World.IslandEntryClient Api; public NotificationCenter Notices;
         public Func<Guid> CurrentIsland = () => Guid.Empty;
+        /// <summary>An item of the inventory let go outside every window (the world under the cursor); the bool is Ctrl held. False when the cursor was not over the world (null outside the game).</summary>
+        public Func<DroppedItem, bool, bool> DropInWorld;
+        /// <summary>An item of the inventory let go on the Conteúdo tab of the Construir window (set while that tab exists).</summary>
+        public Action<DroppedItem> DropOnContent;
         /// <summary>Opens a private or group conversation as a tab of the chat (null outside the game).</summary>
         public Action<Guid, string, bool> OpenConversation;
         /// <summary>Leaves the island and enters another one.</summary>

@@ -192,3 +192,39 @@ A separação entre asset, versão, item de inventário e instância colocada fo
 
 ### Testes
 `InventoryStorageTests` (uso, quota, descompactar e publicar acima do limite, eventos de sincronização), `InventoryFinalPostgresTests` (caos misto de pastas, lixeira, entregas e favoritos; reinício) e blocos novos em `InventorySmoke`.
+
+## Fase 7 — notas, scripts e arrastar do inventário para o mundo (30/11/2026)
+
+Pedido do dono: arrastar do inventário para a ilha e para o conteúdo de qualquer objeto, e criar script e nota no inventário e no conteúdo, como no Second Life.
+
+### Notas e scripts são itens do inventário
+- `POST /api/v1/inventory/text-items` `{kind: "notecard"|"script", name?, text?, folderId?, inInventory?}` cria a nota ou o script (categoria `notecards` ou `scripts`, texto guardado no armazenamento de assets como os outros itens, até 64 KB). Sem `text`, a nota nasce vazia e o script nasce com um `on_start` que compila. Com `inInventory: false` só o asset é criado, para o conteúdo de um objeto.
+- `GET /api/v1/inventory/text-items/{itemId}` abre. A nota abre para quem a tem; o script só com o direito de modificar (é o que protege o código).
+- `PUT /api/v1/inventory/text-items/{itemId}` `{name?, text}` salva. Precisa do direito de modificar. Como no Second Life, salvar cria um asset novo só para este item: o que já foi dado ou posto em objetos fica com o texto antigo.
+- `GET /api/v1/inventory/text-assets/{assetId}?islandId&objectId` abre uma nota pelo asset: a que a pessoa fez ou tem, ou a que está no conteúdo de um objeto de uma ilha onde ela pode construir.
+- Limites de sempre: 20.000 itens, a quota de armazenamento, pasta da própria pessoa. Sem migração de banco.
+
+### Script do inventário dentro de um objeto
+`POST /api/v1/worlds/{islandId}/objects/{objectId}/scripts/from-inventory` `{itemId}` faz do script do inventário um script do objeto, passando pelas mesmas checagens do editor (permissão na ilha, objeto modificável, Lua válido). O script do inventário precisa poder ser copiado e modificado: os scripts de um objeto ficam legíveis para quem constrói ali, e o LifeVerse ainda não tem script de código fechado.
+
+### No jogo
+- **Inventário:** "Nova nota" e "Novo script" no alto das listas e "Nova nota aqui"/"Novo script aqui" dentro de uma pasta; "Abrir a nota"/"Abrir o script" nos detalhes. A janela (`TextItemWindow`) mostra nome e texto, salva, e fica só leitura sem o direito de modificar.
+- **Arrastar uma linha do inventário** (`InventoryDrop`, `BuildEditor.DropItem`):
+  - numa pasta: move (como antes);
+  - na aba Conteúdo da janela Construir: põe no objeto selecionado;
+  - no chão: coloca ali uma construção guardada ou um modelo; os outros tipos dizem que vão dentro de um objeto;
+  - num objeto: script vira script do objeto e começa a rodar; imagem vira a textura do objeto; construção ou modelo é colocado em cima dele; o resto vai para o conteúdo;
+  - com Ctrl, qualquer item vai para o conteúdo do objeto.
+  
+  Não é preciso abrir o modo de construção. Quem decide se a pessoa pode construir ali é a ilha, e quem decide o conteúdo e os scripts é a API; a recusa volta como frase.
+- **Aba Conteúdo:** "Nova nota" cria a nota dentro do objeto e a abre; "Abrir" abre a nota escolhida. Salvar uma nota do objeto cria uma nota nova e o objeto passa a apontar para ela.
+
+### Diferenças do Second Life que ficaram
+- Imagem solta num objeto vai para o objeto inteiro, não só para a face sob o cursor.
+- Script sem cópia ou sem modificação não entra num objeto (no Second Life entra, sem mostrar o código).
+- Ao colocar um modelo solto no chão, o tamanho é 1 m no lado maior; a janela de envio de modelo continua sendo o lugar de escolher o tamanho.
+- Itens que se vestem (roupas, acessórios) não ficam soltos no chão.
+- O botão "Pôr item…" continua pondo um script como referência no conteúdo (não roda); arrastar é que faz o script rodar.
+
+### Testes
+`TextItemsTests` (API: criar, ler, salvar com asset novo, direitos, nota só do objeto, script que compila), `InventoryDropTests` (EditMode: regras de soltar, conteúdo, troca de nota, textura) e `DropChecks` no autoteste do mundo (som, imagem e Ctrl sobre um objeto de verdade da ilha, script para a API, nota no chão recusada, modelo no chão, soltar na aba Conteúdo, nota nova no objeto e script novo no inventário, com a API simulada).
