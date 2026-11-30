@@ -361,9 +361,11 @@ Pedido em 8 fases. Estado atual, problemas, os 55 estados, recursos gratuitos e 
 
 **0.8.0 preparada em 29/11/2026; jogo publicado, no `main` e enviada ao GitHub:** instalador e pacote do servidor Linux em `artifacts/unity-0.8.0/`; [passo a passo](../locomocao-atmosfera/PUBLICAR-0.8.0.md). O dono decidiu publicar sem medir o FPS (29/11/2026). **Falta:** medir o FPS com os outros programas fechados (a medição saiu com outro jogo usando a placa de vídeo).
 
-**URGENTE, 29/11/2026 18:09 UTC:** o jogo 0.8.0 foi publicado, mas o servidor de ilha em produção ainda era o antigo (protocolo 12). Atualizar o serviço das ilhas ([passo 3](../locomocao-atmosfera/PUBLICAR-0.8.0.md)) e conferir de novo.
+**URGENTE, 30/11/2026 ~18:45 UTC:** o servidor de ilha em produção não respondeu nas portas UDP 7800 a 7802 (duas tentativas); ninguém entra em ilha assim, em nenhuma versão. Ver o serviço das ilhas no Easypanel.
 
-**Janela de arquivos do Windows nos envios (29/11/2026; verificada no jogo montado em 30/11/2026, em janela e em tela cheia exclusiva):** falta commitar, publicar uma versão do jogo (0.8.1; o servidor de ilha não muda) e uma pessoa experimentar com o mouse. Falta também: escolher vários arquivos de uma vez e um botão para colocar na ilha um modelo que já está no inventário.
+**29/11/2026 18:09 UTC:** o jogo 0.8.0 foi publicado, mas o servidor de ilha em produção ainda era o antigo (protocolo 12). Atualizar o serviço das ilhas ([passo 3](../locomocao-atmosfera/PUBLICAR-0.8.0.md)) e conferir de novo.
+
+**Janela de arquivos do Windows nos envios (29/11/2026; verificada no jogo montado em 30/11/2026, em janela e em tela cheia exclusiva):** no `main` (6f595bc) e enviada ao GitHub em 30/11/2026. **Instalador 0.8.1 pronto, não publicado:** [passo a passo](../locomocao-atmosfera/PUBLICAR-0.8.1.md); falta o dono enviá-lo no painel e uma pessoa experimentar com o mouse. Falta também: escolher vários arquivos de uma vez e um botão para colocar na ilha um modelo que já está no inventário.
 
 **Instabilidades de testes vistas (existem sem as mudanças ou fora delas):** `SixtyFourPlayersPlayThroughABadNetwork` falha às vezes (um jogador sem a mensagem de chat; igual no código anterior); o autoteste do mundo falha com `-lifeverse-world-shots` no menu do botão direito (a câmera das fotos deixa um objeto na frente) (o passo da música da ilha, que falhou duas vezes, foi corrigido na Fase 5).
 
