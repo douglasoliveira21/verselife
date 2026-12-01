@@ -9,7 +9,7 @@ namespace LifeVerse.Unity.Tests.EditMode
     public sealed class VoiceGateTests
     {
         private GameObject _host; private VoiceChat _voice;
-        [SetUp] public void Make() { _host = new GameObject("voice"); _voice = _host.AddComponent<VoiceChat>(); _voice.ManualInput = true; _voice.Locked = true; _voice.Gate = SettingsStore.ThresholdOf(83); }
+        [SetUp] public void Make() { _host = new GameObject("voice"); _voice = _host.AddComponent<VoiceChat>(); _voice.ManualInput = true; _voice.Locked = true; _voice.Gate = SettingsStore.ThresholdOf(83); _voice.Tuning = new LifeVerse.Shared.Voice.VoiceTuning(0f, false, 0, false); }   // the gate alone: the preparation of the voice has its own tests
         [TearDown] public void Drop() => Object.DestroyImmediate(_host);
 
         /// <summary>A tone at a loudness in dBFS, as the microphone gives it (16 kHz, one second = 50 frames of 20 ms).</summary>
@@ -27,6 +27,30 @@ namespace LifeVerse.Unity.Tests.EditMode
             Assert.AreEqual(-20f, SettingsStore.DbOfLevel(SettingsStore.ThresholdOf(0)), .2f);
             Assert.AreEqual(83, SettingsStore.SensitivityOf(SettingsStore.ThresholdOf(83)));
             Assert.Less(SettingsStore.ThresholdOf(90), SettingsStore.ThresholdOf(50));
+        }
+
+        [Test]
+        public void ASensitivitySavedOnTheOldScaleIsResetOnceAndLowValuesAreKept()
+        {
+            var old = UserSettings.FromJson("{\"VoiceSensitivity\":0.12}");   // saved by an earlier version: 83% meant a loud voice there
+            Assert.AreEqual(SettingsStore.ThresholdOf(83), old.VoiceSensitivity, .0005f); Assert.AreEqual(2, old.VoiceSettingsVersion);
+            var chosen = UserSettings.FromJson("{\"VoiceSensitivity\":0.005,\"VoiceSettingsVersion\":2}");   // a very sensitive choice on the new scale stays as it is
+            Assert.AreEqual(.005f, chosen.VoiceSensitivity, .0001f);
+            var tuned = UserSettings.FromJson("{\"MicGainDb\":99,\"MicNoiseReduction\":7,\"VoiceSettingsVersion\":2}");
+            Assert.AreEqual(24f, tuned.MicGainDb); Assert.AreEqual(3, tuned.MicNoiseReduction);
+        }
+
+        [Test]
+        public void TheMicrophoneTestMeasuresTheVoiceAsItIsSent()
+        {
+            var host = new GameObject("test"); var test = host.AddComponent<MicTest>();
+            try
+            {
+                test.Processor.Tuning = new LifeVerse.Shared.Voice.VoiceTuning(12f, false, 0, false); test.Hear(Tone(-40f, .2f));
+                Assert.AreEqual(-28f, SettingsStore.DbOfLevel(test.Level), 1.5f, "the meter shows the voice after the gain, on the gate's scale");
+                test.Gate = SettingsStore.ThresholdOf(83); Assert.IsTrue(test.Passing);
+            }
+            finally { Object.DestroyImmediate(host); }
         }
 
         [Test]

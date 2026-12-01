@@ -60,7 +60,7 @@ namespace LifeVerse.Unity.UI
         public static readonly HashSet<string> InUnity = new HashSet<string>
         {
             // bound to the properties the Unity client already had
-            "graphics.preset", "graphics.vsync", "graphics.fps_limit", "audio.master", "voice.users_volume", "voice.input_device", "voice.sensitivity", "voice.echo_cancel", "controls.mouse_sensitivity", "controls.invert_y", "controls.always_run",
+            "graphics.preset", "graphics.vsync", "graphics.fps_limit", "audio.master", "voice.users_volume", "voice.input_device", "voice.sensitivity", "voice.echo_cancel", "voice.noise_suppression", "voice.input_gain", "voice.auto_gain", "voice.low_cut", "controls.mouse_sensitivity", "controls.invert_y", "controls.always_run",
             "chat.opacity", "chat.font_size", "interface.scale", "accessibility.reduce_motion", "accessibility.contrast", "notifications.toast_grupos", "notifications.toast_convites", "notifications.toast_sistema", "privacy.search_history",
             "audio.music", "audio.effects", "audio.ambient", "audio.media", "audio.parcel_music", "audio.ui_sounds", "accessibility.large_text", "account.sync",
             // applied by the Unity client

@@ -81,7 +81,7 @@ namespace LifeVerse.Unity.Audio
             _framer = new VoiceFramer(_mic.frequency); _readAt = 0; Problem = ""; return true;
         }
 
-        private void Release() { if (_mic == null) return; Microphone.End(_device); _mic = null; _framer?.Reset(); }
+        private void Release() { if (_mic == null) return; Microphone.End(_device); _mic = null; _framer?.Reset(); Processor.Reset(); _preRoll.Clear(); }
         private void OnDestroy() => Release();
 
         /// <summary>Frames, optionally drops silence (open microphone), encodes and sends. <paramref name="sourceRate"/> is the rate of the samples (the microphone's, or 16000 in tests).</summary>
@@ -91,8 +91,13 @@ namespace LifeVerse.Unity.Audio
             foreach (var frame in _framer.Push(samples)) SendFrame(frame);
         }
 
+        /// <summary>How the voice is prepared before it is sent (gain, automatic gain, noise reduction, low-cut), and what the preparation hears now.</summary>
+        public readonly VoiceProcessor Processor = new VoiceProcessor();
+        public VoiceTuning Tuning { get => Processor.Tuning; set => Processor.Tuning = value ?? new VoiceTuning(); }
+
         private void SendFrame(short[] frame)
         {
+            frame = Processor.Process(frame);   // the voice as it will be heard: the gate, the meters and the encoder all see the prepared sound
             var level = VoiceLevel.Of(frame); var peak = VoiceMeter.Peak(frame); Level = Mathf.Max(Level, Mathf.Clamp01(level)); Peak = Mathf.Max(Peak, peak);
             if (!Wanted) return;   // muted, or neither the key nor the padlock: nothing leaves
             if (!TalkHeld)

@@ -136,6 +136,9 @@ namespace LifeVerse.Unity.UI
             UiKit.IconOnly(hud.BottomBar.Q<Button>("btn-chat"), true); Expect(UiKit.IconOf(hud.BottomBar.Q<Button>("btn-chat")) == "chat" && hud.BottomBar.Q<Button>("btn-chat").text == "Chat", "o botão tem ícone e continua dizendo o nome"); UiKit.IconOnly(hud.BottomBar.Q<Button>("btn-chat"), false); _checks++;
             // the settings window changes things for real
             ((SettingsWindow)window).Show("Interface"); yield return Shot("settings-interface");
+            // ⋮ › Comunicar › Microfone: the device, how to speak, the meter with the mark of the sensitivity, gain, automatic gain, noise reduction, low-cut, echo, test and recording
+            { var micSettings = new UserSettings(); var micTest = new GameObject("mic-test").AddComponent<LifeVerse.Unity.Audio.MicTest>(); var micWindow = MicrophonePanel.Build(ui, micSettings, new SettingsStore(micSettings), micTest, null, null);
+              yield return Shot("microphone"); Expect(micWindow.IsOpen && micWindow.resolvedStyle.width > 300f, "a janela do microfone abre e desenha"); _checks++; micWindow.Close(); Destroy(micTest.gameObject); }
             // the thumb of a scroll bar runs from one end of the bar to the other
             {
                 var scrolled = new FloatingWindow(ui, "scroll-check", "Rolagem", 300f, 300f, new Vector2(700, 150)); var view = new ScrollView(); view.style.flexGrow = 1; view.style.minHeight = 0; for (var i = 0; i < 40; i++) view.Add(UiKit.Text("linha " + i)); scrolled.Body.style.flexGrow = 1; scrolled.Body.style.minHeight = 0; scrolled.Body.Add(view); scrolled.Open(); yield return null; yield return null; yield return null;

@@ -32,6 +32,14 @@ namespace LifeVerse.Unity.UI
         /// <summary>How loud the voice must be for an open microphone to send (lower is more sensitive).</summary>
         public float VoiceSensitivity { get; set; } = SettingsStore.ThresholdOf(83);   // an ordinary voice, about -53 dBFS
         public bool EchoGuard { get; set; }
+        /// <summary>How the voice is prepared before it is sent: the gain chosen (dB), the automatic gain, the noise reduction (0 off, 1 low, 2 medium, 3 high) and the low-cut filter.</summary>
+        public float MicGainDb { get; set; }
+        public bool MicAutoGain { get; set; } = true;
+        public int MicNoiseReduction { get; set; } = 2;
+        public bool MicLowCut { get; set; } = true;
+        /// <summary>The version of the voice settings: 2 is the sensitivity in decibels (a threshold saved before it was on the old linear scale and is reset once).</summary>
+        public int VoiceSettingsVersion { get; set; }
+        public LifeVerse.Shared.Voice.VoiceTuning VoiceTuning() => new LifeVerse.Shared.Voice.VoiceTuning(MicGainDb, MicAutoGain, MicNoiseReduction, MicLowCut).Clamped();
         /// <summary>The microphone chosen ("auto" is the system default).</summary>
         public string InputDevice { get; set; } = "auto";
         /// <summary>Whether the music of parcels may play at all.</summary>
@@ -99,7 +107,8 @@ namespace LifeVerse.Unity.UI
         {
             static float F(float v, float min, float max, float fallback) => float.IsFinite(v) ? Mathf.Clamp(v, min, max) : fallback;
             GraphicsPreset = Mathf.Clamp(GraphicsPreset, 0, PresetCount - 1); FpsLimit = FpsLimit <= 0 ? 0 : Mathf.Clamp(FpsLimit, 30, 360);
-            MasterVolume = F(MasterVolume, 0f, 1f, 1f); MusicVolume = F(MusicVolume, 0f, 1f, .8f); EffectsVolume = F(EffectsVolume, 0f, 1f, 1f); VoiceVolume = F(VoiceVolume, 0f, 1f, 1f); AmbientVolume = F(AmbientVolume, 0f, 1f, .8f); MediaVolume = F(MediaVolume, 0f, 1f, 1f); VoiceSensitivity = F(VoiceSensitivity, .02f, .6f, .12f); InputDevice = string.IsNullOrWhiteSpace(InputDevice) ? "auto" : InputDevice.Length > 120 ? InputDevice.Substring(0, 120) : InputDevice;
+            MasterVolume = F(MasterVolume, 0f, 1f, 1f); MusicVolume = F(MusicVolume, 0f, 1f, .8f); EffectsVolume = F(EffectsVolume, 0f, 1f, 1f); VoiceVolume = F(VoiceVolume, 0f, 1f, 1f); AmbientVolume = F(AmbientVolume, 0f, 1f, .8f); MediaVolume = F(MediaVolume, 0f, 1f, 1f); if (VoiceSettingsVersion < 2) { VoiceSensitivity = SettingsStore.ThresholdOf(83); VoiceSettingsVersion = 2; }   // saved on the old scale, where 83% meant a loud voice: back to the new default once
+            VoiceSensitivity = F(VoiceSensitivity, .003f, .7f, SettingsStore.ThresholdOf(83)); MicGainDb = F(MicGainDb, LifeVerse.Shared.Voice.VoiceTuning.MinGainDb, LifeVerse.Shared.Voice.VoiceTuning.MaxGainDb, 0f); MicNoiseReduction = Mathf.Clamp(MicNoiseReduction, 0, LifeVerse.Shared.Voice.VoiceTuning.MaxNoiseSuppression); InputDevice = string.IsNullOrWhiteSpace(InputDevice) ? "auto" : InputDevice.Length > 120 ? InputDevice.Substring(0, 120) : InputDevice;
             MouseSensitivity = F(MouseSensitivity, .02f, .6f, .15f); InterfaceScale = F(InterfaceScale, MinScale, MaxScale, 1f); ChatOpacity = F(ChatOpacity, .3f, 1f, .8f); ChatFontSize = Mathf.Clamp(ChatFontSize, 10, 28);
             Values = (Values ?? new Dictionary<string, string>()).Where(p => p.Key != null && p.Key.Length <= 64 && (p.Value ?? "").Length <= 128).Take(400).ToDictionary(p => p.Key, p => p.Value ?? "");
             Profiles = (Profiles ?? new Dictionary<string, Dictionary<string, string>>()).Where(p => !string.IsNullOrWhiteSpace(p.Key) && p.Key.Length <= 40 && p.Value != null).Take(10).ToDictionary(p => p.Key, p => p.Value);

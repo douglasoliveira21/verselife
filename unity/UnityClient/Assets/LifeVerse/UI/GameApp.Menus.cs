@@ -94,6 +94,7 @@ namespace LifeVerse.Unity.UI
                 Do("co.conversations", "Conversas", "chat-dots", () => ToggleSocial("Mensagens")).Keys(Key.T).Mark(() => Hud.IsOpen("social")),
                 Do("co.local", "Conversa local", "chat", () => Hud.Chat.Focus()).Keys(Key.H),
                 Do("co.speak", "Falar", "mic", ToggleVoice).Mark(() => Voice != null && Voice.Locked).GreyWhen(VoiceProblem),
+                Do("co.microphone", "Microfone…", "mic", () => ShowWindow("microphone", MicrophoneWindow)),
                 Line(),
                 Gestures(),
                 Line(),

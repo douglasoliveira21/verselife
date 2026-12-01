@@ -614,7 +614,7 @@ namespace LifeVerse.Unity.UI
         {
             KeyBindings.Load(Settings.Keys); KeyBindings.Blocked = () => TypingNow() || Hud != null && Hud.Sheet != null && Hud.Sheet.IsOpen;   // the menu ⋮ open takes the arrows and the letters
             SettingsEffects.Resources(Store); MicDevices.Preferred = Settings.InputDevice; UiSounds.Enabled = Settings.UiSounds; Buses.SetAll(Settings.MasterVolume, Settings.AmbientVolume, Settings.EffectsVolume, Settings.MusicVolume, Settings.MediaVolume, Settings.VoiceVolume);
-            if (Voice != null) { Voice.Gate = Settings.VoiceSensitivity; Voice.EchoGuard = Settings.EchoGuard; }
+            if (Voice != null) { Voice.Gate = Settings.VoiceSensitivity; Voice.EchoGuard = Settings.EchoGuard; Voice.Tuning = Settings.VoiceTuning(); }
             SettingsEffects.Voice(Store, Voice, Hearing, ref _openMicApplied); SpeakingIndicators = Store == null || Store.Bool("voice.indicators");
             if (ParcelMusic != null) ParcelMusic.Enabled = Settings.ParcelMusic;
         }

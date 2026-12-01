@@ -58,8 +58,8 @@ namespace LifeVerse.Unity.Tests.EditMode
         [Test]
         public void TheNewAudioSettingsStayWithinTheirLimits()
         {
-            var s = new UserSettings { AmbientVolume = 9f, MediaVolume = float.NaN, VoiceSensitivity = 0f }.Clamped();
-            Assert.AreEqual(1f, s.AmbientVolume); Assert.AreEqual(1f, s.MediaVolume, "um número inválido volta ao padrão"); Assert.AreEqual(.02f, s.VoiceSensitivity, 1e-5f); Assert.IsTrue(s.ParcelMusic);
+            var s = new UserSettings { AmbientVolume = 9f, MediaVolume = float.NaN, VoiceSensitivity = 0f, VoiceSettingsVersion = 2 }.Clamped();
+            Assert.AreEqual(1f, s.AmbientVolume); Assert.AreEqual(1f, s.MediaVolume, "um número inválido volta ao padrão"); Assert.AreEqual(.003f, s.VoiceSensitivity, 1e-5f, "the most sensitive the microphone goes: about -63 dBFS"); Assert.IsTrue(s.ParcelMusic);
         }
     
         [Test]
