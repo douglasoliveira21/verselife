@@ -119,6 +119,8 @@ namespace LifeVerse.Unity.UI
         /// <summary>The island sold something to this person: what it cost, what kind of sale, and what they received.</summary>
         public event Action<long, string, IReadOnlyList<string>> Purchased;
         public event Action<string> Said;
+        /// <summary>The island put something in this person's inventory from the world ("Pegar", "Pegar cópia"): the item and its name. The inventory window reloads on it.</summary>
+        public event Action<Guid, string> InventoryReceived;
 
         public BuildEditor(ApiContext context, Func<WorldClient> client, Func<Camera> camera, Func<Vector3> where, Func<TerrainView> terrain)
         {
@@ -196,6 +198,17 @@ namespace LifeVerse.Unity.UI
                 }
                 if (operation == "bought" && root.TryGetProperty("buyerUserId", out var buyer) && Guid.TryParse(buyer.GetString(), out var buyerId) && buyerId == Me && !(root.TryGetProperty("replay", out var replay) && replay.ValueKind == JsonValueKind.True))
                     Purchased?.Invoke(root.TryGetProperty("price", out var priced) && priced.TryGetInt64(out var cost) ? cost : 0, root.TryGetProperty("saleType", out var kind) ? kind.GetString() ?? "original" : "original", root.TryGetProperty("delivered", out var delivered) && delivered.ValueKind == JsonValueKind.Array ? delivered.EnumerateArray().Select(x => x.GetString() ?? "").ToList() : new List<string>());
+                var byMe = root.TryGetProperty("actorUserId", out var actor) && Guid.TryParse(actor.GetString(), out var actorId) && actorId == Me && Me != Guid.Empty;
+                if (byMe && (operation == "take" || operation == "take_copy")) ReceivedFromWorld(operation, root);
+                if (byMe && operation == "rez" && root.TryGetProperty("objects", out var placed) && placed.ValueKind == JsonValueKind.Array)
+                {
+                    var made = placed.EnumerateArray().Select(c => Guid.TryParse(c.GetProperty("id").GetString(), out var g) ? g : Guid.Empty).Where(g => g != Guid.Empty).ToList(); Select(made);
+                    var consumed = root.TryGetProperty("consumed", out var used) && used.ValueKind == JsonValueKind.True;
+                    var text = "Construção colocada (" + made.Count + " objeto(s))" + (consumed ? "; o item saiu do inventário." : ".");
+                    if (_rezzing.Count > 0) _rezzing.Dequeue()?.Invoke(text); else Say(text); InventoryReceived?.Invoke(Guid.Empty, "");
+                }
+                if (byMe && operation == "duplicate" && _awaitingDuplicate > 0 && root.TryGetProperty("objects", out var copies) && copies.ValueKind == JsonValueKind.Array)
+                { _awaitingDuplicate--; Select(copies.EnumerateArray().Select(c => Guid.TryParse(c.GetProperty("id").GetString(), out var g) ? g : Guid.Empty).Where(g => g != Guid.Empty).ToList()); Did(LifeVerse.Shared.Building.TutorialStep.Duplicate); }
                 if (operation == "create" && root.TryGetProperty("objectState", out var state) && state.ValueKind == JsonValueKind.Object)
                 {
                     var made = WorldObjectState.Parse(state);
@@ -206,7 +219,27 @@ namespace LifeVerse.Unity.UI
             catch (Exception exception) when (exception is JsonException || exception is KeyNotFoundException || exception is InvalidOperationException) { }
         }
 
-        private void OnRejected(string code) { LastRejection = code; _created.Clear(); _optimistic.Clear(); Say(BuildCommands.RejectionText(code)); foreach (var id in _selected) Objects?.Refresh(id); }
+        private void OnRejected(string code)
+        {
+            LastRejection = code; _created.Clear(); _optimistic.Clear(); _awaitingDuplicate = 0; Say(BuildCommands.RejectionText(code)); foreach (var id in _selected) Objects?.Refresh(id);
+            if (_saving.Count > 0) { var done = _saving.Dequeue(); done?.Invoke(BuildCommands.RejectionText(code)); }
+            else if (_rezzing.Count > 0) { var done = _rezzing.Dequeue(); done?.Invoke(BuildCommands.RejectionText(code)); }
+        }
+
+        /// <summary>An item arrived in the inventory from the world: the name, the message and the window that shows it.</summary>
+        private void ReceivedFromWorld(string operation, JsonElement root)
+        {
+            var item = Guid.Empty;
+            if (root.TryGetProperty("itemId", out var one)) Guid.TryParse(one.GetString(), out item);
+            else if (root.TryGetProperty("itemIds", out var many) && many.ValueKind == JsonValueKind.Array && many.GetArrayLength() > 0) Guid.TryParse(many[0].GetString(), out item);
+            var name = root.TryGetProperty("name", out var n) ? n.GetString() ?? "" : "";
+            var count = root.TryGetProperty("objectIds", out var ids) && ids.ValueKind == JsonValueKind.Array ? ids.GetArrayLength() : 0;
+            if (item != Guid.Empty) { LastSavedItem = item; Did(LifeVerse.Shared.Building.TutorialStep.Save); }
+            if (operation == "take") _selected.RemoveAll(id => Objects == null || !Objects.Has(id));
+            var message = operation == "take_copy" ? "Cópia guardada no inventário" + (name.Length > 0 ? ": \"" + name + "\"" : "") + ". O original continua no mundo." : "Guardado no inventário" + (count > 1 ? " (" + count + " peças)" : "") + " e retirado do mundo.";
+            if (_saving.Count > 0) _saving.Dequeue()?.Invoke(message); else Say(message);
+            InventoryReceived?.Invoke(item, name); Changed?.Invoke();
+        }
 
         // ---- selection ----
 
@@ -321,12 +354,31 @@ namespace LifeVerse.Unity.UI
             return ok;
         }
 
-        /// <summary>Copies the selection one metre or more to the side; the copies become the selection.</summary>
-        public int Duplicate()
+        /// <summary>
+        /// "Criar cópia": the island copies the selection (whole linksets, with their tree, scripts and rights) one metre or more to the side, if the objects can be copied; the copies become
+        /// the selection when they arrive. Returns how many objects were asked for.
+        /// </summary>
+        public int Duplicate() => Duplicate(_selected);
+        public int Duplicate(IReadOnlyList<Guid> ids)
         {
-            var made = new List<Guid>(); var sources = _selected.Select(StateOf).Where(s => s != null).ToList(); var step = Mathf.Max(1f, Grid * 4f);
-            foreach (var s in sources) { var copy = s.Copy(); copy.PositionX += step; copy.GroupId = null; copy.ParentObjectId = null; CreateState(copy, m => { made.Add(m.Id); if (made.Count == sources.Count) Select(made); }, false, true); }
-            if (sources.Count > 0) Did(LifeVerse.Shared.Building.TutorialStep.Duplicate); return sources.Count;
+            var sources = ids.Where(id => StateOf(id) != null).Distinct().ToList(); if (sources.Count == 0 || _client() == null) return 0; var step = Mathf.Max(1f, Grid * 4f);
+            if (!Submit(JsonSerializer.Serialize(new { operation = "duplicate", objectIds = sources, expectedRevision = 0, originX = step, originY = 0f, originZ = 0f }, BuildCommands.Web))) return 0;
+            _awaitingDuplicate++; return sources.Count;
+        }
+        private int _awaitingDuplicate;
+        private readonly Queue<Action<string>> _saving = new Queue<Action<string>>();
+
+        /// <summary>"Pegar": the objects (whole linksets) go to the inventory and leave the world. The island accepts only one's own, unprotected objects.</summary>
+        public bool Take(IReadOnlyList<Guid> ids, string name = null, Action<string> done = null) => ToInventory("take", ids, name, done);
+        /// <summary>"Pegar cópia": a copy goes to the inventory and the original stays exactly where it is (when its rights allow copying).</summary>
+        public bool TakeCopy(IReadOnlyList<Guid> ids, string name = null, Action<string> done = null) => ToInventory("take_copy", ids, name, done);
+
+        private bool ToInventory(string operation, IReadOnlyList<Guid> ids, string name, Action<string> done)
+        {
+            var list = ids.Distinct().ToList(); if (list.Count == 0 || _client() == null) return false;
+            object properties = string.IsNullOrWhiteSpace(name) ? null : new { name = name.Trim() };
+            if (!Submit(JsonSerializer.Serialize(new { operation, objectIds = list, expectedRevision = 0, properties }, BuildCommands.Web))) return false;
+            _saving.Enqueue(done); return true;
         }
         /// <summary>Changes who may do what with objects (rights of the next owner, sale, click action, group). Only what is in <paramref name="properties"/> changes; the island and the API decide who may.</summary>
         public bool SendProperties(IReadOnlyList<Guid> ids, System.Text.Json.Nodes.JsonObject properties) => ids.Count > 0 && properties.Count > 0 && _client() != null && Submit(JsonSerializer.Serialize(new { operation = "properties", objectIds = ids, expectedRevision = 0, properties = System.Text.Json.Nodes.JsonNode.Parse(properties.ToJsonString()) }, BuildCommands.Web));
@@ -352,7 +404,9 @@ namespace LifeVerse.Unity.UI
         public bool Return(IEnumerable<Guid> ids) { var list = ids.Distinct().ToList(); return list.Count > 0 && Submit(JsonSerializer.Serialize(new { operation = "return", objectIds = list, expectedRevision = 0 }, BuildCommands.Web)); }
 
         /// <summary>Protects (or releases) the selection against accidental editing.</summary>
-        public bool Protect(bool locked) => _selected.Count > 0 && _client() != null && Submit(JsonSerializer.Serialize(new { operation = "protect", objectIds = _selected, expectedRevision = 0, locked }, BuildCommands.Web));
+        public bool Protect(bool locked) => Protect(_selected, locked);
+        /// <summary>Protects (or releases) these objects; the menu of the right button uses it for a whole linkset.</summary>
+        public bool Protect(IReadOnlyList<Guid> ids, bool locked) => ids.Count > 0 && _client() != null && Submit(JsonSerializer.Serialize(new { operation = "protect", objectIds = ids.Distinct().ToList(), expectedRevision = 0, locked }, BuildCommands.Web));
 
         /// <summary>Hangs the other selected objects under the first one, in a group of their own (a linkset); or frees them.</summary>
         public bool Link(bool join)
@@ -364,44 +418,34 @@ namespace LifeVerse.Unity.UI
 
         // ---- constructions kept in the inventory ----
 
-        /// <summary>Saves the selection (it must be the person's own) as one construction in the inventory; with <paramref name="take"/> the objects also leave the world once saved.</summary>
+        /// <summary>
+        /// Saves the selection as one construction in the inventory; with <paramref name="take"/> the objects also leave the world. The island builds the construction from the objects as
+        /// they are stored and checks their rights (a copy needs the Copy right; taking needs them to be one's own), all in one step: nothing is copied by mistake or lost halfway.
+        /// </summary>
         public void SavePackage(string name, bool take, Action<string> done)
         {
             var states = _selected.Select(StateOf).Where(s => s != null).ToList();
             if (states.Count == 0) { done("Selecione os objetos que quer guardar."); return; }
             if (states.Count > LifeVerse.Shared.Building.BuildPackages.MaxObjects) { done("Uma construção guarda até " + LifeVerse.Shared.Building.BuildPackages.MaxObjects + " objetos."); return; }
-            var notMine = states.FirstOrDefault(s => Me != Guid.Empty && s.OwnerUserId != Me); if (notMine != null) { done("\"" + notMine.Name + "\" não é seu: só dá para guardar objetos seus."); return; }
-            name = string.IsNullOrWhiteSpace(name) ? (states.Count == 1 ? states[0].Name : "Construção") : name.Trim();
-            var sources = states.Select(s => new LifeVerse.Shared.Building.SourceObject(s.PrimitiveType, s.Name, s.Description, s.PositionX, s.PositionY, s.PositionZ, s.RotationX, s.RotationY, s.RotationZ, s.ScaleX, s.ScaleY, s.ScaleZ, s.MaterialJson, s.GeometryJson, s.PhysicsJson, s.ContentJson, s.GroupId, s.Id, s.ParentObjectId, s.PivotX, s.PivotY, s.PivotZ)).ToList();
-            var json = LifeVerse.Shared.Building.BuildPackages.Serialize(LifeVerse.Shared.Building.BuildPackages.Create(name, sources)); var ids = states.Select(s => s.Id).ToList();
-            this.Then(_c.Api.ApiAsync("POST", "/api/v1/inventory/build-packages", json), r =>
-            {
-                if (r.Status < 200 || r.Status >= 300) { done("O servidor recusou a construção (" + UiTasks.Explain(r.Status, r.Body) + ")."); return; }
-                LastSavedItem = Json.One(r.Body).Id("itemId", "id"); Did(LifeVerse.Shared.Building.TutorialStep.Save); Did(LifeVerse.Shared.Building.TutorialStep.Save); if (take) Delete(ids, false);
-                done("\"" + name + "\" guardada no inventário (" + states.Count + " objeto(s))" + (take ? " e retirada do mundo." : "."));
-            });
+            var notMine = take ? states.FirstOrDefault(s => Me != Guid.Empty && s.OwnerUserId != Me) : null; if (notMine != null) { done("\"" + notMine.Name + "\" não é seu: só dá para pegar objetos seus."); return; }
+            var ids = states.Select(s => s.Id).ToList();
+            if (!(take ? Take(ids, name, done) : TakeCopy(ids, name, done))) { done("Sem ligação com a ilha agora."); return; }
+            done("Pedindo à ilha para guardar…");
         }
 
         public Guid LastSavedItem { get; private set; }
 
-        /// <summary>Puts a construction of the inventory in the world in front of the person (or at a point, when it is dropped there). One that cannot be copied is placed by the island itself.</summary>
+        /// <summary>
+        /// Puts a construction of the inventory in the world in front of the person (or at a point, when it is dropped there). The island places it itself ("rez"), all objects or none, with
+        /// the rights of the item, its linksets and the scripts its objects carry; an item that cannot be copied is used up by being placed. The objects become the selection when they arrive.
+        /// </summary>
         public void PlacePackage(Guid itemId, Action<string> done, Vector3? at = null)
         {
             var ground = at ?? PlacePoint(0f);
-            this.Then(_c.Api.ApiAsync("GET", "/api/v1/inventory/build-packages/" + itemId, null), r =>
-            {
-                if (r.Status == 403 && (r.Body ?? "").Contains("use_rez")) { if (_client() != null && Submit(JsonSerializer.Serialize(new { operation = "rez", packageItemId = itemId, originX = ground.x, originY = ground.y, originZ = ground.z, expectedRevision = 0 }, BuildCommands.Web))) done("Pedindo à ilha para colocar a construção…"); return; }
-                if (r.Status != 200) { done("Não foi possível abrir a construção (" + UiTasks.Explain(r.Status, r.Body) + ")."); return; }
-                var package = LifeVerse.Shared.Building.BuildPackages.Parse(r.Body, out var error); if (package == null) { done("Construção inválida: " + error); return; }
-                var placed = LifeVerse.Shared.Building.BuildPackages.Place(package, new System.Numerics.Vector3(ground.x, ground.y, ground.z)); var made = new List<Guid>(); var total = placed.Count;
-                foreach (var p in placed)
-                {
-                    var o = p.Source; var state = new WorldObjectState { Id = Guid.NewGuid(), PrimitiveType = o.PrimitiveType, Name = o.Name, Description = o.Description ?? "", PositionX = p.Position.X, PositionY = p.Position.Y, PositionZ = p.Position.Z, RotationX = o.RotationX, RotationY = o.RotationY, RotationZ = o.RotationZ, ScaleX = o.ScaleX, ScaleY = o.ScaleY, ScaleZ = o.ScaleZ, MaterialJson = o.MaterialJson, GeometryJson = o.GeometryJson, PhysicsJson = o.PhysicsJson, ContentJson = o.ContentJson, GroupId = p.GroupId, PivotX = o.PivotX, PivotY = o.PivotY, PivotZ = o.PivotZ };
-                    CreateState(state, m => { made.Add(m.Id); if (made.Count == total) { Select(made); done("Construção colocada (" + total + " objeto(s))."); } }, false, false);
-                }
-                done("Colocando a construção: " + total + " objeto(s)…");
-            });
+            if (_client() == null || !Submit(JsonSerializer.Serialize(new { operation = "rez", packageItemId = itemId, originX = ground.x, originY = ground.y, originZ = ground.z, expectedRevision = 0 }, BuildCommands.Web))) { done("Sem ligação com a ilha agora."); return; }
+            _rezzing.Enqueue(done); done("Pedindo à ilha para colocar a construção…");
         }
+        private readonly Queue<Action<string>> _rezzing = new Queue<Action<string>>();
         // ---- history ----
 
         private void Push(string label, Action undo, Action redo, bool _) { _undo.Add(new Step { Label = label, Undo = undo, Redo = redo }); if (_undo.Count > 50) _undo.RemoveAt(0); _redo.Clear(); Changed?.Invoke(); }

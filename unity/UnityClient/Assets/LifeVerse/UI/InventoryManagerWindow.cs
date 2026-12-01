@@ -15,7 +15,7 @@ namespace LifeVerse.Unity.UI
     /// that becomes a folder). Items can be searched and sorted, ticked and moved together into a folder or sent to the bin; each one opens its details: rename, move, copy, favourite, wear, take the news of an update,
     /// rights and history. Folders are created, renamed, moved up, sent to the bin, restored and deleted for good. Everything goes through <c>/api/v1/inventory</c>.
     /// </summary>
-    public sealed class InventoryManagerWindow : SectionWindow
+    public sealed partial class InventoryManagerWindow : SectionWindow
     {
         public static readonly (string Id, string Text)[] Sections =
         {
@@ -149,19 +149,9 @@ namespace LifeVerse.Unity.UI
             if (view == "trash") { cells.Add(Btn("Restaurar", () => Change("POST", Inv + "/items/" + id + "/restore", "{}", name + " voltou da lixeira.", reload))); cells.Add(Sure("Apagar de vez", () => "Apagar " + name + " para sempre?", () => Change("DELETE", Inv + "/items/" + id + "/purge", null, name + " foi apagado.", reload))); }
             else cells.Add(Btn("Detalhes", () => Detail(item, reload)));
             var row = Row(id, cells.ToArray()); if (view == "trash") return;
-            // the right button opens the quick actions under the row (wear, details, bin); a left drag carries the item onto a folder
-            row.RegisterCallback<PointerDownEvent>(e => { if (e.button == 1) { ToggleQuick(row, item, reload); e.StopPropagation(); } });
+            // the right button opens the menu of the item at the cursor (what fits its kind and rights); a left drag carries the item onto a folder
+            row.RegisterCallback<PointerDownEvent>(e => { if (e.button == 1) { ContextAt = e.position; OpenItemMenu(item, e.position, reload); e.StopPropagation(); } });
             Draggable(row, item, reload);
-        }
-
-        /// <summary>The quick actions of an item (the right button on its row): wear it, open its details, or send it to the bin.</summary>
-        public VisualElement ToggleQuick(VisualElement row, JsonElement item, Action reload)
-        {
-            var existing = row.parent?.Q<VisualElement>("quick-" + G(item, "itemId")); if (existing != null) { existing.RemoveFromHierarchy(); return null; }
-            var id = G(item, "itemId"); var name = S(item, "name");
-            var quick = UiKit.Row(Btn("Vestir", () => Change("POST", Inv + "/items/" + id + "/equip", new { slot = "accessory" }, name + " vestido.", () => Change("POST", Inv + "/items/" + id + "/used", "{}", null, null))),
-                Btn("Detalhes", () => Detail(item, reload)), Sure("Lixeira", () => "Mandar " + name + " para a lixeira?", () => Change("DELETE", Inv + "/items/" + id, null, name + " foi para a lixeira.", reload)));
-            quick.name = "quick-" + id; quick.style.marginLeft = 28; quick.style.marginBottom = 4; var at = row.parent.IndexOf(row); row.parent.Insert(at + 1, quick); return quick;
         }
 
         // ---- new notecards and scripts (the viewer's "Nova nota" and "Novo script") ----
@@ -310,7 +300,7 @@ namespace LifeVerse.Unity.UI
                 var id = G(item, "itemId"); var name = S(item, "name"); var data = item;
                 var row = UiKit.Row(Tinted(new Icon(IconOfCategory(S(item, "category")), 16), "lv-accent"), UiKit.Text(name), UiKit.Text(CategoryWords(S(item, "category")), "lv-small", "lv-muted"), UiKit.Spacer(), Btn("Detalhes", () => Detail(data, () => Show("arvore"))));
                 foreach (var cell in row.Children()) cell.style.marginRight = 8; row.AddToClassList("lv-row"); into.Add(row); RowIds.Add(id);
-                row.RegisterCallback<PointerDownEvent>(e => { if (e.button == 1) { ToggleQuick(row, data, () => Show("arvore")); e.StopPropagation(); } });
+                row.RegisterCallback<PointerDownEvent>(e => { if (e.button == 1) { ContextAt = e.position; OpenItemMenu(data, e.position, () => Show("arvore")); e.StopPropagation(); } });
                 Draggable(row, data, () => Show("arvore"));
             }
             if (folder != null && into.childCount == 0) into.Add(UiKit.Text("Pasta vazia.", "lv-small", "lv-muted"));
@@ -339,6 +329,7 @@ namespace LifeVerse.Unity.UI
                 if (open != null) cells.Add(Btn("Levar para o início", () => Change("PATCH", Inv + "/folders/" + id, new { toTop = true }, "Pasta levada para o início.", () => Folders(open))));
                 cells.Add(Sure("Apagar a pasta", () => "Mandar " + name + " e o que tem dentro para a lixeira?", () => Change("DELETE", Inv + "/folders/" + id, null, name + " foi para a lixeira.", () => Folders(open))));
                 var folderRow = Row(id, cells.ToArray()); folderRow.userData = "drop-folder:" + id;
+                folderRow.RegisterCallback<PointerDownEvent>(e => { if (e.button == 1) { ContextAt = e.position; OpenFolderMenu(id, name, open, e.position); e.StopPropagation(); } });
             }
             if (open is { } here)
             {

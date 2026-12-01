@@ -42,6 +42,9 @@ public static partial class BuildOperations
             case "properties": return await PropertiesAsync(request, island, actor, isAdmin, db, now, ct);
             case "buy": return await Exclusive(db, island.Id, ct, () => BuyAsync(request, island, actor, db, storage, now, ct));
             case "rez": return await Exclusive(db, island.Id, ct, () => RezAsync(request, island, actor, isAdmin, hasBuild, parcels, db, storage, now, ct));
+            case "take": return await Exclusive(db, island.Id, ct, () => TakeAsync(request, island, actor, isAdmin, parcels, db, storage, now, ct));
+            case "take_copy": return await Exclusive(db, island.Id, ct, () => TakeCopyAsync(request, island, actor, db, storage, now, ct));
+            case "duplicate": return await Exclusive(db, island.Id, ct, () => DuplicateAsync(request, island, actor, isAdmin, hasBuild, parcels, db, now, ct));
             default: return Refuse(400, "invalid_operation");
         }
     }
@@ -137,8 +140,9 @@ public static partial class BuildOperations
     /// All or nothing: if the actor may not return one of them, none is returned. The owner of a parcel and island admins may return
     /// other people's objects; anyone may take back their own.
     /// </summary>
-    private static async Task<IResult> ReturnAsync(ServerBuildOperationRequest request, Island island, Guid actor, bool isAdmin, List<ParcelFacts> parcels, LifeVerseDbContext db, AssetStorageService storage, DateTimeOffset now, CancellationToken ct)
+    private static async Task<IResult> ReturnAsync(ServerBuildOperationRequest request, Island island, Guid actor, bool isAdmin, List<ParcelFacts> parcels, LifeVerseDbContext db, AssetStorageService storage, DateTimeOffset now, CancellationToken ct, string? takenName = null)
     {
+        var taking = takenName is not null; // "Pegar": the owner takes their own objects, under the name they had, instead of the land sending them back
         var ids = (request.ObjectIds ?? (request.ObjectId is { } one ? [one] : [])).Distinct().Take(BuildPackageLimits.MaxReturnAtOnce).ToArray();
         if (ids.Length == 0) return Refuse(400, "invalid_operation");
         var items = await db.BuildObjects.Where(x => ids.Contains(x.Id) && x.IslandId == island.Id && x.DeletedAt == null).ToListAsync(ct);
@@ -152,20 +156,21 @@ public static partial class BuildOperations
         var itemIds = new List<(Guid Owner, Guid Item)>();
         foreach (var owned in items.GroupBy(x => x.OwnerUserId))
         {
-            var sources = owned.Select(x => new PackageSourceDto(x.PrimitiveType, x.Name, x.Description, x.PositionX, x.PositionY, x.PositionZ, x.RotationX, x.RotationY, x.RotationZ, x.ScaleX, x.ScaleY, x.ScaleZ, x.MaterialJson, x.GeometryJson, x.PhysicsJson, x.ContentJson, x.GroupId, x.Id, x.ParentObjectId, x.PivotX, x.PivotY, x.PivotZ)).ToList();
+            var sources = await SourcesWithScriptsAsync(db, owned.ToList(), ct); // the scripts go back with the objects
             var first = owned.First().Name;
-            var package = PackageDocument.Create(owned.Count() == 1 ? $"Devolvido: {first}" : $"Devolvido: {first} (+{owned.Count() - 1})", sources);
-            var saved = await BuildPackageStore.SaveAsync(db, storage, owned.Key, package, now, ct, ObjectRights.ForPackage(owned), "returned");
+            var name = taking ? takenName! : owned.Count() == 1 ? $"Devolvido: {first}" : $"Devolvido: {first} (+{owned.Count() - 1})";
+            var package = PackageDocument.Create(name, sources);
+            var saved = await BuildPackageStore.SaveAsync(db, storage, owned.Key, package, now, ct, ObjectRights.ForPackage(owned), taking ? "taken" : "returned");
             itemIds.Add((owned.Key, saved.Id));
         }
         foreach (var item in items)
         {
             item.DeletedAt = now; item.Revision++;
-            db.BuildOperations.Add(new BuildOperation { Id = Guid.NewGuid(), IslandId = island.Id, ObjectId = item.Id, ActorUserId = actor, Operation = "return", PayloadJson = JsonSerializer.Serialize(new { returnedTo = item.OwnerUserId, byOwner = item.OwnerUserId == actor }), Revision = item.Revision, CreatedAt = now });
+            db.BuildOperations.Add(new BuildOperation { Id = Guid.NewGuid(), IslandId = island.Id, ObjectId = item.Id, ActorUserId = actor, Operation = taking ? "take" : "return", PayloadJson = JsonSerializer.Serialize(new { returnedTo = item.OwnerUserId, byOwner = item.OwnerUserId == actor }), Revision = item.Revision, CreatedAt = now });
         }
         var healed = await HealAsync(db, island.Id, items, actor, now, ct);
         if (await TrySaveAsync(db, items[0].Id, ct) is { } conflict) return conflict;
-        return Results.Ok(new { operation = "return", objectIds = items.Select(x => x.Id).ToArray(), returned = items.Count, packages = itemIds.Count, healed = healed.Select(BuildEndpoints.ToResponse).ToArray() });
+        return Results.Ok(new { operation = taking ? "take" : "return", actorUserId = actor, objectIds = items.Select(x => x.Id).ToArray(), returned = items.Count, packages = itemIds.Count, itemIds = itemIds.Select(x => x.Item).ToArray(), healed = healed.Select(BuildEndpoints.ToResponse).ToArray() });
     }
 
     /// <summary>Sends objects back to their owners' inventories on behalf of the land system (a rental ended): nothing is deleted for good.</summary>
@@ -215,6 +220,8 @@ public static partial class BuildOperations
             created.Add(made);
         }
         for (var i = 0; i < created.Count; i++) if (package.Objects[i].Parent is { } parentIndex && parentIndex >= 0 && parentIndex < created.Count) created[i].ParentObjectId = created[parentIndex].Id; // and keep their tree
+        for (var i = 0; i < created.Count; i++) if (package.Objects[i].Scripts is { Length: > 0 } && BuildRules.CanPutScripts(BuildRules.ParcelAt(parcels, created[i].PositionX, created[i].PositionZ), actor, isAdmin) is { } noScripts) return Refuse(403, noScripts);
+        if (AddPackageScripts(db, actor, created, package, now) is { } badScript) return Refuse(400, "invalid_script", badScript); // the scripts the objects carried run in them again
         if (await db.BuildObjects.CountAsync(x => x.IslandId == island.Id && x.DeletedAt == null, ct) + created.Count > BuildCost.Limit(island.ResourceLimitsJson, "objects", 5000)) return Refuse(409, "object_quota");
 
         foreach (var made in created)
@@ -227,7 +234,7 @@ public static partial class BuildOperations
         ItemRightsService.Audit(db, actor, "rez", "ok", item.Id, item.AssetId, actor, null, $"{created.Count} objects on island {island.Id}{(copyable ? string.Empty : ", item used up")}", now);
         try { await db.SaveChangesAsync(ct); }
         catch (Exception exception) when (RaceFailures.IsRace(exception)) { return Refuse(409, "item_busy"); } // the same item was placed, offered or sold at the same moment
-        return Results.Ok(new { operation = "rez", itemId = item.Id, consumed = !copyable, objects = created.Select(BuildEndpoints.ToResponse).ToArray() });
+        return Results.Ok(new { operation = "rez", actorUserId = actor, itemId = item.Id, consumed = !copyable, objects = created.Select(BuildEndpoints.ToResponse).ToArray() });
     }
 
     // ---- shared ----------------------------------------------------------------------------------------------

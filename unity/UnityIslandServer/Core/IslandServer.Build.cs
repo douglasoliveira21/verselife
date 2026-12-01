@@ -21,7 +21,7 @@ public sealed partial class IslandServer
     private static readonly JsonSerializerOptions WebJson = new(JsonSerializerDefaults.Web);
     private readonly EditLocks _locks = new();
     private DateTimeOffset _lastLockSweep = DateTimeOffset.UtcNow;
-    private static readonly string[] BuildOperations = { "create", "update", "delete", "return", "rez", "structure", "protect", "properties", "buy", "lock", "unlock", "live" };
+    private static readonly string[] BuildOperations = { "create", "update", "delete", "return", "rez", "structure", "protect", "properties", "buy", "lock", "unlock", "live", "take", "take_copy", "duplicate" };
 
     private static bool ValidBuildCommand(BuildObjectCommand c)
     {
@@ -88,8 +88,8 @@ public sealed partial class IslandServer
             BuildRejected(actor, ErrorCodeOf(accepted) ?? (status == 409 ? "revision_conflict" : $"server_rejected_{status}"));
             return;
         }
-        if (command.Operation == "return") { AnnounceReturned(accepted); return; }
-        _scripting?.OnObjectApplied(accepted);
+        if (command.Operation is "return" or "take") { AnnounceReturned(accepted); if (command.Operation == "take") _wire.Send(actor.PeerId, new BuildOperationAppliedMessage(accepted)); return; } // "Pegar": everybody sees it leave; the one who took it learns which item it became
+        if (command.Operation == "take_copy") { _wire.Send(actor.PeerId, new BuildOperationAppliedMessage(accepted)); return; } // the world did not change: only the one who copied hears of it        _scripting?.OnObjectApplied(accepted);
         foreach (var target in _players.Values.Where(x => x.Authenticated)) _wire.Send(target.PeerId, new BuildOperationAppliedMessage(accepted));
         if (command.Operation == "delete") BroadcastUnlock(_locks.Release(targets, actor.UserId), actor.UserId);
         else if (targets.Length > 0 && _locks.HolderOf(targets[0], DateTimeOffset.UtcNow) == actor.UserId) _locks.TryAcquire(targets, actor.UserId, DateTimeOffset.UtcNow, out _); // working on it keeps the lease alive

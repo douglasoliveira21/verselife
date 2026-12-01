@@ -33,6 +33,24 @@ public sealed class UserBlock
     public DateTimeOffset CreatedAt { get; set; }
 }
 
+/// <summary>"Silenciar": the person does not hear the other's voice nor see their chat lines, on every device. Unlike a block, the other is not told and can still find them.</summary>
+public sealed class UserMute
+{
+    public Guid Id { get; set; }
+    public Guid UserId { get; set; }
+    public Guid MutedUserId { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+}
+
+/// <summary>"Seguir": when both are on the same island, the follower's avatar walks after the followed one. Kept on the server, so it holds on every device and after reconnecting.</summary>
+public sealed class UserFollow
+{
+    public Guid Id { get; set; }
+    public Guid UserId { get; set; }
+    public Guid FollowedUserId { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+}
+
 public sealed class SocialGroup
 {
     public Guid Id { get; set; }

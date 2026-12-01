@@ -34,6 +34,7 @@ public static class SocialEndpoints
         social.MapPut("/presence", UpdatePresenceAsync);
         social.MapGet("/blocks", BlockedListAsync);
         social.MapPost("/blocks/{userId:guid}", BlockAsync);
+        social.MapRelationEndpoints(); // relation with one person, silencing and following
         social.MapDelete("/blocks/{userId:guid}", UnblockAsync);
         social.MapGet("/friends", FriendsAsync);
         social.MapPost("/friends/requests", FriendRequestAsync);

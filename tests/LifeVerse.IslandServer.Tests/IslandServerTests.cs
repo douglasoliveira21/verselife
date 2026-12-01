@@ -454,6 +454,45 @@ public class IslandServerTests(Xunit.Abstractions.ITestOutputHelper output)
         Assert.Equal("cube", body.RootElement.GetProperty("object").GetProperty("primitiveType").GetString());
     }
 
+    [Fact]
+    public async Task TakingACopyChangesNothingInTheWorldSoOnlyTheOneWhoCopiedHearsOfIt()
+    {
+        using var island = new IslandHarness();
+        await island.StartAsync();
+        var a = await island.JoinAsync("Ana"); var b = await island.JoinAsync("Beto"); var id = Guid.NewGuid();
+        island.Api.BuildAnswer = _ => (200, $"{{\"operation\":\"take_copy\",\"objectIds\":[\"{id}\"],\"itemId\":\"{Guid.NewGuid()}\"}}");
+        var before = b.All<BuildOperationAppliedMessage>().Count;
+        a.Wire.Send(new SubmitBuildOperationMessage($"{{\"operation\":\"take_copy\",\"expectedRevision\":0,\"objectIds\":[\"{id}\"]}}"));
+        Assert.True(await island.PumpAsync(() => a.All<BuildOperationAppliedMessage>().Any(m => m.OperationJson.Contains("take_copy"))));
+        await island.PumpAsync(() => false, 300);
+        Assert.Equal(before, b.All<BuildOperationAppliedMessage>().Count);
+        Assert.True(island.Api.BuildRequests.TryDequeue(out var sent)); Assert.Contains("\"take_copy\"", sent);
+    }
+
+    [Fact]
+    public async Task TakingAnObjectRemovesItForEveryoneAndTellsTheTakerWhichItemItBecame()
+    {
+        using var island = new IslandHarness();
+        await island.StartAsync();
+        var a = await island.JoinAsync("Ana"); var b = await island.JoinAsync("Beto"); var id = Guid.NewGuid(); var item = Guid.NewGuid();
+        island.Api.BuildAnswer = _ => (200, $"{{\"operation\":\"take\",\"objectIds\":[\"{id}\"],\"itemIds\":[\"{item}\"],\"healed\":[]}}");
+        a.Wire.Send(new SubmitBuildOperationMessage($"{{\"operation\":\"take\",\"expectedRevision\":0,\"objectIds\":[\"{id}\"]}}"));
+        Assert.True(await island.PumpAsync(() => b.All<BuildOperationAppliedMessage>().Any(m => m.OperationJson.Contains("\"delete\"") && m.OperationJson.Contains(id.ToString()))));
+        Assert.True(await island.PumpAsync(() => a.All<BuildOperationAppliedMessage>().Any(m => m.OperationJson.Contains(item.ToString()))));
+        Assert.DoesNotContain(b.All<BuildOperationAppliedMessage>(), m => m.OperationJson.Contains(item.ToString()));
+    }
+
+    [Fact]
+    public async Task ADuplicateIsShownToEveryone()
+    {
+        using var island = new IslandHarness();
+        await island.StartAsync();
+        var a = await island.JoinAsync("Ana"); var b = await island.JoinAsync("Beto"); var copy = Guid.NewGuid();
+        island.Api.BuildAnswer = _ => (200, $"{{\"operation\":\"duplicate\",\"objects\":[{{\"id\":\"{copy}\"}}]}}");
+        a.Wire.Send(new SubmitBuildOperationMessage($"{{\"operation\":\"duplicate\",\"expectedRevision\":0,\"objectIds\":[\"{Guid.NewGuid()}\"],\"originX\":1}}"));
+        Assert.True(await island.PumpAsync(() => b.All<BuildOperationAppliedMessage>().Any(m => m.OperationJson.Contains(copy.ToString()))));
+    }
+
     [Theory]
     [InlineData("not json")]
     [InlineData("{\"operation\":\"explode\"}")]

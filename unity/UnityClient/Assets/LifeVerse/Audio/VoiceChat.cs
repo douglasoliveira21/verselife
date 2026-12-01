@@ -131,7 +131,10 @@ namespace LifeVerse.Unity.Audio
         /// <summary>"Voz espacial": the voice comes from where the speaker is; off, everybody is heard the same in both ears.</summary>
         public bool Spatial { get; set; } = true;
 
-        private void OnVoice(ReceiveVoiceMessage message) { if (!Off) Hear(message.SpeakerPeer, message.Sequence, message.Data); }
+        /// <summary>Somebody the person silenced ("Silenciar"): their voice is dropped before it is decoded. Set by the game.</summary>
+        public Func<int, bool> Silenced { get; set; }
+        public int SilencedPackets { get; private set; }
+        private void OnVoice(ReceiveVoiceMessage message) { if (Off) return; if (Silenced != null && Silenced(message.SpeakerPeer)) { SilencedPackets++; return; } Hear(message.SpeakerPeer, message.Sequence, message.Data); }
 
         /// <summary>One packet from one speaker (public so tests feed packets).</summary>
         public void Hear(int peer, uint sequence, byte[] data)

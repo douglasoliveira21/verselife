@@ -551,6 +551,13 @@ namespace LifeVerse.Unity.UI
             Context.SendToIsland = json => Client != null && Client.Connected && Client.SendScriptResponse(json);
             Builder = new BuildEditor(Context, () => Client, () => Follow != null ? Follow.Camera : null, () => Player != null ? Player.GamePosition : Vector3.zero, () => Client != null ? Client.Terrain : null);
             Builder.Attach();
+            Builder.InventoryReceived += (_, __) => { if (Hud.WindowOf("inventory") is SectionWindow inventory) inventory.Show(inventory.Section); };   // "Pegar" / "Pegar cópia": the open inventory shows the new item
+            // the menu of the right button of the inventory: put an item where the camera looks, paint the chosen object, wear on the body
+            Context.PlaceItem = item => DropFromInventory(item, false, new Vector2(Screen.width / 2f, Screen.height * .42f));
+            Context.ObjectChosen = () => Builder != null && Builder.Selection.Count > 0;
+            Context.ApplyTexture = item => Builder != null && Builder.Selection.Count > 0 && Builder.Edit(Builder.Selection.ToList(), s => s.MaterialJson = InventoryDrop.WithTexture(s.MaterialJson, item.AssetId), "textura " + item.Name);
+            Context.AttachmentsChanged = OwnAttachmentsChanged;
+            Context.OpenAttachments = () => ShowWindow("attachments", () => new AttachmentsWindow(Context, OwnAttachmentsChanged, EditAttachment, () => OwnAttachments));
             Context.DropInWorld = (item, ctrl) => UnityEngine.InputSystem.Mouse.current != null && DropFromInventory(item, ctrl, UnityEngine.InputSystem.Mouse.current.position.ReadValue());
             // sound: the soundscape, what scripts play, the music of the parcel, and proximity voice
             Ambient = new GameObject("Ambient").AddComponent<AmbientSound>(); Ambient.transform.SetParent(_world.transform);
@@ -560,7 +567,7 @@ namespace LifeVerse.Unity.UI
             AvatarAttachments.Loader = asset => Client != null && Client.AssetLoader != null ? Client.AssetLoader(asset) : System.Threading.Tasks.Task.FromResult<byte[]>(null);
             objects.MediaAudio = host => BusSource.Make(host, Bus.Media, .8f, true, 25f, true).Source;
             ParcelMusic = new GameObject("ParcelMusic").AddComponent<LandMusic>(); ParcelMusic.transform.SetParent(_world.transform); ParcelMusic.Setup(_api, () => _island, () => Player != null ? Player.GamePosition : (Vector3?)null); ParcelMusic.IslandFinder = () => Client != null && Client.Environment != null ? Client.Environment.GetComponent<IslandLookService>() : null; ParcelMusic.Load();
-            _openMicApplied = null; Voice = new GameObject("Voice").AddComponent<VoiceChat>(); Voice.transform.SetParent(_world.transform); Voice.Attach(Client); Hearing = new GameObject("Hearing").AddComponent<VoiceListener>(); Hearing.transform.SetParent(_world.transform); Hearing.Attach(Client);
+            _openMicApplied = null; Voice = new GameObject("Voice").AddComponent<VoiceChat>(); Voice.transform.SetParent(_world.transform); Voice.Attach(Client); Hearing = new GameObject("Hearing").AddComponent<VoiceListener>(); Hearing.transform.SetParent(_world.transform); Hearing.Attach(Client); Hearing.Silenced = IsSilencedPeer; LoadRelations();
             Hearing.PositionOf = peer => PeopleViews != null && PeopleViews.ViewOf(peer) != null ? PeopleViews.ViewOf(peer).GamePosition : (Vector3?)null; Voice.HearingOthers = () => Hearing.AnySpeaking(); ApplyAudio();
             TerrainTools = new TerrainEditor(Context, () => Client, () => Follow != null ? Follow.Camera : null, () => Client != null ? Client.Terrain : null);
             Effects = new GameObject("Effects").AddComponent<ObjectEffects>(); Effects.transform.SetParent(_world.transform); Effects.Attach(Client);
@@ -653,7 +660,8 @@ namespace LifeVerse.Unity.UI
 
         // ---- while playing ----
 
-        private void OnChat(LifeVerse.Wire.ReceiveChatMessage chat) => Hud.Chat.Add(chat.PeerId, chat.DisplayName, chat.Message, DateTimeOffset.FromUnixTimeMilliseconds(chat.UnixMilliseconds));
+        private void OnChat(LifeVerse.Wire.ReceiveChatMessage chat) { if (ShowChatFrom(chat.DisplayName)) OnChatShown(chat); }   // a line from somebody silenced is not shown
+        private void OnChatShown(LifeVerse.Wire.ReceiveChatMessage chat) => Hud.Chat.Add(chat.PeerId, chat.DisplayName, chat.Message, DateTimeOffset.FromUnixTimeMilliseconds(chat.UnixMilliseconds));
         private void OnSpawned(LifeVerse.Wire.SpawnPlayerMessage spawn) { if (spawn.PeerId != Client.SelfPeerId) Notices.Show(spawn.DisplayName + " chegou.", NoticeKind.Info, 3f); }
         private void OnDespawned(LifeVerse.Wire.DespawnPlayerMessage gone) { var view = PeopleViews?.ViewOf(gone.PeerId); if (view != null && gone.PeerId != Client.SelfPeerId) Notices.Show(view.DisplayName + " saiu.", NoticeKind.Info, 3f); }
 
@@ -713,7 +721,7 @@ namespace LifeVerse.Unity.UI
             if (Current != Phase.Playing || Client == null) return;
             var views = PeopleViews; Hud.SetConnection(Client.Connected, Mathf.Max(0, (views?.Count ?? 1) - 1));
             SampleNetwork(); if (Hud.PerformanceVisible) Hud.Perf.Frame(Time.unscaledDeltaTime);
-            _mapClock += Time.unscaledDeltaTime; TickCaptions();
+            _mapClock += Time.unscaledDeltaTime; TickCaptions(); FollowTick(); SitTick();
             if (Hud.Map.Rotate && Follow != null) Hud.Map.Turn(Follow.Yaw);
             if (_mapClock > .25f && Player != null && Client.Terrain != null)
             {
@@ -771,19 +779,9 @@ namespace LifeVerse.Unity.UI
             if (!Client.Objects.Pick(Follow.Camera.ScreenPointToRay(screen), 40f, out var id, out var box)) return false;
             ClickedObject = id; var state = Client.Objects.StateOf(id); var top = LifeVerse.Unity.World.GameSpace.ToGame(new Vector3(box.center.x, box.max.y, box.center.z));
             ObjectMenu?.Close(); var at = menuAt ?? new Vector2(screen.x, Screen.height - screen.y) / Ui.Panel.scale;
-            var menu = new FloatingWindow(Ui, "object-menu", state != null && state.Name.Length > 0 ? state.Name : "Objeto", 220f, -1f, at); menu.MoveTo(at); ObjectMenu = menu;
-            menu.Body.Add(UiKit.Button("Tocar", () => { TouchObject(id); menu.Close(); }, "lv-btn-primary"));
-            menu.Body.Add(UiKit.Button("Sentar aqui", () => { SitOnObject(id, top); menu.Close(); }));
-            menu.Body.Add(UiKit.Button("Dar zoom", () => { ZoomTo(box); menu.Close(); }));
-            menu.Body.Add(UiKit.Button("Scripts do objeto", () => { new LuaEditorWindow(Context, _island, id).Open(); menu.Close(); }));
-            if (state != null && Builder != null) menu.Body.Add(UiKit.Button("Assentos…", () => { OpenSeats(state, at); menu.Close(); }));
-            if (state != null)
-            {
-                var (saleType, price) = BuildEditor.SaleOf(state); var payPrice = BuildEditor.PayPriceOf(state);
-                if (saleType != "none" && price >= 0) menu.Body.Add(UiKit.Button("Comprar por VC$ " + price.ToString("N0", System.Globalization.CultureInfo.GetCultureInfo("pt-BR")) + "…", () => { new PurchaseWindow(Context, Builder, state).Open(); menu.Close(); }, "lv-btn-primary"));
-                if (payPrice > 0) menu.Body.Add(UiKit.Button("Pagar VC$ " + payPrice.ToString("N0", System.Globalization.CultureInfo.GetCultureInfo("pt-BR")) + "…", () => { new PaymentWindow(Context, state).Open(); menu.Close(); }, "lv-btn-primary"));
-                var carried = BuildCarried(state); if (carried.Count > 0) menu.Body.Add(UiKit.Button("Abrir (" + carried.Count + " itens)", () => { OpenObjectContents(state, carried); menu.Close(); }));
-            }
+            var menu = new FloatingWindow(Ui, "object-menu", state != null && state.Name.Length > 0 ? state.Name : "Objeto", 240f, -1f, at); menu.MoveTo(at); ObjectMenu = menu;
+            FillObjectMenu(menu, id, box, top, at);   // every action that fits the object, greyed out with the reason when it cannot be used now
+            if (state != null && Builder != null && state.OwnerUserId == Api.UserId) menu.Body.Add(UiKit.Button("Assentos…", () => { OpenSeats(state, at); menu.Close(); }));
             menu.Open(); return true;
         }
 
@@ -891,7 +889,7 @@ namespace LifeVerse.Unity.UI
         /// <summary>The actions for what is under a point of the screen: the person (the nearest of the avatars the ray passes by), an object, or the ground.</summary>
         public List<RadialItem> ContextItems(Vector2 screen)
         {
-            var items = new List<RadialItem>(); ContextTarget = "";
+            var items = new List<RadialItem>(); ContextTarget = ""; LearnIslandAdmin();
             if (Current != Phase.Playing || Follow == null || Follow.Camera == null || Client == null) return items;
             var ray = Follow.Camera.ScreenPointToRay(screen); var views = PeopleViews;
             var person = AvatarPick.Pick(ray, People()); var id = Guid.Empty; var box = default(UnityEngine.Bounds); var hitObject = Client.Objects != null && Client.Objects.Pick(ray, 80f, out id, out box);
@@ -908,36 +906,57 @@ namespace LifeVerse.Unity.UI
                 }
                 else
                 {
-                    ContextTarget = "person"; var name = view.DisplayName;
-                    items.Add(new RadialItem("Perfil e ações", () => OpenPersonActions(name), name.Length > 0, name.Length > 0 ? "Ver o perfil, adicionar como amigo, mandar mensagem e mais." : "O nome desta pessoa ainda não chegou."));
-                    items.Add(new RadialItem("Dar zoom", () => { if (Follow == null) return; Follow.ZoomTarget = head; Follow.ZoomDistance = 2.5f; }));
-                    items.Add(new RadialItem("Pagar…", () => PayPerson(name), name.Length > 0, name.Length > 0 ? "Mandar moedas para " + name + " pela carteira (você confirma o valor)." : "O nome desta pessoa ainda não chegou."));
+                    ContextTarget = "person"; var name = view.DisplayName ?? "";
+                    items.AddRange(PersonRadial(name, head, screen));   // the rest («Mais…») follows the real relation: friendship, block, silence, following
                 }
                 return items;
             }
             if (hitObject)
             {
-                ContextTarget = "object"; var top = LifeVerse.Unity.World.GameSpace.ToGame(new Vector3(box.center.x, box.max.y, box.center.z)); var hit = box; var obj = id;
-                items.Add(new RadialItem("Tocar", () => TouchObject(obj))); items.Add(new RadialItem("Sentar aqui", () => SitOnObject(obj, top))); items.Add(new RadialItem("Dar zoom", () => ZoomTo(hit)));
-                items.Add(new RadialItem("Scripts", () => new LuaEditorWindow(Context, _island, obj).Open())); items.Add(new RadialItem("Editar", () => { if (Builder != null && !Builder.Active) ToggleBuild(); BuildPanel?.SetMode(BuildMode.Edit); Builder?.Select(new[] { obj }); }, Builder != null));
-                items.Add(new RadialItem("Mais…", () => ClickWorld(screen)));
-                return items;
+                ContextTarget = "object"; var top = LifeVerse.Unity.World.GameSpace.ToGame(new Vector3(box.center.x, box.max.y, box.center.z));
+                return ObjectRadial(id, screen, box, top);   // what fits this object for this person: its owner takes, copies, edits; others touch, buy, copy what is shared
             }
             if (Client.Terrain != null && Client.Terrain.Raycast(ray) is { } ground)
             {
                 ContextTarget = "ground"; var spot = LifeVerse.Unity.World.GameSpace.ToGame(ground);
                 items.Add(new RadialItem("Ir até aqui", () => Player?.WalkTo(spot), true, "Anda até este ponto."));
+                items.Add(new RadialItem("Sentar aqui", () => SitAt(spot), Player != null, "Anda até aqui e senta no chão."));
+                items.Add(new RadialItem("Voar", () => Player?.RequestFlight(), Player != null, "Começa (ou para) de voar; depois é só ir até onde quiser."));
                 items.Add(new RadialItem("Teleportar para cá", () => Client?.RequestTeleport("", spot.x, spot.z)));
-                items.Add(new RadialItem("Editar terreno", () => { if (TerrainTools != null && !TerrainTools.Active) ToggleTerrain(); }, true, "Abre as ferramentas de terreno: elevar, abaixar, nivelar, suavizar e pintar."));
+                items.Add(new RadialItem("Editar terreno", () => { if (TerrainTools != null && !TerrainTools.Active) ToggleTerrain(); }, true, IslandAdmin ? "Abre as ferramentas de terreno: elevar, abaixar, nivelar, suavizar e pintar." : "Só no terreno que é seu ou se você administra a ilha (a ilha confere cada mudança)."));
                 items.Add(new RadialItem("Sobre este terreno", () => OpenParcelAt(spot), true, "De quem é este chão, o tamanho e o que se pode fazer nele."));
-                items.Add(new RadialItem("Gerenciar terrenos", () => new LandManagementWindow(Context, _island, () => spot).Open(), true, "Demarcar, vender, alugar e dar permissões."));
-                items.Add(new RadialItem("Construir aqui", ToggleBuild)); items.Add(new RadialItem("Olhar para cá", () => Follow?.FocusAt(ray)));
+                items.Add(new RadialItem("Gerenciar terrenos", () => new LandManagementWindow(Context, _island, () => spot).Open(), true, IslandAdmin ? "Demarcar, vender, alugar e dar permissões." : "Mostra os lotes; mudar só no que é seu ou se você administra a ilha."));
                 items.Add(new RadialItem("Copiar local", () => { GUIUtility.systemCopyBuffer = PlaceText(spot); Notices.Show("Localização copiada: " + PlaceText(spot), NoticeKind.Good); }));
+                items.Add(new RadialItem("Marcar localização", () => MarkPlace(spot), _island != Guid.Empty, "Salva este ponto nos seus marcos (Mapa › Marcos)."));
+                items.Add(new RadialItem("Informações da região", () => OpenIslandManagement(), _island != Guid.Empty, "A ilha: nome, dono, tamanho, regras e o que você pode fazer nela."));
+                items.Add(new RadialItem("Criar objeto aqui", () => { if (Builder == null) return; if (!Builder.Active) ToggleBuild(); BuildPanel?.SetMode(BuildMode.Create); }, Builder != null, "Abre o modo Construir em Criar: clique no chão para pôr o objeto.")); items.Add(new RadialItem("Olhar para cá", () => Follow?.FocusAt(ray)));
             }
             return items;
         }
 
         private Vector2 UiPoint(Vector2 screen) => new Vector2(screen.x, Screen.height - screen.y) / Ui.Panel.scale;
+
+        /// <summary>Whether the person administers the island they are on (the platform says so on entering); the island still checks every change.</summary>
+        public bool IslandAdmin { get; private set; }
+        private Guid _adminFor;
+        /// <summary>Reads, once per island, whether the person administers it (the menus offer the administrator's actions; the island checks each one again).</summary>
+        private void LearnIslandAdmin()
+        {
+            if (_island == Guid.Empty || _adminFor == _island) return; var island = _island; _adminFor = island; IslandAdmin = false;
+            Ui.ScreenLayer.Then(Api.ApiAsync("GET", "/api/v1/worlds/islands/" + island + "/build-limits"), r => { if (r.Status == 200 && _island == island) IslandAdmin = Json.One(r.Body).Flag("isAdmin"); });
+        }
+        private Vector3? _sitAt; private float _sitUntil;
+        /// <summary>"Sentar aqui" on the ground: walks to the spot and sits on the floor when there (gives up after 15 s).</summary>
+        public void SitAt(Vector3 spot) { if (Player == null || !Player.WalkTo(spot)) return; _sitAt = spot; _sitUntil = Time.unscaledTime + 15f; }
+        private void SitTick() { if (_sitAt is not { } at || Player == null) return; if (Time.unscaledTime > _sitUntil) { _sitAt = null; return; } var d = Player.GamePosition - at; d.y = 0f; if (d.magnitude < .9f) { _sitAt = null; Player.StartGesture("sitfloor"); } }
+
+        /// <summary>"Marcar localização": a private landmark at a point of the ground, named after the island and the place (the same request as Mapa › Marcos).</summary>
+        public void MarkPlace(Vector3 spot)
+        {
+            if (_island == Guid.Empty) return; var name = "Marco em " + PlaceText(spot); if (name.Length > 80) name = name.Substring(0, 80);
+            Ui.ScreenLayer.Then(Api.ApiAsync("POST", "/api/v1/discovery/landmarks", System.Text.Json.JsonSerializer.Serialize(new { name, islandId = _island, positionX = spot.x, positionY = spot.y, positionZ = spot.z, rotationY = 0f, isPublic = false })),
+                r => Notices.Show(r.Status >= 200 && r.Status < 300 ? "Marco salvo: " + name : "Não deu para salvar o marco (" + UiTasks.Explain(r.Status, r.Body) + ").", r.Status >= 200 && r.Status < 300 ? NoticeKind.Good : NoticeKind.Warn));
+        }
 
         /// <summary>The menu of the right button for a point of the screen (nothing when there is nothing there).</summary>
         public bool OpenContextMenu(Vector2 screen) { var items = ContextItems(screen); if (items.Count == 0) return false; Hud.Radial.Open(Ui, items, UiPoint(screen)); return true; }

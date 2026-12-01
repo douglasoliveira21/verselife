@@ -101,6 +101,7 @@ namespace LifeVerse.Unity.UI
                 Do("co.groups", "Grupos", "people", () => Hud.Toggle("groups", () => new GroupsHubWindow(Context))).Keys(Key.G, shift: true).Mark(() => Hud.IsOpen("groups")),
                 Do("co.people", "Pessoas perto", "people", () => Hud.Toggle("people", PeopleWindow)).Keys(Key.A, shift: true).Mark(() => Hud.IsOpen("people")),
                 Do("co.blocked", "Bloqueados…", "ban", () => ShowSection("privacy", () => new AccountPrivacyWindow(Context, "bloqueados"), "bloqueados")),
+                Do("co.muted", "Silenciados e seguidos…", "volume", () => ShowWindow("muted-followed", MutedAndFollowedWindow)),
                 Line(),
                 Do("me.busy", "Não perturbe", "ban", () => SetPresence("busy")).Mark(() => Hud.Presence.value == "busy"),
             });

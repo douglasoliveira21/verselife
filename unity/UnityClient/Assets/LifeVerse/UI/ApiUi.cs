@@ -15,6 +15,12 @@ namespace LifeVerse.Unity.UI
         public Func<DroppedItem, bool, bool> DropInWorld;
         /// <summary>An item of the inventory let go on the Conteúdo tab of the Construir window (set while that tab exists).</summary>
         public Action<DroppedItem> DropOnContent;
+        /// <summary>"Colocar no mundo" from the menu of the right button of the inventory: the item goes where the camera looks (false when there is no island or nowhere to put it).</summary>
+        public Func<DroppedItem, bool> PlaceItem;
+        /// <summary>"Aplicar no objeto escolhido": a picture of the inventory on the object chosen in the building tools; <see cref="ObjectChosen"/> says whether there is one.</summary>
+        public Func<DroppedItem, bool> ApplyTexture; public Func<bool> ObjectChosen = () => false;
+        /// <summary>The attachments of the body changed outside its window (the avatar shown is brought up to date); and opening that window.</summary>
+        public Action AttachmentsChanged, OpenAttachments;
         /// <summary>Opens a private or group conversation as a tab of the chat (null outside the game).</summary>
         public Action<Guid, string, bool> OpenConversation;
         /// <summary>Leaves the island and enters another one.</summary>

@@ -66,7 +66,7 @@ public static partial class BuildOperations
                 break;
             case "copy":
             {
-                var sources = parts.Select(o => new PackageSourceDto(o.PrimitiveType, o.Name, o.Description, o.PositionX, o.PositionY, o.PositionZ, o.RotationX, o.RotationY, o.RotationZ, o.ScaleX, o.ScaleY, o.ScaleZ, o.MaterialJson, o.GeometryJson, o.PhysicsJson, o.ContentJson, o.GroupId, o.Id, o.ParentObjectId, o.PivotX, o.PivotY, o.PivotZ)).ToList();
+                var sources = await SourcesWithScriptsAsync(db, parts, ct); // a copy bought works like the original: its scripts come with it
                 var package = PackageDocument.Create(item.Name, sources);
                 var made = await BuildPackageStore.SaveAsync(db, storage, buyer, package, now, ct, arrives, "purchase");
                 ItemRightsService.RecordOwner(db, made, buyer, seller, "purchase", now); delivered.Add(made.DisplayName);
