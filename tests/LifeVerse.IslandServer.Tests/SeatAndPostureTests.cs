@@ -25,6 +25,21 @@ public sealed class SeatAndPostureTests
     }
 
     [Fact]
+    public async Task AnObjectCreatedDuringTheGameCanBeSatOnAtOnce()
+    {
+        // the island must learn of an object the moment the platform accepts it (not at the next re-read), or nobody can sit on it, bump into it or script it
+        using var island = new IslandHarness(); await island.StartAsync();
+        var ana = await island.JoinAsync("Ana"); var bia = await island.JoinAsync("Bia", 1f); var made = Guid.NewGuid();
+        var physics = SeatRules.Write("{\"collision\":false}", new SeatSettings(1, .4f));
+        island.Api.BuildAnswer = _ => (200, System.Text.Json.JsonSerializer.Serialize(new { operation = "create", objectId = made, objectState = new { id = made, ownerUserId = Guid.NewGuid(), name = "banco novo", primitiveType = "cube", physicsJson = physics, positionX = 3f, positionY = 0f, positionZ = 0f, scaleX = 1f, scaleY = 1f, scaleZ = 1f, revision = 1 } }));
+        ana.Wire.Send(new SubmitBuildOperationMessage("{\"operation\":\"create\",\"expectedRevision\":0,\"object\":{\"primitiveType\":\"cube\",\"positionX\":3,\"positionY\":0,\"positionZ\":0,\"rotationX\":0,\"rotationY\":0,\"rotationZ\":0,\"scaleX\":1,\"scaleY\":1,\"scaleZ\":1}}"));
+        Assert.True(await island.PumpAsync(() => bia.All<BuildOperationAppliedMessage>().Any(m => m.OperationJson.Contains(made.ToString()))));
+        ana.Wire.Send(new SitOnObjectMessage(made.ToString()));
+        var seated = await Sees(island, bia, ana.PeerId, s => s.Posture == NetworkPosture.SeatedObject);
+        Assert.Equal(3f, seated.X, 2);
+    }
+
+    [Fact]
     public async Task SomebodyElseSeesAPersonSitOnAnObjectAndGetUp()
     {
         using var island = Island(1); await island.StartAsync();

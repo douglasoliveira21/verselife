@@ -89,7 +89,8 @@ public sealed partial class IslandServer
             return;
         }
         if (command.Operation is "return" or "take") { AnnounceReturned(accepted); if (command.Operation == "take") _wire.Send(actor.PeerId, new BuildOperationAppliedMessage(accepted)); return; } // "Pegar": everybody sees it leave; the one who took it learns which item it became
-        if (command.Operation == "take_copy") { _wire.Send(actor.PeerId, new BuildOperationAppliedMessage(accepted)); return; } // the world did not change: only the one who copied hears of it        _scripting?.OnObjectApplied(accepted);
+        if (command.Operation == "take_copy") { _wire.Send(actor.PeerId, new BuildOperationAppliedMessage(accepted)); return; } // the world did not change: only the one who copied hears of it
+        _scripting?.OnObjectApplied(accepted);   // what the island keeps of the objects (seats, walls, scripts) learns of the change
         foreach (var target in _players.Values.Where(x => x.Authenticated)) _wire.Send(target.PeerId, new BuildOperationAppliedMessage(accepted));
         if (command.Operation == "delete") BroadcastUnlock(_locks.Release(targets, actor.UserId), actor.UserId);
         else if (targets.Length > 0 && _locks.HolderOf(targets[0], DateTimeOffset.UtcNow) == actor.UserId) _locks.TryAcquire(targets, actor.UserId, DateTimeOffset.UtcNow, out _); // working on it keeps the lease alive

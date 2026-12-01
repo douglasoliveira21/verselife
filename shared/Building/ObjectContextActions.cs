@@ -60,7 +60,7 @@ public static class ObjectContextActions
             Add(ObjectAction.TakeCopy, 2, copy && transfer, !copy ? "Este objeto não pode ser copiado." : !transfer ? "O dono não pode passar este objeto adiante." : "O dono deixa qualquer pessoa guardar uma cópia; o original fica onde está.");
 
         Add(ObjectAction.Touch, mine ? 5 : 0); Add(ObjectAction.Sit, mine ? 6 : 1);
-        if (f.SaleType != "none" && !mine) Add(ObjectAction.Buy, 0, true, f.SaleType switch { "copy" => "Você recebe uma cópia.", "contents" => "Você recebe o que ele carrega.", _ => "O objeto passa a ser seu." }, f.SalePrice == 0 ? "Pegar grátis (o dono pôs à venda por VC$ 0)" : $"Comprar por VC$ {f.SalePrice:N0}");   // still the owner's sale, with its receipt: never a transfer nobody decided
+        if (f.SaleType != "none" && !mine) Add(ObjectAction.Buy, 0, true, (f.SalePrice == 0 ? "O dono pôs à venda por VC$ 0 (é uma venda dele, com recibo). " : "") + f.SaleType switch { "copy" => "Você recebe uma cópia.", "contents" => "Você recebe o que ele carrega.", _ => "O objeto passa a ser seu." }, f.SalePrice == 0 ? "Pegar grátis" : $"Comprar por VC$ {f.SalePrice:N0}");   // still the owner's sale, with its receipt: never a transfer nobody decided
         if (f.PayPrice > 0 && !mine) Add(ObjectAction.Pay, 1, true, "Paga ao dono do objeto.", $"Pagar VC$ {f.PayPrice:N0}");
         if (f.Carried > 0) Add(ObjectAction.Open, 3, true, $"Ver o que ele carrega ({f.Carried} itens).", $"Abrir ({f.Carried})");
 

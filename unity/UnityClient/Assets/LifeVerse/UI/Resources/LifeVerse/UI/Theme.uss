@@ -227,7 +227,7 @@ TextField:focus .unity-base-text-field__input, .unity-base-text-field:focus > .u
 /* caixas de marcar: a caixa e, ao lado, o texto */
 .unity-toggle { flex-direction: row; align-items: center; margin: 3px 2px; border-width: 2px; border-color: rgba(0, 0, 0, 0); border-radius: 8px; }
 .unity-toggle:focus { border-color: var(--lv-sea-text); }
-.unity-toggle > .unity-base-field__label { min-width: 0; margin-right: 10px; font-size: 14px; color: var(--lv-ink); }
+.unity-toggle > .unity-base-field__label { min-width: 0; margin-right: 10px; font-size: 14px; color: var(--lv-ink); min-height: 22px; -unity-text-align: middle-left; }
 .unity-toggle__input { flex-direction: row; align-items: center; flex-grow: 0; }
 .unity-toggle__checkmark { width: 18px; height: 18px; flex-shrink: 0; background-image: resource("LifeVerse/UI/Skin/check"); }
 .unity-toggle__input:checked > .unity-toggle__checkmark, .unity-toggle:checked > .unity-toggle__input > .unity-toggle__checkmark { background-image: resource("LifeVerse/UI/Skin/check-on"); }

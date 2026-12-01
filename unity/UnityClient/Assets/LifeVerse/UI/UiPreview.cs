@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using UnityEngine;
@@ -32,6 +33,29 @@ namespace LifeVerse.Unity.UI
             var path = Prefix + "-" + name + ".png"; Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))); if (File.Exists(path)) File.Delete(path);
             ScreenCapture.CaptureScreenshot(path); var waited = 0; while (!File.Exists(path) && waited++ < 120) yield return null;
             for (var i = 0; i < 5; i++) yield return null; Console.WriteLine($"event=ui_shot name={name} saved={File.Exists(path)}");
+            foreach (var problem in Overflowing(_root)) Console.WriteLine($"event=ui_overflow shot={name} {problem}");
+        }
+        private VisualElement _root;
+
+        /// <summary>
+        /// Every text on the screen that does not fit its element: wider than its box when it may not break, or taller than its box once broken in lines. The words are measured with the
+        /// element's own font, so this finds what a person would see spilling out of a button, a menu line or a slice of the ring.
+        /// </summary>
+        public static List<string> Overflowing(VisualElement root)
+        {
+            var found = new List<string>(); if (root == null) return found;
+            root.Query<TextElement>().ForEach(t =>
+            {
+                if (string.IsNullOrEmpty(t.text) || t.resolvedStyle.display == DisplayStyle.None || t.resolvedStyle.visibility == Visibility.Hidden || t.worldBound.width < 1f || t.resolvedStyle.opacity < .05f) return;
+                for (var up = t.parent; up != null; up = up.parent) if (up is TextField) return;   // what is typed in a field scrolls inside it
+                var cut = t.resolvedStyle.textOverflow == TextOverflow.Ellipsis;   // a text cut with "…" on purpose may be longer than its box, but a word of it may never be broken
+                var r = t.contentRect; if (r.width < 4f || r.height < 4f) return;
+                var nowrap = t.resolvedStyle.whiteSpace == WhiteSpace.NoWrap;
+                var size = nowrap ? t.MeasureTextSize(t.text, 0, VisualElement.MeasureMode.Undefined, 0, VisualElement.MeasureMode.Undefined) : t.MeasureTextSize(t.text, r.width, VisualElement.MeasureMode.Exactly, 0, VisualElement.MeasureMode.Undefined);
+                var longestWord = 0f; foreach (var word in t.text.Split(' ', '\n')) if (word.Length > 0) longestWord = Mathf.Max(longestWord, t.MeasureTextSize(word, 0, VisualElement.MeasureMode.Undefined, 0, VisualElement.MeasureMode.Undefined).x);
+                if ((!cut && (size.x > r.width + 2f || size.y > r.height + 3f)) || longestWord > r.width + 2f) found.Add($"text=\"{t.text.Replace('\n', ' ')}\" box={r.width:0}x{r.height:0} needs={Mathf.Max(size.x, longestWord):0}x{size.y:0}");
+            });
+            return found;
         }
 
         private IEnumerator Start()
@@ -46,7 +70,7 @@ namespace LifeVerse.Unity.UI
             Application.targetFrameRate = 30;
             var camera = new GameObject("Camera") { tag = "MainCamera" }.AddComponent<Camera>(); camera.clearFlags = CameraClearFlags.SolidColor; camera.backgroundColor = new Color(.35f, .5f, .62f); camera.gameObject.AddComponent<UnityEngine.Rendering.HighDefinition.HDAdditionalCameraData>();
             var path = Path.Combine(Application.temporaryCachePath, "ui-preview-settings.json"); if (File.Exists(path)) File.Delete(path);
-            var settings = new UserSettings { AutoScale = Array.IndexOf(Environment.GetCommandLineArgs(), "-lifeverse-editor-size") >= 0, InterfaceScale = 1f };   /* at another size, the automatic scale is what is checked */ var ui = UiRoot.Create(settings); var notices = new NotificationCenter(ui); var hud = new Hud(ui, notices);
+            var settings = new UserSettings { AutoScale = Array.IndexOf(Environment.GetCommandLineArgs(), "-lifeverse-editor-size") >= 0, InterfaceScale = 1f };   /* at another size, the automatic scale is what is checked */ var ui = UiRoot.Create(settings); _root = ui.Root; var notices = new NotificationCenter(ui); var hud = new Hud(ui, notices);
             yield return null;
 
             // login
@@ -77,6 +101,22 @@ namespace LifeVerse.Unity.UI
             var window = hud.WindowOf("settings"); Expect(window != null && window.IsOpen && window.resolvedStyle.width > 100f, "a janela de configurações abre e desenha"); _checks++;
             Expect(notices.VisibleCount >= 1 && notices.Unread >= 3, "as notificações aparecem e contam como não lidas: " + notices.VisibleCount + " " + notices.Unread); _checks++;
             yield return Shot("hud");
+            // the radial menu with the real (long) words of the right button: the owner's object, another person, and the ring at the smallest and largest sizes
+            hud.WindowOf("settings")?.Close(); hud.WindowOf("help")?.Close();
+            var me = Guid.NewGuid(); var centre = new Vector2(ui.Root.layout.width / 2f, ui.Root.layout.height / 2f);
+            List<RadialItem> Ring(IEnumerable<(string Label, bool Enabled)> words) { var list = new List<RadialItem>(); foreach (var (label, enabled) in words) list.Add(new RadialItem(label, () => { }, enabled)); return list; }
+            var owner = LifeVerse.Shared.Building.ObjectContextActions.Quick(LifeVerse.Shared.Building.ObjectContextActions.For(new LifeVerse.Shared.Building.ObjectFacts(me, me, LifeVerse.Shared.Items.ItemRights.Standard, LinksetSize: 3)));
+            var ownerRing = Ring(owner.Select(c => (c.Label, c.Enabled))); ownerRing.Add(new RadialItem("Mais…", () => { }));
+            var person = Ring(new[] { ("Ver perfil", true), ("Enviar mensagem", true), ("Oferecer teletransporte", true), ("Pedir para ir até", true), ("Remover silêncio", true), ("Parar de seguir", true), ("Convidar para grupo…", false), ("Mais…", true) });
+            var ground = Ring(new[] { ("Ir até aqui", true), ("Sentar aqui", true), ("Voar", true), ("Teleportar para cá", true), ("Editar terreno", true), ("Sobre este terreno", true), ("Gerenciar terrenos", true), ("Copiar local", true), ("Marcar localização", true), ("Informações da região", true), ("Criar objeto aqui", true) });
+            foreach (var (name, items, scale) in new[] { ("radial-object", ownerRing, 1f), ("radial-person", person, 1f), ("radial-ground", ground, 1f), ("radial-small", person, .6f), ("radial-large", ownerRing, 1.5f) })
+            {
+                RadialMenu.Scale = scale; hud.Radial.Open(ui, items, centre); yield return null; yield return null; yield return null; yield return Shot(name);
+                var ring = new Rect(hud.Radial.Centre.x - hud.Radial.RingOuter, hud.Radial.Centre.y - hud.Radial.RingOuter, hud.Radial.RingOuter * 2f, hud.Radial.RingOuter * 2f); var outside = 0;
+                foreach (var label in hud.Radial.Query<Label>(className: "lv-radial-label").ToList()) { var b = label.layout; if (b.width <= 0f) continue; if (b.xMin < ring.xMin - 2f || b.xMax > ring.xMax + 2f || b.yMin < ring.yMin - 2f || b.yMax > ring.yMax + 2f) outside++; }
+                Expect(outside == 0, "as palavras do menu radial ficam dentro do anel (" + name + "): " + outside + " fora"); _checks++; hud.Radial.Close();
+            }
+            RadialMenu.Scale = 1f;
             // the signature windows of the viewer, a menu, a list of choices and a hint
             window.Close(); hud.WindowOf("help")?.Close();
             hud.Toggle("move", () => new MoveWindow(ui, () => null, () => null)); hud.Toggle("camera", () => new CameraWindow(ui, () => null, () => 0f)); yield return null; yield return null;

@@ -16,7 +16,7 @@ namespace LifeVerse.Unity.UI
 
         public HoldButton(string name, string icon, string tip, float width = 46f, float height = 38f, string words = null)
         {
-            this.name = name; tooltip = tip; AddToClassList("lv-btn"); style.width = width; style.height = height; style.alignItems = Align.Center; style.justifyContent = Justify.Center; style.flexDirection = FlexDirection.Row; pickingMode = PickingMode.Position;
+            this.name = name; tooltip = tip; AddToClassList("lv-btn"); style.width = width; style.minHeight = height; style.height = StyleKeyword.Auto; style.alignItems = Align.Center; style.justifyContent = Justify.Center; style.flexDirection = FlexDirection.Row; pickingMode = PickingMode.Position;   // the height grows when its words need two lines, never cutting them
             Add(new Icon(icon, 18));
             if (words != null) { var label = UiKit.Text(words, "lv-small"); label.style.marginLeft = 6; Add(label); }
             RegisterCallback<PointerDownEvent>(e => { if (e.button != 0 || !enabledInHierarchy) return; this.CapturePointer(e.pointerId); Set(true); e.StopPropagation(); });
