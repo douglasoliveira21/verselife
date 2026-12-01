@@ -14,7 +14,13 @@ namespace LifeVerse.Unity.Audio
     /// </summary>
     public sealed class VoiceChat : MonoBehaviour
     {
-        public const int HangoverFrames = 12;
+        /// <summary>How long the microphone stays open after the voice drops (frames of 20 ms): 600 ms keeps the pauses between words and the ends of sentences.</summary>
+        public const int HangoverFrames = 30;
+        /// <summary>How much voice from just before the gate opened is sent with it (frames of 20 ms), so the first syllable is not lost.</summary>
+        public const int PreRollFrames = 3;
+        /// <summary>Once talking, the voice may drop to this part of the gate before it counts as silence, so a soft voice does not flicker on and off.</summary>
+        public const float CloseRatio = .5f;
+        private readonly Queue<short[]> _preRoll = new Queue<short[]>();
         private WorldClient _client; private readonly VoiceEncoder _encoder = new VoiceEncoder(); private VoiceFramer _framer; private AudioClip _mic; private string _device; private int _readAt; private uint _sequence; private int _hangover;
 
         /// <summary>The talk key (or button) is held.</summary>
@@ -29,6 +35,8 @@ namespace LifeVerse.Unity.Audio
         public bool Muted { get; set; }
         public int Sent { get; private set; }
         public int Dropped { get; private set; }
+        /// <summary>The frames that passed the gate and were encoded to go out (counted with or without a connection; for the checks).</summary>
+        public int Encoded { get; private set; }
         public float Level { get; private set; }
         public float Peak { get; private set; }
         public bool Clipping => VoiceMeter.IsClipping(Peak);
@@ -90,11 +98,18 @@ namespace LifeVerse.Unity.Audio
             if (!TalkHeld)
             {
                 if (EchoGuard && HearingOthers != null && HearingOthers()) { _hangover = 0; Talking = false; return; }
-                if (level >= Gate) _hangover = HangoverFrames; else if (_hangover > 0) _hangover--; else { Talking = false; Dropped++; return; }   // silence stays off the network
+                var open = Talking && _hangover > 0 ? level >= Gate * CloseRatio : level >= Gate;   // easier to stay open than to open: a soft voice does not flicker
+                if (open) { if (!Talking || _hangover == 0) SendPreRoll(); _hangover = HangoverFrames; }
+                else if (_hangover > 0) _hangover--;
+                else { Talking = false; Dropped++; _preRoll.Enqueue(frame); while (_preRoll.Count > PreRollFrames) _preRoll.Dequeue(); return; }   // silence stays off the network, but the last moments are kept for the start of the next words
             }
-            var packet = _encoder.Encode(frame); if (packet.Length == 0) return;
-            Talking = true; if (_client != null && _client.SendVoice(++_sequence, packet)) Sent++;
+            Send(frame);
         }
+
+        private void Send(short[] frame) { var packet = _encoder.Encode(frame); if (packet.Length == 0) return; Talking = true; Encoded++; if (_client != null && _client.SendVoice(++_sequence, packet)) Sent++; }
+
+        /// <summary>The frames heard just before the voice passed the gate go first, so the start of the word is heard.</summary>
+        private void SendPreRoll() { while (_preRoll.Count > 0) { var f = _preRoll.Dequeue(); Send(f); } }
     }
 
     /// <summary>Proximity voice, listening: one voice per speaker. Packets are decoded to 16 kHz frames, a small buffer (60 ms) rides out the jitter of the network, a lost packet is filled with the codec's best guess, and the voice comes out of the speaker's position in 3D so it fades with distance.</summary>

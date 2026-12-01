@@ -30,7 +30,7 @@ namespace LifeVerse.Unity.UI
         public float AmbientVolume { get; set; } = .8f;
         public float MediaVolume { get; set; } = 1f;
         /// <summary>How loud the voice must be for an open microphone to send (lower is more sensitive).</summary>
-        public float VoiceSensitivity { get; set; } = .12f;
+        public float VoiceSensitivity { get; set; } = SettingsStore.ThresholdOf(83);   // an ordinary voice, about -53 dBFS
         public bool EchoGuard { get; set; }
         /// <summary>The microphone chosen ("auto" is the system default).</summary>
         public string InputDevice { get; set; } = "auto";

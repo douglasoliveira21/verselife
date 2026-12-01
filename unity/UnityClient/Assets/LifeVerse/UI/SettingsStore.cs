@@ -28,8 +28,16 @@ namespace LifeVerse.Unity.UI
         /// <summary>"Automático": the preset by the memory of the graphics card (MB).</summary>
         public static int AutoPreset(int videoMegabytes) => videoMegabytes >= 6000 ? 3 : videoMegabytes >= 3000 ? 2 : videoMegabytes >= 1500 ? 1 : 0;
         /// <summary>The voice level that opens the microphone (0.01 to 0.7) from the Godot sensitivity (0 to 100, higher opens with less).</summary>
-        public static float ThresholdOf(int sensitivity) => Mathf.Clamp((100 - Mathf.Clamp(sensitivity, 0, 100)) / 100f * .7f, .01f, .7f);
-        public static int SensitivityOf(float threshold) => Mathf.Clamp(Mathf.RoundToInt(100 - threshold / .7f * 100f), 0, 100);
+        /// <summary>
+        /// "Sensibilidade do microfone" (0 to 100%) as the level a voice must reach (the scale of <c>VoiceLevel</c>, where 1 is an RMS of 8000), in decibels as the ear hears it:
+        /// 0% needs a loud voice (-20 dBFS), 100% hears a whisper (-60 dBFS). The default 83% is about -53 dBFS, an ordinary voice on an ordinary microphone.
+        /// (It was linear before, so 83% asked for -30 dBFS: only a loud voice was sent.)
+        /// </summary>
+        public static float ThresholdOf(int sensitivity) { var db = -20f - .4f * Mathf.Clamp(sensitivity, 0, 100); return Mathf.Clamp(LevelOfDb(db), .003f, .7f); }
+        public static int SensitivityOf(float threshold) => Mathf.Clamp(Mathf.RoundToInt((-20f - DbOfLevel(Mathf.Max(threshold, .0001f))) / .4f), 0, 100);
+        /// <summary>The level of <c>VoiceLevel</c> for a loudness in dBFS (0 dBFS = full scale), and back.</summary>
+        public static float LevelOfDb(float db) => 32768f / 8000f * Mathf.Pow(10f, db / 20f);
+        public static float DbOfLevel(float level) => 20f * Mathf.Log10(level * 8000f / 32768f);
 
         private static readonly Dictionary<string, (Func<UserSettings, string> Get, Action<UserSettings, string> Set)> Bound = new Dictionary<string, (Func<UserSettings, string>, Action<UserSettings, string>)>
         {

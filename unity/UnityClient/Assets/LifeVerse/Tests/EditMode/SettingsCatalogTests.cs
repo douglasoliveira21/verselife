@@ -59,7 +59,7 @@ namespace LifeVerse.Unity.Tests.EditMode
             store.Set("chat.opacity", "55"); Assert.AreEqual(.55f, s.ChatOpacity, 1e-4); store.Set("interface.scale", "1.25"); Assert.IsFalse(s.AutoScale); Assert.AreEqual(1.25f, s.InterfaceScale, 1e-4); store.Set("interface.scale", "auto"); Assert.IsTrue(s.AutoScale);
             store.Set("graphics.preset", "ultra"); Assert.AreEqual(3, s.GraphicsPreset); store.Set("graphics.preset", "verylow"); Assert.AreEqual(0, s.GraphicsPreset); Assert.AreEqual("verylow", store.Get("graphics.preset"));
             store.Set("graphics.fps_limit", "360"); Assert.AreEqual(0, s.FpsLimit); store.Set("graphics.fps_limit", "60"); Assert.AreEqual(60, s.FpsLimit);
-            store.Set("voice.sensitivity", "83"); Assert.AreEqual(83, int.Parse(store.Get("voice.sensitivity"))); Assert.AreEqual(.119f, s.VoiceSensitivity, .002f);
+            store.Set("voice.sensitivity", "83"); Assert.AreEqual(83, int.Parse(store.Get("voice.sensitivity"))); Assert.AreEqual(SettingsStore.ThresholdOf(83), s.VoiceSensitivity, .0005f); Assert.Less(s.VoiceSensitivity, .02f, "83% hears an ordinary voice (about -53 dBFS), not only a loud one");
             store.Set("camera.fov", "90"); Assert.AreEqual("90", s.Values["camera.fov"]); Assert.AreEqual(90, store.Int("camera.fov"));
         }
 
