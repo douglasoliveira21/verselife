@@ -348,6 +348,8 @@ public static partial class GroupService
         if (invitedPrivacy is null) return GroupResult.Fail("not_found");
         if (await db.GroupMembers.AnyAsync(m => m.GroupId == groupId && m.UserId == userId, ct)) return GroupResult.Fail("already_member");
         if (!await Users.PrivacyChoices.AllowsAsync(db, Users.PrivacyChoices.Read(invitedPrivacy).GroupInvites, userId, me, ct)) return GroupResult.Fail("invites_closed");
+        if (await db.UserBlocks.AnyAsync(x => (x.UserId == me && x.BlockedUserId == userId) || (x.UserId == userId && x.BlockedUserId == me), ct)) return GroupResult.Fail("blocked");
+        if (!await Social.FriendBook.AllowsAsync(db, userId, me, Social.FriendGrants.Invites, ct)) return GroupResult.Fail("friend_permission");
         if (await BannedAsync(db, groupId, userId, now, ct)) return GroupResult.Fail("banned");
         if (await db.GroupInvites.AnyAsync(i => i.GroupId == groupId && i.InvitedUserId == userId && i.Status == "pending", ct)) return GroupResult.Done(new { invited = true });
         if (await db.GroupInvites.CountAsync(i => i.GroupId == groupId && i.Status == "pending", ct) >= GroupRules.MaxPendingInvites) return GroupResult.Fail("too_many_invites");

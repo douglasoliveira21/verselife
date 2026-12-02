@@ -57,13 +57,32 @@ namespace LifeVerse.Unity.Server
         public Task<(int Status, string Body)> BuildOperationAsync(string json, CancellationToken ct)
         {
             using var document = System.Text.Json.JsonDocument.Parse(json); var root = document.RootElement; var operation = root.GetProperty("operation").GetString();
-            if (operation == "delete") return Task.FromResult((200, "{\"operation\":\"delete\",\"objectId\":\"" + root.GetProperty("objectId").GetGuid() + "\"}"));
+            if (operation == "delete") { _known.Remove(root.GetProperty("objectId").GetGuid()); return Task.FromResult((200, "{\"operation\":\"delete\",\"objectId\":\"" + root.GetProperty("objectId").GetGuid() + "\"}")); }
+            if (operation == "duplicate") return Task.FromResult(Duplicate(root));
             if (operation != "create" && operation != "update") return Task.FromResult((404, "{}"));
             var id = operation == "create" ? Guid.NewGuid() : root.GetProperty("objectId").GetGuid(); var fields = new Dictionary<string, object>();
             foreach (var property in root.GetProperty("object").EnumerateObject()) fields[property.Name] = property.Value.ValueKind == System.Text.Json.JsonValueKind.Number ? (object)property.Value.GetDouble() : property.Value.ValueKind == System.Text.Json.JsonValueKind.String ? property.Value.GetString() : null;
-            fields["id"] = id; fields["ownerUserId"] = root.GetProperty("userId").GetGuid(); fields["creatorUserId"] = root.GetProperty("userId").GetGuid(); fields["revision"] = root.TryGetProperty("expectedRevision", out var seen) && seen.ValueKind == System.Text.Json.JsonValueKind.Number ? seen.GetInt32() + 1 : 1;
+            fields["id"] = id; fields["ownerUserId"] = root.GetProperty("userId").GetGuid(); fields["creatorUserId"] = root.GetProperty("userId").GetGuid(); fields["revision"] = root.TryGetProperty("expectedRevision", out var seen) && seen.ValueKind == System.Text.Json.JsonValueKind.Number ? seen.GetInt32() + 1 : 1; _known[id] = new Dictionary<string, object>(fields);
             return Task.FromResult((200, System.Text.Json.JsonSerializer.Serialize(new Dictionary<string, object> { ["operation"] = operation, ["objectId"] = id, ["objectState"] = fields })));
         }
+        /// <summary>What the objects made through this fake look like, so "Criar cópia" can copy them as the real API does (a copy beside the original, moved by the offset asked for).</summary>
+        private readonly Dictionary<Guid, Dictionary<string, object>> _known = new Dictionary<Guid, Dictionary<string, object>>();
+
+        private (int Status, string Body) Duplicate(System.Text.Json.JsonElement root)
+        {
+            var copies = new List<Dictionary<string, object>>(); var sources = new List<Guid>(); var actor = root.GetProperty("userId").GetGuid();
+            double Offset(string name) => root.TryGetProperty(name, out var v) && v.ValueKind == System.Text.Json.JsonValueKind.Number ? v.GetDouble() : 0;
+            foreach (var item in root.GetProperty("objectIds").EnumerateArray())
+            {
+                if (!Guid.TryParse(item.GetString(), out var source) || !_known.TryGetValue(source, out var fields)) continue;
+                var copy = new Dictionary<string, object>(fields) { ["id"] = Guid.NewGuid(), ["ownerUserId"] = actor, ["creatorUserId"] = actor, ["revision"] = 1 };
+                foreach (var (key, by) in new[] { ("positionX", Offset("originX")), ("positionY", Offset("originY")), ("positionZ", Offset("originZ")) }) if (copy.TryGetValue(key, out var at) && at is double d) copy[key] = d + by;
+                _known[(Guid)copy["id"]] = new Dictionary<string, object>(copy); copies.Add(copy); sources.Add(source);
+            }
+            if (copies.Count == 0) return (404, "{}");
+            return (200, System.Text.Json.JsonSerializer.Serialize(new Dictionary<string, object> { ["operation"] = "duplicate", ["actorUserId"] = actor, ["sourceIds"] = sources, ["objects"] = copies, ["scripts"] = 0 }));
+        }
+
         public Task<string> LandSyncAsync(long cursor, CancellationToken ct) => Task.FromResult<string>(null);
         /// <summary>What the platform answers when the island asks how an avatar looks now (null: it does not know the avatar).</summary>
         public Func<Guid, string> Appearance;

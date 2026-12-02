@@ -154,7 +154,7 @@ public static class GroupEndpoints
     {
         "not_found" => Results.NotFound(new { error = result.Error }),
         "invites_closed" => Results.Json(new { error = result.Error, message = "Essa pessoa não aceita convites de grupo de você (privacidade)." }, statusCode: 403),
-        "forbidden" or "outranked" or "cannot_grant" or "muted" => Results.Json(new { error = result.Error }, statusCode: 403),
+        "forbidden" or "outranked" or "cannot_grant" or "muted" or "blocked" or "friend_permission" => Results.Json(new { error = result.Error }, statusCode: 403),
         "rate_limited" => Results.Json(new { error = result.Error }, statusCode: 429),
         var e when e is not null && (e.StartsWith("bad_", StringComparison.Ordinal) || e is "confirmation_needed") => Results.BadRequest(new { error = e }),
         _ => Results.Conflict(new { error = result.Error, detail = result.Data })

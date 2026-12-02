@@ -25,6 +25,24 @@ public sealed class Friendship
     public DateTimeOffset UpdatedAt { get; set; }
 }
 
+/// <summary>
+/// What one person keeps about one of their friends: favourite, the list ("categoria") the friend is in, whether their notifications are silenced, and what the
+/// owner lets that friend see and do (<see cref="Grants"/>, see <c>FriendGrants</c>). No row means the defaults: not a favourite, no list, everything allowed.
+/// </summary>
+public sealed class FriendSetting
+{
+    public Guid Id { get; set; }
+    public Guid OwnerUserId { get; set; }
+    public Guid FriendUserId { get; set; }
+    public bool Favorite { get; set; }
+    /// <summary>The list of friends this one is in ("Família", "Trabalho"…), or empty.</summary>
+    public string Category { get; set; } = string.Empty;
+    public bool MuteNotifications { get; set; }
+    /// <summary>What the owner lets the friend do, one bit each (see FriendGrants).</summary>
+    public int Grants { get; set; } = 127;
+    public DateTimeOffset UpdatedAt { get; set; }
+}
+
 public sealed class UserBlock
 {
     public Guid Id { get; set; }

@@ -49,7 +49,8 @@ namespace LifeVerse.Unity.UI
                 case "teleport_answer": Answered(data); break;
                 case "wallet_changed": if (data.ValueKind == JsonValueKind.Object && data.TryGetProperty("balance", out var b) && b.TryGetInt64(out var balance)) { Balance = balance; BalanceChanged?.Invoke(balance); } break;
             }
-            if (type != "wallet_changed" && type != "teleport_answer" && ToastsOn(CategoryOfType(type)) && NotificationFormatter.Describe(json) is { Length: > 0 } text) { _c.Notices.Show(text, NoticeKind.Info); Toasts++; }
+            var silenced = type == "message" && data.ValueKind == JsonValueKind.Object && data.TryGetProperty("silenced", out var quiet) && quiet.ValueKind == JsonValueKind.True; /* the person silenced this friend's notifications */
+            if (!silenced && type != "wallet_changed" && type != "teleport_answer" && ToastsOn(CategoryOfType(type)) && NotificationFormatter.Describe(json) is { Length: > 0 } text) { _c.Notices.Show(text, NoticeKind.Info); Toasts++; }
             if (type != "wallet_changed" && type != "group_message" && type != "message") BellChanged?.Invoke();
             _c.RaiseLive(type, data, json);
         }

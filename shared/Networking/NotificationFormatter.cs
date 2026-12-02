@@ -19,6 +19,7 @@ public static class NotificationFormatter
                 "message" => $"Nova mensagem: {Clip(Text(data, "content"), 80)}",
                 "friend_request" => "Você recebeu um pedido de amizade.",
                 "friend_accepted" => "Seu pedido de amizade foi aceito.",
+                "friend_declined" => "Seu pedido de amizade foi recusado.",
                 "marriage_proposal" => "Você recebeu um pedido de casamento! Abra o seu perfil, aba Casamento.",
                 "marriage_accepted" => "Seu pedido de casamento foi aceito. Vocês estão casados!",
                 "marriage_declined" => "Seu pedido de casamento foi recusado.",

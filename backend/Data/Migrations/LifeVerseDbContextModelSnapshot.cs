@@ -1311,6 +1311,55 @@ namespace LifeVerse.Api.Data.Migrations
                     b.ToTable("event_attendees", "discovery");
                 });
 
+            modelBuilder.Entity("LifeVerse.Api.Data.FriendSetting", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Category")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("category");
+
+                    b.Property<bool>("Favorite")
+                        .HasColumnType("boolean")
+                        .HasColumnName("favorite");
+
+                    b.Property<Guid>("FriendUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("friend_user_id");
+
+                    b.Property<int>("Grants")
+                        .HasColumnType("integer")
+                        .HasColumnName("grants");
+
+                    b.Property<bool>("MuteNotifications")
+                        .HasColumnType("boolean")
+                        .HasColumnName("mute_notifications");
+
+                    b.Property<Guid>("OwnerUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("owner_user_id");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FriendUserId");
+
+                    b.HasIndex("OwnerUserId", "Category");
+
+                    b.HasIndex("OwnerUserId", "FriendUserId")
+                        .IsUnique();
+
+                    b.ToTable("friend_settings", "social");
+                });
+
             modelBuilder.Entity("LifeVerse.Api.Data.Friendship", b =>
                 {
                     b.Property<Guid>("Id")
@@ -6930,6 +6979,21 @@ namespace LifeVerse.Api.Data.Migrations
                     b.HasOne("LifeVerse.Api.Data.User", null)
                         .WithMany()
                         .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("LifeVerse.Api.Data.FriendSetting", b =>
+                {
+                    b.HasOne("LifeVerse.Api.Data.User", null)
+                        .WithMany()
+                        .HasForeignKey("FriendUserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("LifeVerse.Api.Data.User", null)
+                        .WithMany()
+                        .HasForeignKey("OwnerUserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

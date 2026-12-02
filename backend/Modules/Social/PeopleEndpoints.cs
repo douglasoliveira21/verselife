@@ -119,6 +119,9 @@ public static class PeopleQueries
 
 public static class PeopleEndpoints
 {
+    /// <summary>The one who asked is told the request was declined (the answer itself is an empty success).</summary>
+    private static async Task<IResult> DeclinedAsync(NotificationHub hub, Guid userId, Guid me, CancellationToken ct) { await hub.NotifyAsync(userId, "friend_declined", new { by = me }, ct); return Results.NoContent(); }
+
     public static IEndpointRouteBuilder MapPeopleEndpoints(this IEndpointRouteBuilder endpoints)
     {
         var social = endpoints.MapGroup("/api/v1/social").WithTags("People").RequireAuthorization();
@@ -134,8 +137,8 @@ public static class PeopleEndpoints
             User(context, out var me) ? Results.Ok(await PeopleQueries.SummaryAsync(db, me, ct)) : Results.Unauthorized());
         social.MapGet("/friends/requests", async (HttpContext context, LifeVerseDbContext db, CancellationToken ct) =>
             User(context, out var me) ? Results.Ok(await PeopleQueries.FriendRequestsAsync(db, me, ct)) : Results.Unauthorized());
-        social.MapPost("/friends/{userId:guid}/decline", async (Guid userId, HttpContext context, LifeVerseDbContext db, CancellationToken ct) =>
-            !User(context, out var me) ? Results.Unauthorized() : await PeopleQueries.DeclineFriendAsync(db, me, userId, ct) ? Results.NoContent() : Results.NotFound());
+        social.MapPost("/friends/{userId:guid}/decline", async (Guid userId, HttpContext context, LifeVerseDbContext db, NotificationHub hub, CancellationToken ct) =>
+            !User(context, out var me) ? Results.Unauthorized() : await PeopleQueries.DeclineFriendAsync(db, me, userId, ct) ? await DeclinedAsync(hub, userId, me, ct) : Results.NotFound());
         social.MapGet("/groups", async (HttpContext context, LifeVerseDbContext db, CancellationToken ct) =>
             User(context, out var me) ? Results.Ok(await PeopleQueries.MyGroupsAsync(db, me, ct)) : Results.Unauthorized());
         social.MapGet("/groups/invites", async (HttpContext context, LifeVerseDbContext db, CancellationToken ct) =>

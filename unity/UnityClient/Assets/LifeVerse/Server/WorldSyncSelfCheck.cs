@@ -1448,6 +1448,8 @@ namespace LifeVerse.Unity.Server
             // 4) the platform windows against the API's own shapes: session renewal, social, wallet, inventory, search, profile, island, scripts, radial menu, map, overlay
             var ui = app.Ui; var userId = app.Api.UserId; var friend = Guid.NewGuid();
             stub.Routes["GET /api/v1/social/friends"] = "[{\"id\":\"" + friend + "\",\"username\":\"Ana\"}]";
+            var friendIsland = Guid.NewGuid(); var friendRow = "{\"id\":\"" + friend + "\",\"username\":\"ana\",\"displayName\":\"Ana\",\"status\":\"online\",\"islandId\":\"" + friendIsland + "\",\"islandName\":\"Ilha da Ana\",\"x\":3.5,\"z\":-2.0,\"canTeleport\":true,\"canMessage\":true,\"canCall\":true,\"favorite\":false,\"category\":\"Família\",\"muteNotifications\":false,\"grants\":{\"online\":true,\"location\":true,\"island\":true,\"teleport\":true,\"messages\":true,\"invites\":true,\"calls\":true}}";
+            stub.Routes["GET /api/v1/social/friends/detailed"] = "[" + friendRow + "]"; stub.Routes["PUT /api/v1/social/friends/" + friend + "/settings"] = "{}"; stub.Routes["GET /api/v1/social/friends/" + friend + "/teleport-target"] = "{\"islandId\":\"" + friendIsland + "\",\"x\":3.5,\"z\":-2.0}";
             stub.ExpireAccessToken(); var renewed = app.Api.ApiAsync("GET", "/api/v1/social/friends"); yield return Until(() => renewed.IsCompleted, "a chamada com o token vencido");
             Expect(renewed.Result.Status == 200 && stub.Refreshes >= 1 && app.Api.Refreshes >= 1, "o token vencido é renovado sozinho e a chamada é refeita: " + renewed.Result.Status + " renovações " + stub.Refreshes); _checks++;
 
@@ -1456,6 +1458,13 @@ namespace LifeVerse.Unity.Server
             var social = new LifeVerse.Unity.UI.SocialWindow(app.Context); social.Open();
             yield return Until(() => social.FriendCount == 1, "a lista de amigos"); social.Talk(friend, "Ana"); yield return Until(() => social.MessageCount == 2, "a conversa com a Ana");
             social.MessageField.value = "bora!"; Expect(social.SendMessage(), "enviar a mensagem"); yield return Until(() => stub.ReceivedAny(b => b.Route == "POST /api/v1/social/messages" && b.Body.Contains("bora!") && b.Body.Contains(friend.ToString())), "a mensagem chegar à API"); _checks++;
+            // the friend list: lists, status and where they are; the settings window saves what the friend may do; "Ir" asks the server where to go
+            yield return Until(() => social.FriendsShown == 1, "a lista detalhada de amigos"); Expect(LifeVerse.Unity.UI.SocialWindow.FriendGroups(LifeVerse.Unity.UI.Json.Rows("[" + friendRow + "]")).Single().Title == "Família", "a amiga aparece na lista Família"); _checks++;
+            social.OpenSettings(LifeVerse.Unity.UI.Json.Rows("[" + friendRow + "]")[0]); Expect(social.Settings.GrantToggles.Count == 7 && social.Settings.GrantToggles.Values.All(t => t.value) && social.Settings.CategoryField.value == "Família", "a janela de ajustes mostra a lista e as sete permissões");
+            social.Settings.GrantToggles["location"].value = false; social.Settings.FavoriteToggle.value = true; social.Settings.CategoryField.value = "Trabalho"; social.Settings.Save();
+            yield return Until(() => stub.ReceivedAny(b => b.Route == "PUT /api/v1/social/friends/" + friend + "/settings" && b.Body.Contains("\"location\":false") && b.Body.Contains("\"favorite\":true") && b.Body.Contains("Trabalho")), "as permissões e a lista chegarem à API"); social.Settings.Close(); _checks++;
+            var traveledTo = Guid.Empty; var oldTravel = app.Context.TravelTo; app.Context.TravelTo = (island, x, z) => traveledTo = island; social.GoTo(friend, "Ana");
+            yield return Until(() => traveledTo == friendIsland, "«Ir» levar até a ilha que o servidor indicou"); app.Context.TravelTo = oldTravel; _checks++;
             social.Show("Pedidos"); yield return null; social.Show("Grupos"); yield return null; social.Close();
 
             stub.Routes["GET /api/v1/economy/wallet"] = "{\"id\":\"" + Guid.NewGuid() + "\",\"availableCoins\":250,\"isBlocked\":false}"; stub.Routes["GET /api/v1/economy/wallet/transactions"] = "[{\"description\":\"Bônus\",\"amountCoins\":100},{\"description\":\"Compra\",\"amountCoins\":-30}]"; stub.Routes["POST /api/v1/economy/transfer"] = "{}";

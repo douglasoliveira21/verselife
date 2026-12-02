@@ -21,10 +21,10 @@ namespace LifeVerse.Unity.UI
         public ConversationPane IslandChat { get; }
         public Guid Conversation => _with;
         public int LiveMessages { get; private set; }
-        public int FriendCount => _friends.contentContainer.childCount;
+        public int FriendCount => FriendsShown;
         public int MessageCount => _log.contentContainer.childCount;
 
-        public SocialWindow(ApiContext context) : base(context.Ui, "social", "Social", 440f, 470f, new Vector2(460, 90))
+        public SocialWindow(ApiContext context) : base(context.Ui, "social", "Social", 440f, 590f, new Vector2(460, 90))
         {
             _c = context; var bar = UiKit.Row(); bar.style.marginBottom = 6;
             foreach (var name in new[] { "Amigos", "Pedidos", "Mensagens", "Grupos", "Ilha" }) { var captured = name; var button = UiKit.Button(name, () => Show(captured)); _buttons[name] = button; bar.AddToClassList("lv-tabs"); bar.Add(button); var tab = new VisualElement(); tab.style.flexGrow = 1; tab.style.display = DisplayStyle.None; _tabs[name] = tab; }
@@ -39,7 +39,7 @@ namespace LifeVerse.Unity.UI
             foreach (var tab in _tabs.Values) Body.Add(tab);
             Show("Amigos");
             // live: a message from the person on screen shows at once; a new or accepted friendship refreshes the lists
-            _c.FollowWhileShown(this, (type, data) => { if (type == "message" && _with != Guid.Empty && ApiContext.Field(data, "from") == _with.ToString()) { LiveMessages++; LoadMessages(); } else if (type == "friend_request") LoadRequests(); else if (type == "friend_accepted") LoadFriends(); });
+            _c.FollowWhileShown(this, (type, data) => { if (type == "message" && _with != Guid.Empty && ApiContext.Field(data, "from") == _with.ToString()) { LiveMessages++; LoadMessages(); } else if (type == "friend_request" || type == "friend_declined") LoadRequests(); else if (type == "friend_accepted") { LoadFriends(); LoadRequests(); } });
         }
 
         public void Show(string tab)
@@ -52,15 +52,61 @@ namespace LifeVerse.Unity.UI
 
         private void Call(string method, string path, string json, Action<int, string> done) => this.Then(_c.Api.ApiAsync(method, path, json), r => done(r.Status, r.Body));
 
-        public void LoadFriends() => Call("GET", "/api/v1/social/friends", null, (status, body) =>
+        /// <summary>The friends, with their state: favourites first, then each list, then the rest. A friend who lets you see where they are shows the island; "Ir" takes you there when they allow it.</summary>
+        public void LoadFriends() => Call("GET", "/api/v1/social/friends/detailed", null, (status, body) =>
         {
             _friends.Clear(); if (status != 200) { Say(UiTasks.Explain(status), true); return; }
-            var rows = Json.Rows(body); Say(rows.Count == 0 ? "Você ainda não tem amigos." : "");
-            foreach (var row in rows)
+            var rows = Json.Rows(body); Say(rows.Count == 0 ? "Você ainda não tem amigos." : ""); FriendsShown = rows.Count;
+            foreach (var (title, group) in FriendGroups(rows))
             {
-                var id = row.Id(); var name = row.First("username", "displayName", "name"); var line = UiKit.Row(UiKit.Text(name, "lv-bold"), UiKit.Spacer(), UiKit.Button("Mensagem", () => { if (_c.OpenConversation != null) _c.OpenConversation(id, name, false); else Talk(id, name); }), UiKit.Button("Remover", () => Remove(id)));
-                line.AddToClassList("lv-row"); _friends.Add(line);
+                var head = UiKit.Text(title + " (" + group.Count + ")", "lv-small", "lv-bold"); head.style.marginTop = 6; _friends.Add(head);
+                foreach (var row in group) _friends.Add(FriendRow(row));
             }
+        });
+
+        /// <summary>The friends in the order shown: "Favoritos", each list by name, then "Amigos" (the ones in no list).</summary>
+        public static List<(string Title, List<Row> Rows)> FriendGroups(List<Row> rows)
+        {
+            var result = new List<(string, List<Row>)>(); var favorites = rows.Where(r => r.Flag("favorite")).ToList(); if (favorites.Count > 0) result.Add(("Favoritos", favorites));
+            var others = rows.Where(r => !r.Flag("favorite")).ToList(); /* a favourite is shown once, on top */ foreach (var list in others.Where(r => r.Text("category").Length > 0).GroupBy(r => r.Text("category"), StringComparer.CurrentCultureIgnoreCase).OrderBy(g => g.Key, StringComparer.CurrentCultureIgnoreCase)) result.Add((list.Select(r => r.Text("category")).OrderBy(t => t, StringComparer.Ordinal).First(), list.ToList())); // written the same way whatever the order they came in
+            var rest = others.Where(r => r.Text("category").Length == 0).ToList(); if (rest.Count > 0) result.Add(("Amigos", rest));
+            return result;
+        }
+
+        public int FriendsShown { get; private set; }
+
+        public static string StatusWords(string status) => status switch { "online" => "disponível", "away" => "ausente", "busy" => "ocupado", "invisible" => "offline", _ => "offline" };
+
+        private VisualElement FriendRow(Row row)
+        {
+            var id = row.Id("id"); var name = row.First("displayName", "username"); var status = row.Text("status", "offline"); var online = status != "offline" && status != "invisible";
+            var dot = UiKit.Text("●", online ? "lv-good" : "lv-muted"); dot.style.marginRight = 6;
+            var where = row.Text("islandName").Length > 0 ? " · " + row.Text("islandName") : ""; var seen = !online && row.Text("lastSeen").Length > 0 && DateTimeOffset.TryParse(row.Text("lastSeen"), out var at) ? " · visto " + When(at) : "";
+            var info = new VisualElement(); info.style.flexGrow = 1; info.style.flexShrink = 1; info.Add(UiKit.Text(name, "lv-bold")); var sub = UiKit.Text(StatusWords(status) + where + seen, "lv-small", "lv-muted"); sub.style.whiteSpace = WhiteSpace.Normal; info.Add(sub);
+            var line = UiKit.Row(dot, info);
+            line.Add(UiKit.Button("Mensagem", () => { if (_c.OpenConversation != null) _c.OpenConversation(id, name, false); else Talk(id, name); }));
+            if (row.Flag("canTeleport")) line.Add(UiKit.Button("Ir", () => GoTo(id, name)));
+            line.Add(UiKit.Button("Ajustes", () => OpenSettings(row)));
+            line.AddToClassList("lv-row"); line.style.minHeight = 60; line.style.alignItems = Align.Center; line.userData = id; return line;
+        }
+
+        private static float? Coordinate(string text) => float.TryParse(text, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var value) ? value : (float?)null;
+
+        private static string When(DateTimeOffset at) { var ago = DateTimeOffset.UtcNow - at; return ago.TotalMinutes < 1 ? "agora" : ago.TotalMinutes < 60 ? "há " + (int)ago.TotalMinutes + " min" : ago.TotalHours < 24 ? "há " + (int)ago.TotalHours + " h" : "há " + (int)ago.TotalDays + " d"; }
+
+        /// <summary>The window of the friend's settings opened last (for the checks).</summary>
+        public FriendSettingsWindow Settings { get; private set; }
+
+        public void OpenSettings(Row row)
+        {
+            var grants = row.Child("grants"); Settings = new FriendSettingsWindow(_c, row.Id("id"), row.First("displayName", "username"), row.Flag("favorite"), row.Text("category"), row.Flag("muteNotifications"), key => grants.Flag(key), LoadFriends); Settings.Open();
+        }
+
+        /// <summary>"Ir": asks where the friend lets you go and travels there (the server says no when they have not allowed it).</summary>
+        public void GoTo(Guid id, string name) => Call("GET", "/api/v1/social/friends/" + id + "/teleport-target", null, (status, body) =>
+        {
+            if (status != 200) { Say(body != null && body.Contains("friend_permission") ? name + " não deixa ninguém ir até ela ou ele." : body != null && body.Contains("offline") ? name + " não está em nenhuma ilha agora." : UiTasks.Explain(status, body), true); return; }
+            var place = Json.One(body); if (Guid.TryParse(place.Text("islandId"), out var island) && _c.TravelTo != null) { _c.Notices.Show("Indo até " + name + "…", NoticeKind.Good); _c.TravelTo(island, Coordinate(place.Text("x")), Coordinate(place.Text("z"))); }
         });
 
         private void Remove(Guid id) => Call("DELETE", "/api/v1/social/friends/" + id, null, (status, _) => { if (status >= 200 && status < 300) { _c.Notices.Show("Amizade desfeita.", NoticeKind.Info); LoadFriends(); } else Say(UiTasks.Explain(status), true); });
@@ -78,12 +124,18 @@ namespace LifeVerse.Unity.UI
             foreach (var row in rows)
             {
                 var id = row.Id("userId", "fromUserId", "requesterId", "id"); var name = row.First("username", "displayName", "name", "fromUsername");
-                var line = UiKit.Row(UiKit.Text(name.Length > 0 ? name : id.ToString().Substring(0, 8), "lv-bold"), UiKit.Spacer(),
-                    UiKit.Button("Aceitar", () => Call("POST", "/api/v1/social/friends/" + id + "/accept", null, (s, _) => { if (s >= 200 && s < 300) { _c.Notices.Show("Vocês agora são amigos.", NoticeKind.Good); LoadRequests(); } else Say(UiTasks.Explain(s), true); }), "lv-btn-primary"),
-                    UiKit.Button("Recusar", () => Call("POST", "/api/v1/social/friends/" + id + "/decline", null, (s, _) => LoadRequests())));
+                var label = name.Length > 0 ? name : id.ToString().Substring(0, 8);
+                var line = row.Text("direction") == "out"
+                    ? UiKit.Row(UiKit.Text(label, "lv-bold"), UiKit.Text("pedido enviado", "lv-small", "lv-muted"), UiKit.Spacer(), UiKit.Button("Cancelar", () => CancelRequest(id)))
+                    : UiKit.Row(UiKit.Text(label, "lv-bold"), UiKit.Spacer(),
+                        UiKit.Button("Aceitar", () => Call("POST", "/api/v1/social/friends/" + id + "/accept", null, (s, _) => { if (s >= 200 && s < 300) { _c.Notices.Show("Vocês agora são amigos.", NoticeKind.Good); LoadRequests(); LoadFriends(); } else Say(UiTasks.Explain(s), true); }), "lv-btn-primary"),
+                        UiKit.Button("Recusar", () => Call("POST", "/api/v1/social/friends/" + id + "/decline", null, (s, _) => LoadRequests())));
                 line.AddToClassList("lv-row"); _requests.Add(line);
             }
         });
+
+        /// <summary>Takes back a request that was sent and not answered.</summary>
+        public void CancelRequest(Guid id) => Call("DELETE", "/api/v1/social/friends/requests/" + id, null, (s, _) => { if (s >= 200 && s < 300) { _c.Notices.Show("Pedido cancelado.", NoticeKind.Info); LoadRequests(); } else Say(UiTasks.Explain(s), true); });
 
         /// <summary>Opens the conversation with a friend.</summary>
         public void Talk(Guid id, string name) { _with = id; _talkingTo.text = "Conversa com " + name; Show("Mensagens"); }
