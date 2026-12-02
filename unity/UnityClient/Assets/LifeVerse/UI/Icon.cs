@@ -169,10 +169,14 @@ namespace LifeVerse.Unity.UI
         public Icon(string name, float size = 20f, Color? colour = null)
         {
             _name = name; _colour = colour; pickingMode = PickingMode.Ignore; AddToClassList("lv-icon");
-            style.width = size; style.height = size; style.flexShrink = 0; generateVisualContent += Draw;
+            style.width = size; style.height = size; style.flexShrink = 0; generateVisualContent += Draw; RegisterCallback<CustomStyleResolvedEvent>(_ => MarkDirtyRepaint());
         }
 
-        private void Draw(MeshGenerationContext context) => DrawInto(context, _name, contentRect, _colour ?? resolvedStyle.color);
+        private void Draw(MeshGenerationContext context)
+        {
+            if (VarandaIcons.Equivalent(_name) is { } art) { var (ink, accent, surface) = VarandaIcons.ColoursOf(this); var own = _colour ?? resolvedStyle.color; VarandaIcons.Draw(context, art, contentRect, own, _colour ?? accent, surface); return; }
+            DrawInto(context, _name, contentRect, _colour ?? resolvedStyle.color);
+        }
 
         /// <summary>Draws an icon in a box of an element being painted (an <see cref="Icon"/>, or a button that carries one).</summary>
         public static void DrawInto(MeshGenerationContext context, string name, Rect box, Color colour)

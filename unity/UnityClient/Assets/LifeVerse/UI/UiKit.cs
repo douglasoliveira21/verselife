@@ -37,7 +37,7 @@ namespace LifeVerse.Unity.UI
             if (mark.Only) at = new Rect((button.layout.width - mark.Size) / 2f, (button.layout.height - mark.Size) / 2f, mark.Size, mark.Size);
             else if (mark.Stacked) at = new Rect((button.layout.width - mark.Size) / 2f, 8f, mark.Size, mark.Size);
             else at = new Rect(box.x - mark.Size - 5f, box.y + (box.height - mark.Size) / 2f, mark.Size, mark.Size);
-            if (VarandaIcons.Has(mark.Art)) VarandaIcons.Draw(context, mark.Art, at, mark.Stacked ? ink : colour, accent, surface); else Icon.DrawInto(context, mark.Name, at, colour);
+            if (VarandaIcons.Has(mark.Art)) VarandaIcons.Draw(context, mark.Art, at, mark.Stacked ? ink : colour, accent, surface); else if (!mark.Stacked && VarandaIcons.Equivalent(mark.Name) is { } art) VarandaIcons.Draw(context, art, at, colour, accent, surface); else Icon.DrawInto(context, mark.Name, at, colour);
             if (!mark.Alert) return;
             var painter = context.painter2D; painter.fillColor = new Color(.84f, .24f, .17f); painter.BeginPath(); painter.Arc(new Vector2(at.xMax + 2f, at.y + 2f), 4.5f, new Angle(0f), new Angle(360f)); painter.Fill();
         }
@@ -51,6 +51,28 @@ namespace LifeVerse.Unity.UI
             button.style.paddingRight = 8 + size + 4; button.style.flexShrink = 0; button.style.whiteSpace = WhiteSpace.NoWrap;
             button.generateVisualContent += context => { var box = button.contentRect; Icon.DrawInto(context, icon, new Rect(box.xMax + 4f, box.y + (box.height - size) / 2f, size, size), button.resolvedStyle.color); };
             return button;
+        }
+
+        public const float ToolFontMax = 13f, ToolFontMin = 10f;
+
+        /// <summary>The biggest font (from 13 down to 10) at which a name of the bar fits the width it has; 10 when none does (the tooltip has the whole name).</summary>
+        public static float ToolFontFor(float textWidthAt13, float room)
+        {
+            if (textWidthAt13 <= 0f || room <= 0f) return ToolFontMax;
+            for (var size = ToolFontMax; size >= ToolFontMin; size -= 1f) if (textWidthAt13 * size / ToolFontMax <= room) return size;
+            return ToolFontMin;
+        }
+
+        /// <summary>A button of the bar with a long name shrinks it, within limits, instead of ending in "…" ("Configurações" beside a full bar).</summary>
+        public static void FitToolName(Button button)
+        {
+            button.RegisterCallback<GeometryChangedEvent>(_ =>
+            {
+                if (button.userData is ButtonIcon { Only: true } || string.IsNullOrEmpty(button.text)) return;
+                var room = button.contentRect.width; if (room < 1f) return;
+                var wide = button.MeasureTextSize(button.text, 0f, VisualElement.MeasureMode.Undefined, 0f, VisualElement.MeasureMode.Undefined).x * ToolFontMax / Mathf.Max(1f, button.resolvedStyle.fontSize);
+                var size = ToolFontFor(wide, room - 2f); if (!Mathf.Approximately(button.resolvedStyle.fontSize, size)) button.style.fontSize = size;
+            });
         }
 
         public static string IconOf(Button button) => (button?.userData as ButtonIcon)?.Name;

@@ -728,7 +728,7 @@ namespace LifeVerse.Unity.UI
                 _mapClock = 0f; Hud.Map.Paint(Client.Terrain.Map);
                 var others = new List<Vector3>(); var names = new List<string>(); if (views != null) foreach (var peer in views.Peers) if (peer != Client.SelfPeerId) { var view = views.ViewOf(peer); others.Add(view.GamePosition); names.Add(view.DisplayName); }
                 _footprintClock += .25f; if (_footprintClock >= 2f && Client.Objects != null) { _footprintClock = 0f; if (Hud.Map.ShowBuildings) Client.Objects.Footprints(Hud.Map.Buildings); else Hud.Map.Buildings.Clear(); }
-                Hud.Map.Place(Player.GamePosition, others, names); Hud.SetPeople(views?.ViewOf(Client.SelfPeerId)?.DisplayName, names); Hud.SetPosition(Player.GamePosition); VoiceButton?.EnableInClassList("lv-btn-open", Voice != null && Voice.Locked);
+                Hud.Map.Place(Player.GamePosition, others, names); Hud.SetPeople(views?.ViewOf(Client.SelfPeerId)?.DisplayName, names); LoadOwnPhoto(); Hud.SetPosition(Player.GamePosition); VoiceButton?.EnableInClassList("lv-btn-open", Voice != null && Voice.Locked);
             }
             _recentClock += Time.unscaledDeltaTime; if (_recentClock > 2f) { _recentClock = 0f; NoteRecent(); }
             Builder?.Tick(Time.unscaledDeltaTime); TerrainTools?.Tick(Time.unscaledDeltaTime);

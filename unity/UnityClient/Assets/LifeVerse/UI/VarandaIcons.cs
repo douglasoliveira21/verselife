@@ -12,6 +12,14 @@ namespace LifeVerse.Unity.UI
     /// </summary>
     public static class VarandaIcons
     {
+        /// <summary>The Varanda picture that stands for a line icon of the windows (the same thing drawn the Varanda way), or null when there is none.</summary>
+        public static string Equivalent(string lineIcon) => lineIcon != null && Matching.TryGetValue(lineIcon, out var art) && Paths.ContainsKey(art) ? art : null;
+        private static readonly Dictionary<string, string> Matching = new Dictionary<string, string>
+        {
+            ["settings"] = "settings", ["people"] = "people", ["help"] = "help", ["send"] = "send", ["close"] = "close", ["coin"] = "coin", ["coins"] = "coin", ["map"] = "map", ["camera"] = "camera", ["photo"] = "photo",
+            ["info"] = "info", ["chat"] = "chat", ["mic"] = "voice", ["bag"] = "inventory", ["search"] = "search", ["hammer"] = "build", ["bell"] = "notifications", ["chevron-left"] = "back", ["move"] = "move",
+        };
+
         public static bool Has(string id) => id != null && Paths.ContainsKey(id);
         public static IEnumerable<string> Names => Paths.Keys;
 

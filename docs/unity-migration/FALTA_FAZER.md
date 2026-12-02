@@ -225,9 +225,9 @@ Céu, nuvens, pôr do sol, chuva, tempestade, noite, mar, chão e a vista debaix
 
 - **o dono usar de verdade**, com mouse e teclado, e dizer o que ajustar;
 - as janelas ganharam as cores e as letras, mas **a organização por dentro é a antiga** (formulários, o inventário em lista); redesenhá-las é a próxima etapa;
-- os ícones de dentro das janelas continuam os de linha; só a barra, a placa, o alto e o cartão-postal têm os ícones da Varanda;
-- o medalhão mostra a inicial, não a foto do perfil;
-- com muitos botões na barra, os nomes longos são cortados (a dica diz o nome);
+- os ícones de dentro das janelas: os 19 que têm o mesmo desenho na Varanda (configurações, pessoas, ajuda, enviar, fechar, moeda, mapa, câmera, foto, informação, chat, microfone, inventário, busca, construir, avisos, voltar, mover) já saem nesse estilo; os outros cerca de 90 continuam de linha (1/12/2026);
+- o medalhão agora mostra a foto do perfil (a inicial só quando não há foto) e a busca de novo ao trocar a foto;
+- os nomes longos da barra encolhem de 13 até 10 para caber, em vez de terminar em «…» (a dica continua com o nome inteiro);
 - ver em 1440p, 4K e 32:9, no player gerado, e as animações em movimento.
 
 A organização continua a de um mundo como o Second Life, com tamanho das janelas guardado, barra de ferramentas embaixo ou numa borda, conversas particulares e de grupo em abas e o inventário também como árvore. Ainda faltaria:

@@ -58,6 +58,8 @@ namespace LifeVerse.Unity.UI
             return found;
         }
 
+        private static byte[] TestAssetsPng() { var t = new Texture2D(16, 16); var pixels = new Color32[256]; for (var i = 0; i < pixels.Length; i++) pixels[i] = i % 16 < 8 ? new Color32(214, 126, 44, 255) : new Color32(30, 120, 140, 255); t.SetPixels32(pixels); t.Apply(); var bytes = t.EncodeToPNG(); UnityEngine.Object.Destroy(t); return bytes; }
+
         private IEnumerator Start()
         {
             string failure = null; var steps = Run();
@@ -133,6 +135,16 @@ namespace LifeVerse.Unity.UI
             var sheet = new FloatingWindow(ui, "icons", "Ícones (" + UiIconData.Icons.Count + ")", 1240f, 680f, new Vector2(20, 20)); var grid = new VisualElement(); grid.style.flexDirection = FlexDirection.Row; grid.style.flexWrap = Wrap.Wrap; sheet.Body.Add(grid);
             foreach (var key in UiIconData.Icons.Keys) { var cell = new VisualElement(); cell.style.width = 108; cell.style.height = 52; cell.style.alignItems = Align.Center; cell.Add(new Icon(key, 26)); var name = UiKit.Text(key, "lv-small", "lv-muted"); name.style.fontSize = 10; cell.Add(name); grid.Add(cell); }
             sheet.Open(); yield return Shot("icons"); sheet.Close();
+            // the medallion shows the person's photo (the initial when there is none) and the long names of the bar shrink to fit instead of ending in "…"
+            var photoTexture = new Texture2D(2, 2); LifeVerse.Unity.World.Pictures.Load(photoTexture, TestAssetsPng()); hud.SetPhoto(photoTexture); yield return null; yield return null; Expect(hud.HasPhoto, "a foto do perfil aparece no medalhão"); yield return Shot("medal-photo");
+            hud.SetPhoto(null); yield return null; Expect(!hud.HasPhoto, "sem foto o medalhão mostra a inicial");
+            yield return null; yield return null; var fitted = 0; var misfits = "";
+            foreach (var tool in hud.BottomBar.Children().OfType<Button>().Where(b => b.resolvedStyle.display != DisplayStyle.None && b.contentRect.width > 1f && !string.IsNullOrEmpty(b.text)))
+            {
+                var wide = tool.MeasureTextSize(tool.text, 0f, VisualElement.MeasureMode.Undefined, 0f, VisualElement.MeasureMode.Undefined).x; var size = tool.resolvedStyle.fontSize; fitted++;
+                if (size < UiKit.ToolFontMin - .01f || size > UiKit.ToolFontMax + .01f || (wide > tool.contentRect.width + 1f && size > UiKit.ToolFontMin + .01f)) misfits += tool.name + " (fonte " + size + ", texto " + wide + ", espaço " + tool.contentRect.width + ") ";
+            }
+            Expect(fitted >= 5 && misfits.Length == 0, "os nomes da barra cabem, encolhendo até 10 se for preciso (" + fitted + " botões): " + misfits); _checks++;
             UiKit.IconOnly(hud.BottomBar.Q<Button>("btn-chat"), true); Expect(UiKit.IconOf(hud.BottomBar.Q<Button>("btn-chat")) == "chat" && hud.BottomBar.Q<Button>("btn-chat").text == "Chat", "o botão tem ícone e continua dizendo o nome"); UiKit.IconOnly(hud.BottomBar.Q<Button>("btn-chat"), false); _checks++;
             // the settings window changes things for real
             ((SettingsWindow)window).Show("Interface"); yield return Shot("settings-interface");

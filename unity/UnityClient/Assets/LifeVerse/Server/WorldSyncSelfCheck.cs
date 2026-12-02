@@ -1345,7 +1345,7 @@ namespace LifeVerse.Unity.Server
             var carried = LifeVerse.Unity.UI.GameApp.BuildCarried(app.Client.Objects.StateOf(madeId)); Expect(carried.Count == 1 && carried[0] == "Porta rangendo", "o que o objeto leva aparece no menu de clique"); _checks++;
             yield return new WaitForSeconds(1.2f);
             Expect(LifeVerse.Unity.UI.BuildWindow.OperationLabel("update") == "Alterado" && LifeVerse.Unity.UI.BuildWindow.OperationLabel("buy") == "Comprado", "o histórico usa palavras da pessoa"); app.Builder.Delete(new[] { twinId }, false); yield return Until(() => !app.Client.Objects.Has(twinId), "o segundo objeto sair"); app.Builder.Select(new[] { madeId }); objectsBefore = app.Client.Objects.Count - 1;
-            Expect(app.Builder.Duplicate() == 1, "copiar a seleção"); yield return Until(() => app.Client.Objects.Count == objectsBefore + 2 && app.Builder.Selection.Count == 1 && app.Builder.Selection[0] != madeId, "a cópia aparece e fica selecionada"); _checks++;
+            Expect(app.Builder.Duplicate() == 1, "copiar a seleção"); { var waited = 0f; while (!(app.Client.Objects.Count == objectsBefore + 2 && app.Builder.Selection.Count == 1 && app.Builder.Selection[0] != madeId) && waited < 8f) { waited += Time.unscaledDeltaTime; yield return null; } Expect(app.Client.Objects.Count == objectsBefore + 2 && app.Builder.Selection.Count == 1 && app.Builder.Selection[0] != madeId, "a cópia aparece e fica selecionada (objetos " + app.Client.Objects.Count + ", esperava " + (objectsBefore + 2) + ", seleção " + app.Builder.Selection.Count + ", recusa " + app.Builder.LastRejection + ")"); } _checks++;
             var otherId = Guid.NewGuid(); app.Builder.OnOperation("{\"operation\":\"lock\",\"objectIds\":[\"" + madeId + "\"],\"userId\":\"" + otherId + "\",\"userName\":\"Ana\"}"); Expect(!app.Builder.Edit(new[] { madeId }, s => s.PositionX += 1, "mover"), "um objeto em edição por outra pessoa não é alterado"); Expect(app.Builder.LastMessage.Contains("Ana"), "a mensagem diz quem está editando: " + app.Builder.LastMessage);
             app.Builder.OnOperation("{\"operation\":\"unlock\",\"objectIds\":[\"" + madeId + "\"],\"userId\":\"" + otherId + "\"}"); Expect(!app.Builder.HeldByOther(madeId, out _), "a liberação tira o aviso"); _checks++;
             Expect(LifeVerse.Unity.UI.BuildCommands.RejectionText("object_protected").Contains("protegido") && LifeVerse.Unity.UI.BuildCommands.RejectionText("locked:Ana").StartsWith("Ana") && LifeVerse.Unity.UI.BuildCommands.RejectionText("zzz").Contains("zzz"), "as recusas viram frases"); _checks++;
@@ -2100,7 +2100,7 @@ namespace LifeVerse.Unity.Server
             Expect(app.Builder.DropItem(new LifeVerse.Unity.UI.DroppedItem(Guid.NewGuid(), modelAsset, "Banco", "models"), down, false, null) == LifeVerse.Unity.UI.DropAction.Place, "um modelo solto no chão é colocado ali: " + app.Builder.LastDrop);
             yield return Until(() => app.Builder.Created > countBefore || refused != null, "a ilha responder ao modelo solto no chão"); app.Client.BuildRejected -= onRefused;
             Expect(refused == null, "a ilha aceitou o modelo solto no chão: " + refused);
-            if (app.Builder.Created > countBefore) { var placed = app.Client.Objects.Ids.Where(id => (app.Client.Objects.StateOf(id)?.GeometryJson ?? "").Contains(modelAsset.ToString())).ToList(); Expect(placed.Count == 1, "o modelo está no mundo onde foi solto"); app.Builder.Delete(placed, false); }
+            if (app.Builder.Created > countBefore) { var placed = app.Client.Objects.Ids.Where(id => (app.Client.Objects.StateOf(id)?.GeometryJson ?? "").Contains(modelAsset.ToString())).ToList(); Expect(placed.Count == 1, "o modelo está no mundo onde foi solto"); app.Builder.Delete(placed, false); yield return Until(() => placed.All(id => !app.Client.Objects.Has(id)), "o modelo de teste sair do mundo"); }
             _checks++;
 
             app.Builder.Select(new[] { madeId }); app.BuildPanel.Refresh(); app.BuildPanel.Show("Conteúdo");
@@ -2130,6 +2130,10 @@ namespace LifeVerse.Unity.Server
 
         private IEnumerator MenuChecks(LifeVerse.Unity.UI.GameApp app)
         {
+            // the medallion of the bar: the person's photo when there is one, the initial when not
+            var photo = TestAssets.Png(new Color32(200, 120, 40, 255), 16); var photoTexture = new Texture2D(2, 2); LifeVerse.Unity.World.Pictures.Load(photoTexture, photo);
+            app.Hud.SetPhoto(photoTexture); yield return null; Expect(app.Hud.HasPhoto, "a foto do perfil aparece no medalhão da barra"); app.Hud.SetPhoto(null); yield return null; Expect(!app.Hud.HasPhoto, "sem foto o medalhão volta à inicial"); _checks++;
+
             var sheet = app.Hud.Sheet; var columns = UnityEngine.UIElements.UQueryExtensions.Query<UnityEngine.UIElements.Button>(sheet, (string)null, "lv-sheet-heading").ToList().Select(b => b.text).ToList();
             Expect(columns.SequenceEqual(new[] { "Eu", "Avatar", "Comunicar", "Mundo", "Construir", "Ajuda" }), "a folha ⋮ mostra Eu, Avatar, Comunicar, Mundo, Construir e Ajuda, nesta ordem (Desenvolver escondido): " + string.Join(", ", columns)); _checks++;
             Expect(!LifeVerse.Unity.UI.MenuShortcuts.Clashes(app.Hud.AllEntries).Any(), "nenhuma tecla do menu faz duas coisas: " + string.Join("; ", LifeVerse.Unity.UI.MenuShortcuts.Clashes(app.Hud.AllEntries).Select(c => c.First.Id + "/" + c.Second.Id))); _checks++;

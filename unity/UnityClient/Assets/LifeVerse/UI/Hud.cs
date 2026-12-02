@@ -111,6 +111,15 @@ namespace LifeVerse.Unity.UI
             var key = string.Join("\n", names); if (key == _facesShown) return; _facesShown = key; _faces.Clear(); foreach (var name in names) _faces.Add(Faces.Make(name, "lv-face-stacked"));
             _faces.style.display = names.Count > 0 ? DisplayStyle.Flex : DisplayStyle.None;
         }
+        /// <summary>The person's own photo on the medallion (null goes back to the coloured disc with the initial).</summary>
+        public void SetPhoto(Texture2D photo)
+        {
+            _face.style.backgroundImage = photo != null ? new StyleBackground(photo) : new StyleBackground(StyleKeyword.None); _face.style.unityBackgroundScaleMode = ScaleMode.ScaleAndCrop;
+            if (_face.childCount > 0) _face[0].style.display = photo != null ? DisplayStyle.None : DisplayStyle.Flex;
+        }
+        /// <summary>Whether the medallion shows a photo (for the checks).</summary>
+        public bool HasPhoto => _face.style.backgroundImage.value.texture != null;
+
         /// <summary>How many faces the sign shows.</summary>
         public int FacesShown => _faces.childCount;
 
@@ -298,7 +307,7 @@ namespace LifeVerse.Unity.UI
         {
             var button = UiKit.Button(label, () => Toggle(id, create)); button.name = "btn-" + id; button.tooltip = label; button.AddToClassList("lv-tool"); _names[id] = label;
             button.displayTooltipWhenElided = false;   // otherwise the engine takes the hint away once the name fits again, after the bar was on a side
-            UiKit.Stacked(button, Icons.TryGetValue(id, out var icon) ? icon : "dots", 30f); if (VarandaIcons.Has(id)) ((UiKit.ButtonIcon)button.userData).Art = id;
+            UiKit.Stacked(button, Icons.TryGetValue(id, out var icon) ? icon : "dots", 30f); UiKit.FitToolName(button); if (VarandaIcons.Has(id)) ((UiKit.ButtonIcon)button.userData).Art = id;
             BottomBar.Add(button); if (!ToolbarDefaults.Contains(id)) ToolbarDefaults.Add(id); DragToReorder(button, id); PlaceFixed(); return button;
         }
 

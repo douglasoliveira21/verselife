@@ -74,7 +74,9 @@ namespace LifeVerse.Unity.UI
         }
 
         /// <summary>Reads the page again, fetching the pictures anew (the photo and the cover keep the same address when they change).</summary>
-        private void PicturesChanged(string section) { KeepTyped(); _images.Clear(); GlobalSearchWindow.ForgetPictures(); Show(section); }
+        /// <summary>The person changed their own photo (the medallion of the bar fetches it again).</summary>
+        public static event Action OwnPhotoChanged;
+        private void PicturesChanged(string section) { KeepTyped(); _images.Clear(); GlobalSearchWindow.ForgetPictures(); if (IsSelf) OwnPhotoChanged?.Invoke(); Show(section); }
 
         // ---- Feed ----
 
