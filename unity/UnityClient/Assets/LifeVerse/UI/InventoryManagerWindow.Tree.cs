@@ -248,7 +248,13 @@ namespace LifeVerse.Unity.UI
                 foreach (var worn in Arr(avatar, "equippedItems").Where(w => S(w, "itemKey").Length > 0 && S(w, "itemKey") != "none" && S(w, "slot") is not ("hair" or "eyes")))
                 {
                     var slot = S(worn, "slot"); var key = S(worn, "itemKey"); var piece = LifeVerse.Shared.Avatar.AvatarRules.Find(slot, key);
-                    SlRow(into, depth, "avatar", "lv-accent", piece?.Label ?? "Peça própria", AvatarStudioWindow.SlotWords(slot), Guid.NewGuid(), "worn", false, null);
+                    var made = SlRow(into, depth, "avatar", "lv-accent", piece?.Label ?? "Peça própria", AvatarStudioWindow.SlotWords(slot), Guid.NewGuid(), "worn", false, null);
+                    if (BodyPartWear.CanTakeOff(slot, key, S(avatar, "baseModel")))
+                    {
+                        var required = Array.IndexOf(LifeVerse.Shared.Avatar.AvatarRules.RequiredSlots, slot) >= 0; var raw = avatar.GetRawText(); var label = piece?.Label ?? "A peça";
+                        var take = UiKit.Button("Tirar", () => TakeOffSlot(raw, slot, label), "lv-btn-flat"); take.tooltip = required ? "Este lugar nunca fica vazio: volta a peça básica do corpo." : "Deixa este lugar vazio."; take.name = "take-off-" + slot;
+                        made.Row.Add(UiKit.Spacer()); made.Row.Add(take);
+                    }
                 }
                 Get(AttachmentsWindow.Route, root =>
                 {
@@ -269,6 +275,17 @@ namespace LifeVerse.Unity.UI
                         }
                     });
                 });
+            });
+        }
+
+        /// <summary>Takes the piece of a slot off the avatar (or puts the plain one back in a slot that cannot be empty) and saves it; the platform checks the request.</summary>
+        public void TakeOffSlot(string avatarJson, string slot, string name)
+        {
+            var request = BodyPartWear.TakeOff(avatarJson, slot, out var error); if (request == null) { Say(error == "already_plain" ? "Já é a peça básica." : "Não deu para tirar (" + error + ").", true); return; }
+            this.Then(_c.Api.ApiAsync("PUT", AvatarRoute, request), saved =>
+            {
+                if (saved.Status < 200 || saved.Status >= 300) { Say(Words(saved.Status, saved.Body), true); return; }
+                _c.AttachmentsChanged?.Invoke(); Say(name + " tirado.", false); Refresh();
             });
         }
 

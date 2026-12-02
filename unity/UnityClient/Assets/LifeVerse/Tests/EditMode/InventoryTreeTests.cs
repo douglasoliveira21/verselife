@@ -109,5 +109,16 @@ namespace LifeVerse.Unity.Tests.EditMode
             var hair = BodyPartWear.Apply(avatar, "{\"part\":\"hair\",\"style\":\"bob\"}", out _); StringAssert.Contains("\"hairStyle\":\"bob\"", hair); StringAssert.Contains("#111111", hair);
             Assert.IsNull(BodyPartWear.Apply(avatar, "{\"part\":\"cauda\"}", out var bad)); Assert.AreEqual("invalid_part", bad);
         }
+
+        [Test]
+        public void APieceIsTakenOffAnOptionalSlot_AndARequiredSlotGoesBackToThePlainPiece()
+        {
+            var avatar = "{\"displayName\":\"Ana\",\"baseModel\":\"lifeverse_man\",\"skinColor\":\"#AAAAAA\",\"hairColor\":\"#111111\",\"hairStyle\":\"short\",\"eyeColor\":\"#222222\",\"beardStyle\":\"none\",\"equippedItems\":[{\"slot\":\"hat\",\"itemKey\":\"cap_basic\",\"tintColor\":\"#FF0000\"},{\"slot\":\"top\",\"itemKey\":\"tee_basic\",\"tintColor\":\"#00FF00\"},{\"slot\":\"bottom\",\"itemKey\":\"bare_bottom\",\"tintColor\":\"#FFFFFF\"}]}";
+            var hat = BodyPartWear.TakeOff(avatar, "hat", out var e1); Assert.AreEqual("", e1); StringAssert.Contains("\"slot\":\"hat\",\"itemKey\":\"none\"", hat); StringAssert.Contains("tee_basic", hat); StringAssert.Contains("Ana", hat);
+            var top = BodyPartWear.TakeOff(avatar, "top", out _); StringAssert.Contains("\"slot\":\"top\",\"itemKey\":\"bare_top\"", top); StringAssert.Contains("cap_basic", top);
+            Assert.IsNull(BodyPartWear.TakeOff(avatar, "bottom", out var plain)); Assert.AreEqual("already_plain", plain);
+            Assert.IsNull(BodyPartWear.TakeOff(avatar, "glasses", out var none)); Assert.AreEqual("invalid_slot", none);
+            Assert.IsTrue(BodyPartWear.CanTakeOff("hat", "cap_basic", "lifeverse_man")); Assert.IsFalse(BodyPartWear.CanTakeOff("hat", "none", "lifeverse_man")); Assert.IsFalse(BodyPartWear.CanTakeOff("bottom", "bare_bottom", "lifeverse_man")); Assert.IsTrue(BodyPartWear.CanTakeOff("top", "tee_basic", "lifeverse_man"));
+        }
     }
 }

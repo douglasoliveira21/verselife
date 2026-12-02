@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text.Json;
 
 namespace LifeVerse.Unity.UI
@@ -44,6 +45,50 @@ namespace LifeVerse.Unity.UI
                 });
             }
             catch (JsonException) { error = "invalid"; return null; }
+        }
+
+        /// <summary>
+        /// The request that saves the avatar with a slot emptied: an optional slot (hat, glasses, jacket…) gets «none»; a slot the avatar must always fill (top, bottom, shoes) goes back to the plain
+        /// item of its body. Null with the reason when the slot is unknown or already plain.
+        /// </summary>
+        public static string TakeOff(string avatarJson, string slot, out string error)
+        {
+            error = "";
+            try
+            {
+                using var document = JsonDocument.Parse(avatarJson ?? ""); var a = document.RootElement; if (a.ValueKind != JsonValueKind.Object) { error = "invalid"; return null; }
+                string Text(string name, string fallback = "") => a.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? fallback : fallback;
+                var baseModel = Text("baseModel"); string key; var tint = "#FFFFFF";
+                if (Array.IndexOf(LifeVerse.Shared.Avatar.AvatarRules.RequiredSlots, slot) >= 0)
+                {
+                    var plain = LifeVerse.Shared.Avatar.AvatarRules.StarterOutfit(baseModel).FirstOrDefault(x => x.Slot == slot); if (plain.Key == null) { error = "invalid_slot"; return null; } key = plain.Key; tint = plain.Tint;
+                }
+                else if (LifeVerse.Shared.Avatar.AvatarRules.Find(slot, "none") != null) key = "none"; else { error = "invalid_slot"; return null; }
+                var equipped = new List<object>(); var found = false;
+                if (a.TryGetProperty("equippedItems", out var items) && items.ValueKind == JsonValueKind.Array)
+                    foreach (var i in items.EnumerateArray())
+                    {
+                        if (Str(i, "slot") == slot) { found = true; if (Str(i, "itemKey") == key) { error = "already_plain"; return null; } equipped.Add(new { slot, itemKey = key, tintColor = tint }); }
+                        else equipped.Add(new { slot = Str(i, "slot"), itemKey = Str(i, "itemKey"), tintColor = Str(i, "tintColor") });
+                    }
+                if (!found) { error = "invalid_slot"; return null; }
+                float Num(string name, float fallback) => a.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetSingle(out var n) ? n : fallback;
+                return JsonSerializer.Serialize(new
+                {
+                    displayName = Text("displayName"), baseModel, skinColor = Text("skinColor"), hairColor = Text("hairColor"), hairStyle = Text("hairStyle"), cameraSensitivity = Num("cameraSensitivity", 1f),
+                    invertCameraY = a.TryGetProperty("invertCameraY", out var inv) && inv.ValueKind == JsonValueKind.True, equippedItems = equipped, eyeColor = Text("eyeColor"), beardStyle = Text("beardStyle", "none"),
+                    bodySettingsJson = Text("bodySettingsJson", "{}"), faceSettingsJson = Text("faceSettingsJson", "{}"), outfitsJson = Text("outfitsJson", "[]"), attachmentsJson = Text("attachmentsJson", "[]"),
+                });
+            }
+            catch (JsonException) { error = "invalid"; return null; }
+        }
+
+        /// <summary>Whether a slot holds something that can be taken off (not «none», not already the plain item of a required slot).</summary>
+        public static bool CanTakeOff(string slot, string key, string baseModel)
+        {
+            if (string.IsNullOrEmpty(key) || key == "none") return false;
+            if (Array.IndexOf(LifeVerse.Shared.Avatar.AvatarRules.RequiredSlots, slot) >= 0) return !LifeVerse.Shared.Avatar.AvatarRules.StarterOutfit(baseModel).Any(x => x.Slot == slot && x.Key == key);
+            return LifeVerse.Shared.Avatar.AvatarRules.Find(slot, "none") != null;
         }
 
         private static string Str(JsonElement e, string name) => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
