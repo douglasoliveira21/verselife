@@ -77,7 +77,7 @@ namespace LifeVerse.Unity.UI
             Hud.Map.RegisterCallback<WheelEvent>(e => { if (Store == null) return; ZoomMap(e.delta.y > 0 ? 1.15f : 1f / 1.15f); e.StopPropagation(); });
             Hud.Map.ZoomAsked = ZoomMap; Hud.Map.CloseAsked = () => SetMinimap(false);
             Subtitles = new Captions(); Hud.Chat.Load = LoadConversation; Hud.Chat.SendConversation = SendConversation; Context.OpenConversation = OpenConversation; Context.Live += OnLiveMessage; Context.OwnGroupChanged = RefreshOwnGroupLabel;
-            RegisterWindows(); Hud.Chat.Send = text => Client != null && Client.SendChat(text);
+            RegisterWindows(); Hud.Chat.Send = SendChatOrGesture;
             Hud.Chat.IsMine = peer => Client != null && peer == Client.SelfPeerId;
             Hud.Chat.TypingChanged += typing => { if (Player != null) Player.Typing = typing; };
             Hud.Perf.Extra = () => (Store != null && Store.Bool("metrics.cpu_gpu") ? SettingsEffects.BusyNow() + "\n" : "") + (Store != null && Store.Bool("network.ping") ? Network.Describe() + "\n" : "") + (Store != null && Store.Bool("metrics.memory") ? "memória " + (UnityEngine.Profiling.Profiler.GetTotalAllocatedMemoryLong() / 1048576L) + " MB   " : "") + (Client == null ? "" : "pessoas " + (PeopleViews?.Count ?? 0) + "   objetos " + Client.Objects.Count + " (" + Client.Objects.CulledCount + " fora do alcance)   mensagens do mundo " + Client.Snapshots);
@@ -545,7 +545,7 @@ namespace LifeVerse.Unity.UI
             var cars = new GameObject("Vehicles").AddComponent<VehicleViews>(); cars.transform.SetParent(_world.transform); cars.Attach(Client);
             Follow = _world.AddComponent<FollowCamera>(); Follow.Camera = cam; Follow.Terrain = terrain; Follow.Distance = Store.Float("camera.default_distance"); SettingsEffects.Camera(Store, Follow, Settings.ReduceMotion); Player = _world.AddComponent<LocalPlayer>(); Context.PlayGesture = id => Player != null && Player.StartGesture(id); Context.StopGestures = () => Player?.StopGestures(); Context.SayInChat = text => Hud != null && Hud.Chat != null && Hud.Chat.Send != null && Hud.Chat.Send(text); Context.Here = () => _island != Guid.Empty && Player != null ? ((Guid, Vector3)?)(_island, Player.GamePosition) : null;
             Plates = new NamePlates(Ui); Follow.PickPoint = PickPoint; Follow.PickFocus = PickFocus; Follow.OverInterface = point => UiKit.IsOver(Ui.Root, point); Follow.DoubleClicked = ray => WalkToGround(ray);
-            Hud.Chat.Send = text => Client != null && Client.SendChat(text);
+            Hud.Chat.Send = SendChatOrGesture;
             // what scripts of objects ask of the person: dialogs, permission requests and panels (the island checks every answer)
             ScriptDialogs = new ScriptDialogs(Ui) { Send = json => { if (Client != null) Client.SendScriptResponse(json); } }; ScriptPanels = new ScriptHud(Ui) { Send = json => { if (Client != null) Client.SendScriptResponse(json); } };
             Client.ScriptOperation += json => { ScriptDialogs.OnOperation(json); ScriptPanels.OnOperation(json); Context.RaiseIslandScript(json); };
@@ -812,6 +812,15 @@ namespace LifeVerse.Unity.UI
         public void ZoomTo(UnityEngine.Bounds box) { if (Follow == null) return; Follow.ZoomTarget = box.center; Follow.ZoomDistance = Mathf.Clamp(box.size.magnitude * 1.4f, 2f, FollowCamera.MaxDistance); }
 
         /// <summary>Touches an object: its scripts get the on_touch event (the island decides what the touch does).</summary>
+        private GestureTriggers _gestureTriggers;
+        /// <summary>A line of the chat: a gesture trigger («/oi») does the gesture; anything else goes to the island.</summary>
+        private bool SendChatOrGesture(string text)
+        {
+            bool Say(string line) => Client != null && Client.SendChat(line);
+            _gestureTriggers ??= new GestureTriggers(Context);
+            return _gestureTriggers.Handle(text, Say) || Say(text);
+        }
+
         public bool TouchObject(Guid id) => Client != null && Client.Send(new LifeVerse.Wire.TouchObjectMessage(id.ToString()));
 
         /// <summary>Asks for a place on an object, when it is near enough (the island checks again and chooses the free place).</summary>

@@ -286,18 +286,31 @@ namespace LifeVerse.Unity.UI
         public void RunGesture(Guid item, string name) => ReadText(item, text =>
         {
             var steps = GestureScript.Steps(text); if (steps.Count == 0) { Say("O gesto «" + name + "» está vazio.", true); return; }
-            void Run(int i)
-            {
-                if (i >= steps.Count) return; var step = steps[i];
-                switch (step.Type)
-                {
-                    case "animation": if (!_c.PlayGesture(step.Value)) { Say("Não deu para fazer o gesto agora (entre numa ilha e fique em pé).", true); return; } Run(i + 1); break;
-                    case "chat": if (!_c.SayInChat(step.Value)) { Say("Sem conexão com a ilha: a fala do gesto não foi enviada.", true); return; } Run(i + 1); break;
-                    case "wait": schedule.Execute(() => Run(i + 1)).ExecuteLater((long)(step.Seconds * 1000f)); break;
-                }
-            }
-            Say("Gesto «" + name + "»…", false); Run(0);
+            Say("Gesto «" + name + "»…", false); GestureRunner.Run(_c, steps, this, Say);
         });
+
+        /// <summary>Asks for the chat word of a gesture («/oi»; empty takes it away) and saves it in the gesture.</summary>
+        public void SetTrigger(Guid item, string name) => ReadText(item, text =>
+        {
+            ContextAt = new Vector2(420, 160);
+            AskName("Gatilho do gesto «" + name + "» (ex.: /oi; vazio tira)", GestureScript.Trigger(text), value =>
+            {
+                var changed = GestureScript.WithTrigger(text, value); if (changed == null) { Say("O gatilho é uma barra e 2 a 16 letras minúsculas ou números, como /oi.", true); return; }
+                Change("PUT", TextItemWindow.Route + "/" + item, new { text = changed }, GestureScript.ValidTrigger(value.Trim().ToLowerInvariant()) ? "Gatilho " + value.Trim().ToLowerInvariant() + " salvo." : "Gatilho tirado.", () => Refresh());
+            }, true);
+        });
+
+        /// <summary>Puts a body part of the inventory on the avatar: reads the avatar, applies the part and saves it (the platform checks the limits).</summary>
+        public void WearBodyPart(Guid item, string name) => ReadText(item, part => this.Then(_c.Api.ApiAsync("GET", AvatarRoute), avatar =>
+        {
+            if (avatar.Status != 200) { Say(Words(avatar.Status, avatar.Body), true); return; }
+            var request = BodyPartWear.Apply(avatar.Body, part, out var error); if (request == null) { Say("Esta parte do corpo não pode ser aplicada (" + error + ").", true); return; }
+            this.Then(_c.Api.ApiAsync("PUT", AvatarRoute, request), saved =>
+            {
+                if (saved.Status < 200 || saved.Status >= 300) { Say(Words(saved.Status, saved.Body), true); return; }
+                _c.AttachmentsChanged?.Invoke(); Say(name + " aplicado ao avatar.", false); _c.Notices.Show(name + " aplicado ao avatar.", NoticeKind.Good); Refresh();
+            });
+        }));
 
         /// <summary>Takes the person to the place a landmark marks.</summary>
         public void GoToLandmark(Guid item, string name) => ReadText(item, text =>

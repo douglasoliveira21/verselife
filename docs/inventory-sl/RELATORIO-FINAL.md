@@ -34,7 +34,7 @@ Nenhum serviço novo.
 ## 10. Pendências e limites
 - **Nada foi visto numa tela** (janela, arrastar, atalhos, menus, resoluções); falta passar o olho e o mouse.
 - Autoteste do mundo não rodado nesta rodada (para antes, num ponto do menu radial de outra frente).
-- **Vestir uma parte do corpo**; **gatilho `/palavra` do gesto**; **tirar peça de slot** pela Roupa atual.
+- ~~Vestir parte do corpo e gatilho `/palavra`~~: feitos depois (ver FASE-4, atualização). **Tirar peça de slot** pela Roupa atual continua pendente.
 - Copiar/recortar vários de uma vez usa só o primeiro; pastas só recortam.
 - Preferências de visão ficam no computador, não na conta; sem submenus.
 - Auto-expandir pasta ao passar arrastando, e a ordem das pastas do jogador junto às de sistema, são simples.

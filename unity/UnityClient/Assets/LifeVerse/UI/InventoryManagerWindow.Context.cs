@@ -82,8 +82,8 @@ namespace LifeVerse.Unity.UI
                 case InventoryAction.Teleport: GoToLandmark(id, name); break;
                 case InventoryAction.StopAnimations: _c.StopGestures(); Say("Animações paradas.", false); break;
                 case InventoryAction.Place: if (_c.PlaceItem == null || !_c.PlaceItem(dropped)) Say("Não deu para colocar agora: olhe para o chão de uma ilha onde você pode construir.", true); break;
-                case InventoryAction.Edit: if (category == "scripts") OpenText(id, name); else _c.OpenAttachments?.Invoke(); break;
-                case InventoryAction.Wear: case InventoryAction.Replace: Attach("replace"); break;
+                case InventoryAction.Edit: if (category == "gestures") SetTrigger(id, name); else if (category == "scripts") OpenText(id, name); else _c.OpenAttachments?.Invoke(); break;
+                case InventoryAction.Wear: case InventoryAction.Replace: if (category == "bodyparts") WearBodyPart(id, name); else Attach("replace"); break;
                 case InventoryAction.Attach: Attach("add"); break;
                 case InventoryAction.Detach: if (worn != null) this.Then(_c.Api.ApiAsync("DELETE", AttachmentsWindow.Route + "/" + worn.Id, null), r => { if (r.Status >= 200 && r.Status < 300) { Say(name + " tirado do corpo.", false); _c.AttachmentsChanged?.Invoke(); } else Say(AttachmentsWindow.Explain(r.Body) ?? UiTasks.Explain(r.Status, r.Body), true); }); break;
                 case InventoryAction.ApplyToObject: if (_c.ApplyTexture == null || !_c.ApplyTexture(dropped)) Say("Escolha um objeto seu no modo Construir para aplicar a imagem.", true); else Say("Imagem «" + name + "» aplicada no objeto escolhido.", false); break;
@@ -129,10 +129,10 @@ namespace LifeVerse.Unity.UI
         }
 
         /// <summary>A small window that asks for a name (Enter saves, Esc closes).</summary>
-        private void AskName(string title, string value, Action<string> done)
+        private void AskName(string title, string value, Action<string> done, bool allowEmpty = false)
         {
             var window = new FloatingWindow(_c.Ui, "inventory-name", title, 300f, -1f, ContextAt); window.MoveTo(ContextAt); var field = UiKit.Field("Nome", false, 120, value); window.Body.Add(field);
-            void Save() { var text = (field.value ?? "").Trim(); if (text.Length == 0) return; window.Close(); done(text); }
+            void Save() { var text = (field.value ?? "").Trim(); if (text.Length == 0 && !allowEmpty) return; window.Close(); done(text); }
             field.RegisterCallback<KeyDownEvent>(e => { if (e.keyCode == KeyCode.Return || e.keyCode == KeyCode.KeypadEnter) { Save(); e.StopPropagation(); } else if (e.keyCode == KeyCode.Escape) { window.Close(); e.StopPropagation(); } });
             window.Body.Add(UiKit.Button("Salvar", Save, "lv-btn-primary")); window.Open(); field.Focus();
         }

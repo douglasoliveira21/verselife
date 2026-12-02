@@ -87,5 +87,27 @@ namespace LifeVerse.Unity.Tests.EditMode
             Assert.IsFalse(gesture.Single(c => c.Action == InventoryAction.Play).Enabled); Assert.IsTrue(gesture.Any(c => c.Action == InventoryAction.StopAnimations));
             Assert.IsTrue(InventoryContextActions.For(new InventoryFacts("animations", ItemRights.Standard)).Any(c => c.Action == InventoryAction.StopAnimations));
         }
+
+        [Test]
+        public void ATriggerIsSetReadAndTakenAwayWithoutLosingTheSteps()
+        {
+            var gesture = "{\"steps\":[{\"type\":\"animation\",\"id\":\"wave\"}]}";
+            var withTrigger = GestureScript.WithTrigger(gesture, " /Oi "); Assert.AreEqual("/oi", GestureScript.Trigger(withTrigger)); Assert.AreEqual(1, GestureScript.Steps(withTrigger).Count);
+            Assert.AreEqual("", GestureScript.Trigger(GestureScript.WithTrigger(withTrigger, ""))); Assert.AreEqual(1, GestureScript.Steps(GestureScript.WithTrigger(withTrigger, "")).Count);
+            Assert.IsNull(GestureScript.WithTrigger(gesture, "oi")); Assert.IsNull(GestureScript.WithTrigger(gesture, "/a")); Assert.IsNull(GestureScript.WithTrigger("nope", "/oi"));
+            Assert.IsTrue(GestureScript.ValidTrigger("/danca2")); Assert.IsFalse(GestureScript.ValidTrigger("/Oi")); Assert.IsFalse(GestureScript.ValidTrigger("/muito-longo-demais-aqui"));
+        }
+
+        [Test]
+        public void ABodyPartIsAppliedToTheAvatarAndNothingElseChanges()
+        {
+            var avatar = "{\"displayName\":\"Ana\",\"baseModel\":\"lifeverse_man\",\"skinColor\":\"#AAAAAA\",\"hairColor\":\"#111111\",\"hairStyle\":\"short\",\"eyeColor\":\"#222222\",\"beardStyle\":\"none\",\"bodySettingsJson\":\"{\\\"height\\\":1.1}\",\"faceSettingsJson\":\"{}\",\"outfitsJson\":\"[]\",\"attachmentsJson\":\"[]\",\"cameraSensitivity\":1.5,\"invertCameraY\":true,\"equippedItems\":[{\"slot\":\"top\",\"itemKey\":\"tee_basic\",\"tintColor\":\"#FFFFFF\"}]}";
+            var skin = BodyPartWear.Apply(avatar, "{\"part\":\"skin\",\"color\":\"#E0B090\"}", out var e1); Assert.AreEqual("", e1);
+            using (var d = System.Text.Json.JsonDocument.Parse(skin)) { var r = d.RootElement; Assert.AreEqual("#E0B090", r.GetProperty("skinColor").GetString()); Assert.AreEqual("#222222", r.GetProperty("eyeColor").GetString()); Assert.AreEqual("Ana", r.GetProperty("displayName").GetString()); Assert.AreEqual(1, r.GetProperty("equippedItems").GetArrayLength()); Assert.IsTrue(r.GetProperty("invertCameraY").GetBoolean()); }
+            var shape = BodyPartWear.Apply(avatar, "{\"part\":\"shape\",\"body\":{\"legs\":0.9},\"face\":{\"noseSize\":1.1}}", out _);
+            using (var d = System.Text.Json.JsonDocument.Parse(shape)) { var body = d.RootElement.GetProperty("bodySettingsJson").GetString(); StringAssert.Contains("height", body); StringAssert.Contains("legs", body); StringAssert.Contains("noseSize", d.RootElement.GetProperty("faceSettingsJson").GetString()); }
+            var hair = BodyPartWear.Apply(avatar, "{\"part\":\"hair\",\"style\":\"bob\"}", out _); StringAssert.Contains("\"hairStyle\":\"bob\"", hair); StringAssert.Contains("#111111", hair);
+            Assert.IsNull(BodyPartWear.Apply(avatar, "{\"part\":\"cauda\"}", out var bad)); Assert.AreEqual("invalid_part", bad);
+        }
     }
 }

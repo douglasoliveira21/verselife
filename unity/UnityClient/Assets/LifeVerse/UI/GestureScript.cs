@@ -35,6 +35,33 @@ namespace LifeVerse.Unity.UI
             return steps;
         }
 
+        /// <summary>The chat trigger of a gesture ("/oi"), or "" when it has none.</summary>
+        public static string Trigger(string json)
+        {
+            try { using var document = JsonDocument.Parse(json ?? ""); return document.RootElement.TryGetProperty("trigger", out var t) && t.ValueKind == JsonValueKind.String ? t.GetString() ?? "" : ""; }
+            catch (JsonException) { return ""; }
+        }
+
+        /// <summary>Whether a text is a trigger the server accepts: a slash and 2 to 16 lower-case letters or digits.</summary>
+        public static bool ValidTrigger(string trigger) => trigger != null && System.Text.RegularExpressions.Regex.IsMatch(trigger, "^/[a-z0-9]{2,16}$");
+
+        /// <summary>The gesture with another trigger ("" takes it away); null when the text is not a valid trigger or the gesture is unreadable.</summary>
+        public static string WithTrigger(string json, string trigger)
+        {
+            trigger = (trigger ?? "").Trim().ToLowerInvariant(); if (trigger.Length > 0 && !ValidTrigger(trigger)) return null;
+            try
+            {
+                using var document = JsonDocument.Parse(json ?? ""); if (document.RootElement.ValueKind != JsonValueKind.Object) return null;
+                var fields = new Dictionary<string, JsonElement>(); foreach (var p in document.RootElement.EnumerateObject()) if (p.Name != "trigger") fields[p.Name] = p.Value.Clone();
+                using var stream = new System.IO.MemoryStream(); using (var writer = new Utf8JsonWriter(stream))
+                {
+                    writer.WriteStartObject(); if (trigger.Length > 0) writer.WriteString("trigger", trigger); foreach (var f in fields) { writer.WritePropertyName(f.Key); f.Value.WriteTo(writer); } writer.WriteEndObject();
+                }
+                return System.Text.Encoding.UTF8.GetString(stream.ToArray());
+            }
+            catch (JsonException) { return null; }
+        }
+
         /// <summary>The place of a landmark (island, meters from the centre), or false when the text is not one.</summary>
         public static bool Place(string json, out Guid island, out float x, out float z)
         {
