@@ -54,7 +54,8 @@ public static class MapOverlays
     }
 
     /// <summary>Where this viewer's friends are right now. Only accepted friends, online, who did not make their presence private, on an island that is on the viewer's map. Positions are as the island server reported them.</summary>
-    public sealed record FriendPlace(Guid UserId, string Name, string Username, Guid IslandId, string IslandName, double X, double Z);
+    /// <summary>A friend on the map. The spot is only the real one when the friend lets this person see where they are (<see cref="Exact"/>); <see cref="CanGo"/> says whether they let this person go to them.</summary>
+    public sealed record FriendPlace(Guid UserId, string Name, string Username, Guid IslandId, string IslandName, double X, double Z, bool Exact = true, bool CanGo = true);
 
     public static async Task<List<FriendPlace>> FriendsAsync(LifeVerseDbContext db, Guid viewer, DateTimeOffset now, CancellationToken ct)
     {
@@ -70,8 +71,13 @@ public static class MapOverlays
         var list = new List<FriendPlace>();
         foreach (var (island, player) in found.DistinctBy(f => f.Player.UserId))
         {
-            var user = users.FirstOrDefault(u => u.Id == player.UserId); if (user is null || blocked.Contains(user.Id) || ProfileService.PrivacyOf(user.PrivacyJson).PresencePrivate || user.PresenceStatus == "offline") continue;
-            list.Add(new FriendPlace(user.Id, user.Avatar?.DisplayName ?? user.Username, user.Username, island, visible[island], player.X, player.Z));
+            var user = users.FirstOrDefault(u => u.Id == player.UserId); if (user is null || blocked.Contains(user.Id) || ProfileService.PrivacyOf(user.PrivacyJson).PresencePrivate || user.PresenceStatus is "offline" or "invisible") continue;
+            // what the friend lets this person see: their own choice of who sees them online, and the permissions given to this friend (online, island, spot, going to them)
+            if (!await Users.PrivacyChoices.AllowsAsync(db, Users.PrivacyChoices.Read(user.PrivacyJson).OnlineVisibility, user.Id, viewer, ct)) continue;
+            var granted = await Social.FriendBook.GrantsAsync(db, user.Id, viewer, ct);
+            if (!Social.FriendGrants.Has(granted, Social.FriendGrants.Online) || !Social.FriendGrants.Has(granted, Social.FriendGrants.Island)) continue;
+            var exact = Social.FriendGrants.Has(granted, Social.FriendGrants.Location);
+            list.Add(new FriendPlace(user.Id, user.Avatar?.DisplayName ?? user.Username, user.Username, island, visible[island], exact ? player.X : 0, exact ? player.Z : 0, exact, Social.FriendGrants.Has(granted, Social.FriendGrants.Teleport)));
         }
         return [.. list.OrderBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase)];
     }

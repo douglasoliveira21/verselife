@@ -167,6 +167,20 @@ public sealed class MapPlacesTests : IDisposable
     }
 
     [Fact]
+    public async Task AFriendOnTheMapIsShownAsMuchAsTheyAllow()
+    {
+        Online(_island, _friend);
+        var seen = Assert.Single(await MapOverlays.FriendsAsync(_db, _me, _now, default)); Assert.True(seen.Exact); Assert.True(seen.CanGo); Assert.Equal(10d, seen.X);
+        // the friend stops showing the exact spot and going to them: the island still shows, the spot does not
+        _db.FriendSettings.Add(new FriendSetting { Id = Guid.NewGuid(), OwnerUserId = _friend, FriendUserId = _me, Grants = LifeVerse.Api.Modules.Social.FriendGrants.All & ~LifeVerse.Api.Modules.Social.FriendGrants.Location & ~LifeVerse.Api.Modules.Social.FriendGrants.Teleport, UpdatedAt = _now }); await _db.SaveChangesAsync();
+        seen = Assert.Single(await MapOverlays.FriendsAsync(_db, _me, _now, default)); Assert.False(seen.Exact); Assert.False(seen.CanGo); Assert.Equal(0d, seen.X); Assert.Equal(0d, seen.Z);
+        var row = await _db.FriendSettings.SingleAsync(); row.Grants &= ~LifeVerse.Api.Modules.Social.FriendGrants.Island; await _db.SaveChangesAsync(); Assert.Empty(await MapOverlays.FriendsAsync(_db, _me, _now, default)); // no island, no place on the map
+        row.Grants = LifeVerse.Api.Modules.Social.FriendGrants.All & ~LifeVerse.Api.Modules.Social.FriendGrants.Online; await _db.SaveChangesAsync(); Assert.Empty(await MapOverlays.FriendsAsync(_db, _me, _now, default)); // not even that they are online
+        row.Grants = LifeVerse.Api.Modules.Social.FriendGrants.All; var friend = await _db.Users.SingleAsync(u => u.Id == _friend); friend.PresenceStatus = "invisible"; await _db.SaveChangesAsync(); Assert.Empty(await MapOverlays.FriendsAsync(_db, _me, _now, default)); // invisible is invisible
+        friend.PresenceStatus = "online"; friend.PrivacyJson = "{\"online\":\"nobody\"}"; await _db.SaveChangesAsync(); Assert.Empty(await MapOverlays.FriendsAsync(_db, _me, _now, default)); // their general choice of who sees them online
+    }
+
+    [Fact]
     public async Task ARunningServerThatStoppedReportingShowsNobody()
     {
         Online(_island, _friend, secondsAgo: 120); Assert.Empty(await MapOverlays.FriendsAsync(_db, _me, _now, default));

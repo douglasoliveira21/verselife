@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
 using UnityEngine;
@@ -76,8 +77,32 @@ namespace LifeVerse.Unity.UI
     /// <summary>What can be done to a person: see the profile, ask for friendship, write, block or unblock, and report (with a reason, after a second touch). Their presence (online, away, busy) is shown when the API tells it.</summary>
     public sealed class PersonActionsWindow : FloatingWindow
     {
-        private readonly ApiContext _c; private readonly Label _status, _presence; private readonly TextField _reason;
+        private readonly ApiContext _c; private readonly Label _status, _presence; private readonly TextField _reason; private readonly VisualElement _friendBox;
         public Guid User { get; }
+        /// <summary>The friendship as the platform tells it ("none", "friend", "pending_out", "pending_in"; empty while it is being read) and the buttons the person's window offers for it (for the checks).</summary>
+        public string Friendship { get; private set; } = "";
+        public IReadOnlyList<string> FriendButtons => _friendBox.Children().OfType<Button>().Select(b => b.text).ToList();
+
+        /// <summary>The friendship part of the window, built from the real relation: ask, cancel, accept, or (for a friend) go to them, favourite, settings and remove.</summary>
+        private void FillFriend(Row relation, string name)
+        {
+            _friendBox.Clear(); Friendship = relation.Has("friendship") ? relation.Text("friendship", "none") : "none"; var blockedMe = relation.Flag("blockedMe");
+            void Refresh() => this.Then(_c.Api.ApiAsync("GET", "/api/v1/social/relation/" + User), r => FillFriend(r.Status == 200 ? Json.One(r.Body) : default, name));
+            void Done(string text) { _c.Notices.Show(text, NoticeKind.Good); _status.text = ""; Refresh(); }
+            void Do(string method, string path, string json, string done) => this.Then(_c.Api.ApiAsync(method, path, json), r => { if (r.Status >= 200 && r.Status < 300) Done(done); else { _status.text = UiTasks.Explain(r.Status, r.Body); _status.AddToClassList("lv-bad"); } });
+            switch (Friendship)
+            {
+                case "friend":
+                    if (relation.Flag("canGoTo")) _friendBox.Add(UiKit.Button("Ir até o amigo", () => FriendActions.GoTo(_c, User, name, (t, bad) => { _status.text = t; _status.EnableInClassList("lv-bad", bad); })));
+                    _friendBox.Add(UiKit.Button(relation.Flag("favorite") ? "Tirar dos favoritos" : "Pôr nos favoritos", () => FriendActions.SetFavorite(_c, User, name, !relation.Flag("favorite"), (t, bad) => { _status.text = t; _status.EnableInClassList("lv-bad", bad); }, Refresh)));
+                    _friendBox.Add(UiKit.Button("Ajustes do amigo…", () => FriendActions.OpenSettings(_c, User, name, (t, bad) => { _status.text = t; _status.EnableInClassList("lv-bad", true); })));
+                    _friendBox.Add(Controls.Confirm("Remover amizade", () => "Confirmar a remoção", () => Do("DELETE", "/api/v1/social/friends/" + User, null, name + " não é mais seu amigo(a).")));
+                    break;
+                case "pending_out": _friendBox.Add(UiKit.Button("Cancelar pedido de amizade", () => Do("DELETE", "/api/v1/social/friends/requests/" + User, null, "Pedido de amizade cancelado."))); break;
+                case "pending_in": _friendBox.Add(UiKit.Button("Aceitar amizade", () => Do("POST", "/api/v1/social/friends/" + User + "/accept", "{}", "Agora vocês são amigos."), "lv-btn-primary")); break;
+                default: { var ask = UiKit.Button("Pedir amizade", () => Do("POST", "/api/v1/social/friends/requests", JsonSerializer.Serialize(new { userId = User }), "Pedido de amizade enviado.")); ask.SetEnabled(!blockedMe); if (blockedMe) ask.tooltip = "Esta pessoa não aceita contato seu."; _friendBox.Add(ask); break; }
+            }
+        }
 
         public PersonActionsWindow(ApiContext context, Guid user, string name, Action<Guid> openProfile = null, Action<Guid, string> openChat = null) : base(context.Ui, "person-" + user.ToString("N").Substring(0, 8), name, 340f, -1f, new Vector2(560, 150))
         {
@@ -85,7 +110,7 @@ namespace LifeVerse.Unity.UI
             this.Then(context.Api.ApiAsync("GET", "/api/v1/social/presence/" + user), r => _presence.text = r.Status == 200 ? "Está " + PresenceWords(Json.One(r.Body).First("status")) : "Presença desconhecida");
             Body.Add(UiKit.Button("Ver o perfil", () => openProfile?.Invoke(user))); Body.Add(UiKit.Button("Escrever", () => openChat?.Invoke(user, name)));
             Body.Add(UiKit.Row(UiKit.Button("Trazer para cá", () => Invite("offer")), UiKit.Button("Pedir para ir até", () => Invite("request"))));
-            Body.Add(UiKit.Button("Pedir amizade", () => Act("POST", "/api/v1/social/friends/requests", JsonSerializer.Serialize(new { userId = user }), "Pedido de amizade enviado.")));
+            _friendBox = new VisualElement(); Body.Add(_friendBox); this.Then(context.Api.ApiAsync("GET", "/api/v1/social/relation/" + user), r => FillFriend(r.Status == 200 ? Json.One(r.Body) : default, name));
             Body.Add(Controls.Confirm("Bloquear", () => "Confirmar o bloqueio", () => Act("POST", "/api/v1/social/blocks/" + user, null, "Pessoa bloqueada.")));
             Body.Add(UiKit.Button("Desbloquear", () => Act("DELETE", "/api/v1/social/blocks/" + user, null, "Pessoa desbloqueada.")));
             Body.Add(UiKit.Divider()); _reason = UiKit.Field("Motivo da denúncia", false, 300); Body.Add(_reason);

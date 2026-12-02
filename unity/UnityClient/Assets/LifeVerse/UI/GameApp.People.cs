@@ -63,7 +63,7 @@ namespace LifeVerse.Unity.UI
             if (r.Status != 200) { done(new PersonFacts(Known: false)); return; }
             var v = Json.One(r.Body); var muted = v.Flag("muted"); var following = v.Flag("following");
             if (muted) Muted.Add(user); else Muted.Remove(user); if (following) Followed.Add(user); else Followed.Remove(user);
-            done(new PersonFacts(v.Text("friendship", "none"), v.Flag("blockedByMe"), v.Flag("blockedMe"), muted, following, true, true, true));
+            done(new PersonFacts(v.Text("friendship", "none"), v.Flag("blockedByMe"), v.Flag("blockedMe"), muted, following, true, true, true, v.Flag("favorite"), v.Flag("canGoTo")));
         });
 
         /// <summary>The ring for another person: what the relation allows now, then «Mais…» for every action.</summary>
@@ -113,7 +113,11 @@ namespace LifeVerse.Unity.UI
                 case PersonAction.Message: OpenChatWith(id, name); break;
                 case PersonAction.AddFriend: Call("POST", "/api/v1/social/friends/requests", System.Text.Json.JsonSerializer.Serialize(new { userId = id }), "Pedido de amizade enviado a " + name + "."); break;
                 case PersonAction.AcceptFriend: Call("POST", "/api/v1/social/friends/" + id + "/accept", "{}", "Agora vocês são amigos."); break;
-                case PersonAction.CancelRequest: Call("DELETE", "/api/v1/social/friends/" + id, null, "Pedido de amizade cancelado."); break;
+                case PersonAction.CancelRequest: Call("DELETE", "/api/v1/social/friends/requests/" + id, null, "Pedido de amizade cancelado."); break;
+                case PersonAction.GoToFriend: FriendActions.GoTo(Context, id, name, (text, bad) => Notices.Show(text, bad ? NoticeKind.Warn : NoticeKind.Good)); break;
+                case PersonAction.Favorite: FriendActions.SetFavorite(Context, id, name, true, (text, bad) => Notices.Show(text, bad ? NoticeKind.Warn : NoticeKind.Good)); break;
+                case PersonAction.Unfavorite: FriendActions.SetFavorite(Context, id, name, false, (text, bad) => Notices.Show(text, bad ? NoticeKind.Warn : NoticeKind.Good)); break;
+                case PersonAction.FriendSettings: FriendActions.OpenSettings(Context, id, name, (text, bad) => Notices.Show(text, NoticeKind.Warn)); break;
                 case PersonAction.RemoveFriend: Call("DELETE", "/api/v1/social/friends/" + id, null, name + " não é mais seu amigo(a)."); break;
                 case PersonAction.OfferTeleport: actions.Invite("offer"); break;
                 case PersonAction.RequestTeleport: actions.Invite("request"); break;

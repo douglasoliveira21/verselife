@@ -77,6 +77,17 @@ public sealed class FriendBookTests : IDisposable
     }
 
     [Fact]
+    public async Task TheRelationTellsTheMenuIfTheFriendIsAFavouriteAndCanBeGoneTo()
+    {
+        var relation = await RelationEndpoints.RelationAsync(_db, _ana, _bia, default); Assert.Equal("friend", relation.Friendship); Assert.True(relation.CanGoTo); Assert.False(relation.Favorite);
+        await FriendBook.UpdateAsync(_db, _ana, _bia, new FriendSettingsRequest(true, null, null, null), _now, default); Assert.True((await RelationEndpoints.RelationAsync(_db, _ana, _bia, default)).Favorite);
+        await FriendBook.UpdateAsync(_db, _bia, _ana, new FriendSettingsRequest(null, null, null, new Dictionary<string, bool> { ["teleport"] = false }), _now, default); Assert.False((await RelationEndpoints.RelationAsync(_db, _ana, _bia, default)).CanGoTo);
+        Assert.False((await RelationEndpoints.RelationAsync(_db, _ana, _caio, default)).CanGoTo); // Caio is a friend but is not anywhere
+        var stranger = Guid.NewGuid(); _db.Users.Add(new User { Id = stranger, Username = "est", NormalizedUsername = "EST", Email = "e@t.l", NormalizedEmail = "E@T.L", PasswordHash = "x", CreatedAt = _now, UpdatedAt = _now }); await _db.SaveChangesAsync();
+        var none = await RelationEndpoints.RelationAsync(_db, _ana, stranger, default); Assert.False(none.CanGoTo); Assert.False(none.Favorite);
+    }
+
+    [Fact]
     public async Task ARequestSentCanBeTakenBack_ButOnlyWhilePending()
     {
         _db.Friendships.Add(new Friendship { Id = Guid.NewGuid(), UserId = _bia, FriendUserId = _caio, Status = "pending", CreatedAt = _now, UpdatedAt = _now }); await _db.SaveChangesAsync();

@@ -96,12 +96,8 @@ namespace LifeVerse.Unity.UI
             var grants = row.Child("grants"); Settings = new FriendSettingsWindow(_c, row.Id("id"), row.First("displayName", "username"), row.Flag("favorite"), row.Text("category"), row.Flag("muteNotifications"), key => grants.Flag(key), LoadFriends); Settings.Open();
         }
 
-        /// <summary>"Ir": asks where the friend lets you go and travels there (the server says no when they have not allowed it).</summary>
-        public void GoTo(Guid id, string name) => Call("GET", "/api/v1/social/friends/" + id + "/teleport-target", null, (status, body) =>
-        {
-            if (status != 200) { Say(body != null && body.Contains("friend_permission") ? name + " não deixa ninguém ir até ela ou ele." : body != null && body.Contains("offline") ? name + " não está em nenhuma ilha agora." : UiTasks.Explain(status, body), true); return; }
-            var place = Json.One(body); if (Guid.TryParse(place.Text("islandId"), out var island) && _c.TravelTo != null) { _c.Notices.Show("Indo até " + name + "…", NoticeKind.Good); _c.TravelTo(island, Coordinate(place.Text("x")), Coordinate(place.Text("z"))); }
-        });
+        /// <summary>"Ir": goes to the friend where they let you go (the server says no when they have not allowed it).</summary>
+        public void GoTo(Guid id, string name) => FriendActions.GoTo(_c, id, name, Say);
 
         private void Remove(Guid id) => Call("DELETE", "/api/v1/social/friends/" + id, null, (status, _) => { if (status >= 200 && status < 300) { _c.Notices.Show("Amizade desfeita.", NoticeKind.Info); LoadFriends(); } else Say(UiTasks.Explain(status), true); });
 

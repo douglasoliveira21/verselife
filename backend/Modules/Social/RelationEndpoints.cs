@@ -13,7 +13,7 @@ public static class RelationEndpoints
 {
     public const int MaxMutes = 1000, MaxFollows = 200;
 
-    public sealed record RelationView(Guid UserId, string Friendship, bool BlockedByMe, bool BlockedMe, bool Muted, bool Following, bool FollowsMe);
+    public sealed record RelationView(Guid UserId, string Friendship, bool BlockedByMe, bool BlockedMe, bool Muted, bool Following, bool FollowsMe, bool Favorite = false, bool CanGoTo = false);
 
     public static RouteGroupBuilder MapRelationEndpoints(this RouteGroupBuilder social)
     {
@@ -38,8 +38,11 @@ public static class RelationEndpoints
         var friendship = link is null ? "none" : link.Status == "accepted" ? "friend" : link.UserId == me ? "pending_out" : "pending_in";
         var blocked = blocks.Count > 0;
         var follows = await db.UserFollows.AsNoTracking().Where(f => (f.UserId == me && f.FollowedUserId == other) || (f.UserId == other && f.FollowedUserId == me)).Select(f => f.UserId).ToListAsync(ct);
+        var isFriend = !blocked && friendship == "friend";
         return new RelationView(other, blocked ? "none" : friendship, blocks.Contains(me), blocks.Contains(other), await db.UserMutes.AsNoTracking().AnyAsync(m => m.UserId == me && m.MutedUserId == other, ct),
-            !blocked && follows.Contains(me), !blocked && follows.Contains(other));
+            !blocked && follows.Contains(me), !blocked && follows.Contains(other),
+            isFriend && await db.FriendSettings.AsNoTracking().AnyAsync(s => s.OwnerUserId == me && s.FriendUserId == other && s.Favorite, ct),
+            isFriend && (await FriendBook.TeleportTargetAsync(db, me, other, ct)).Place is not null); // the friend lets this person go there and is somewhere to go to
     }
 
     /// <summary>Who the person follows, leaving out anybody on either side of a block (a block ends following, whoever blocked).</summary>

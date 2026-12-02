@@ -984,6 +984,20 @@ namespace LifeVerse.Unity.Server
                 friendsCenter.Answer(friendsCenter.Shown[0], true); yield return Until(() => { lock (stub.Requests) return stub.Requests.Contains("POST /api/v1/social/friends/" + asker + "/accept"); }, "aceitar o pedido de amizade pela central");
                 friendsCenter.Delete(friendsCenter.Shown[1]); yield return Until(() => stub.ReceivedAny(b => b.Route == "POST /api/v1/notifications/center/delete" && b.Body.Contains(noticeId.ToString()) && b.Body.Contains("notice")), "apagar o aviso chegar à API"); friendsCenter.Close(); _checks++;
             }
+            // the person's window follows the real friendship: for a friend it offers going to them, the favourite mark and their settings
+            {
+                var friendOther = Guid.NewGuid(); var friendIsland2 = Guid.NewGuid();
+                stub.Routes["GET /api/v1/social/relation/" + friendOther] = "{\"friendship\":\"friend\",\"blockedByMe\":false,\"blockedMe\":false,\"muted\":false,\"following\":false,\"favorite\":false,\"canGoTo\":true}";
+                stub.Routes["PUT /api/v1/social/friends/" + friendOther + "/settings"] = "{}"; stub.Routes["GET /api/v1/social/friends/" + friendOther + "/teleport-target"] = "{\"islandId\":\"" + friendIsland2 + "\",\"x\":null,\"z\":null}";
+                var friendPerson = new LifeVerse.Unity.UI.PersonActionsWindow(app.Context, friendOther, "Beto"); friendPerson.Open();
+                yield return Until(() => friendPerson.Friendship == "friend" && friendPerson.FriendButtons.Contains("Ir até o amigo") && friendPerson.FriendButtons.Contains("Pôr nos favoritos") && friendPerson.FriendButtons.Contains("Ajustes do amigo…") && !friendPerson.FriendButtons.Contains("Pedir amizade"), "a janela da pessoa mostrar o que vale para um amigo: " + string.Join("|", friendPerson.FriendButtons));
+                LifeVerse.Unity.UI.FriendActions.SetFavorite(app.Context, friendOther, "Beto", true, null); yield return Until(() => stub.ReceivedAny(b => b.Route == "PUT /api/v1/social/friends/" + friendOther + "/settings" && b.Body.Contains("\"favorite\":true")), "o favorito chegar à API");
+                var wentTo = Guid.Empty; var oldTravel2 = app.Context.TravelTo; app.Context.TravelTo = (island, x, z) => wentTo = island; LifeVerse.Unity.UI.FriendActions.GoTo(app.Context, friendOther, "Beto", null);
+                yield return Until(() => wentTo == friendIsland2, "«Ir até o amigo» levar à ilha que o servidor indicou"); app.Context.TravelTo = oldTravel2; friendPerson.Close();
+                stub.Routes["GET /api/v1/social/relation/" + friendOther] = "{\"friendship\":\"pending_out\",\"blockedByMe\":false,\"blockedMe\":false}";
+                var askedPerson = new LifeVerse.Unity.UI.PersonActionsWindow(app.Context, friendOther, "Beto"); askedPerson.Open(); yield return Until(() => askedPerson.Friendship == "pending_out" && askedPerson.FriendButtons.Contains("Cancelar pedido de amizade"), "um pedido enviado pode ser cancelado"); askedPerson.Close();
+                stub.Routes.Remove("GET /api/v1/social/relation/" + friendOther); _checks++;
+            }
             // windows that follow the channel: a group chat reloads when a message of its group arrives, and not for another group
             var chatGroup = Guid.NewGuid(); stub.Routes["GET /api/v1/social/messages"] = "[]"; var chatHolder = new LifeVerse.Unity.UI.FloatingWindow(app.Ui, "live-chat-test", "Chat", 320f, 260f, new Vector2(400, 200));
             var livePane = new LifeVerse.Unity.UI.ConversationPane(app.Context, () => "/api/v1/social/messages?groupId=" + chatGroup, text => "{}").FollowLive((type, data) => type == "group_message" && LifeVerse.Unity.UI.ApiContext.Field(data, "groupId") == chatGroup.ToString()); chatHolder.Body.Add(livePane); chatHolder.Open();

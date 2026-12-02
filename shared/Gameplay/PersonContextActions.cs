@@ -4,13 +4,14 @@ namespace LifeVerse.Shared.Gameplay;
 public enum PersonAction
 {
     Profile, Message, AddFriend, AcceptFriend, CancelRequest, RemoveFriend, OfferTeleport, RequestTeleport, Follow, Unfollow, Mute, Unmute, Block, Unblock, InviteToGroup, Pay, Zoom, Report,
+    GoToFriend, Favorite, Unfavorite, FriendSettings,
 }
 
 /// <summary>
 /// The relation with the person as the platform tells it: "none", "friend", "pending_out" (a request sent), "pending_in" (a request received); whether the person blocked them or was
 /// blocked by them, whether they are silenced, whether they are followed. <see cref="SameIsland"/>: the person stands on this island (teleport and following need it).
 /// </summary>
-public sealed record PersonFacts(string Friendship = "none", bool BlockedByMe = false, bool BlockedMe = false, bool Muted = false, bool Following = false, bool SameIsland = true, bool Known = true, bool InGroups = false);
+public sealed record PersonFacts(string Friendship = "none", bool BlockedByMe = false, bool BlockedMe = false, bool Muted = false, bool Following = false, bool SameIsland = true, bool Known = true, bool InGroups = false, bool Favorite = false, bool CanGoTo = false);
 
 public sealed record PersonChoice(PersonAction Action, string Label, bool Enabled, string Hint, int Order);
 
@@ -39,7 +40,11 @@ public static class PersonContextActions
         Add(PersonAction.Message, "Enviar mensagem", 1, !blockedMe, blockedMe ? theyBlocked : "");
         switch (f.Friendship)
         {
-            case "friend": Add(PersonAction.RemoveFriend, "Remover amizade", 9); break;
+            case "friend":
+                Add(PersonAction.GoToFriend, "Ir até o amigo", 3, f.CanGoTo && !blockedMe, f.CanGoTo ? "Leva você até a ilha (e ao lugar, se a pessoa deixa) onde o amigo está." : "O amigo não está em uma ilha ou não deixa ninguém ir até ele.");
+                Add(f.Favorite ? PersonAction.Unfavorite : PersonAction.Favorite, f.Favorite ? "Tirar dos favoritos" : "Pôr nos favoritos", 9, true, "Os favoritos ficam no alto da lista de amigos.");
+                Add(PersonAction.FriendSettings, "Ajustes do amigo…", 9, true, "Lista, avisos e o que esta pessoa pode ver e fazer com você.");
+                Add(PersonAction.RemoveFriend, "Remover amizade", 9); break;
             case "pending_out": Add(PersonAction.CancelRequest, "Cancelar pedido de amizade", 9); break;
             case "pending_in": Add(PersonAction.AcceptFriend, "Aceitar amizade", 2); break;
             default: Add(PersonAction.AddFriend, "Adicionar amigo", 2, !blockedMe, blockedMe ? theyBlocked : ""); break;

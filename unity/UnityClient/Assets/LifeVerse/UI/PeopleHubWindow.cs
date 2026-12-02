@@ -79,8 +79,10 @@ namespace LifeVerse.Unity.UI
                 if (friends.Count == 0) { Line("Nenhum amigo seu está numa ilha que você possa ver agora.", "lv-muted"); return; }
                 foreach (var f in friends)
                 {
-                    var user = G(f, "userId"); var island = G(f, "islandId"); var x = (float)D(f, "x"); var z = (float)D(f, "z"); var name = S(f, "name");
-                    Row(user, UiKit.Text(name, "lv-bold"), UiKit.Text(S(f, "islandName") + " (" + Mathf.RoundToInt(x) + ", " + Mathf.RoundToInt(z) + ")", "lv-small", "lv-muted"), Btn("Perfil " + name, () => new ProfileHubWindow(_c, user).Open()), Btn("Ir até " + name, () => Arrival.Go(_c, island, x, z, Say)));
+                    var user = G(f, "userId"); var island = G(f, "islandId"); var x = (float)D(f, "x"); var z = (float)D(f, "z"); var name = S(f, "name"); var exact = !f.TryGetProperty("exact", out var e) || e.ValueKind != JsonValueKind.False; var canGo = !f.TryGetProperty("canGo", out var g) || g.ValueKind != JsonValueKind.False;
+                    var cells = new List<VisualElement> { UiKit.Text(name, "lv-bold"), UiKit.Text(S(f, "islandName") + (exact ? " (" + Mathf.RoundToInt(x) + ", " + Mathf.RoundToInt(z) + ")" : ""), "lv-small", "lv-muted"), Btn("Perfil " + name, () => new ProfileHubWindow(_c, user).Open()) };
+                    if (canGo) cells.Add(Btn("Ir até " + name, () => { if (exact) Arrival.Go(_c, island, x, z, Say); else FriendActions.GoTo(_c, user, name, Say); })); // without the spot, the server tells where the friend lets one go
+                    Row(user, cells.ToArray());
                 }
             });
         }
