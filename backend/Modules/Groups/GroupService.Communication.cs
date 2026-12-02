@@ -173,10 +173,10 @@ public static partial class GroupService
         var (ctx, error) = await MemberAsync(db, me, groupId, now, ct); if (error is not null) return error;
         var members = await db.GroupMembers.AsNoTracking().Where(m => m.GroupId == groupId).ToListAsync(ct); var ids = members.Select(m => m.UserId).ToList();
         var users = await db.Users.AsNoTracking().Where(u => ids.Contains(u.Id) && u.DeletedAt == null && (u.PresenceStatus == "online" || u.PresenceStatus == "away" || u.PresenceStatus == "busy")).Select(u => new { u.Id, u.Username, DisplayName = u.Avatar == null ? null : u.Avatar.DisplayName, u.PresenceStatus, u.PrivacyJson }).Take(300).ToListAsync(ct);
-        var result = new List<OnlineMember>();
+        var result = new List<OnlineMember>(); var shown = await Social.FriendBook.WhoShowsOnlineAsync(db, me, users.Select(u => (u.Id, (string?)u.PrivacyJson)).ToList(), false, ct);
         foreach (var user in users)
         {
-            if (user.Id != me && (!await Users.PrivacyChoices.AllowsAsync(db, Users.PrivacyChoices.Read(user.PrivacyJson).OnlineVisibility, user.Id, me, ct) || !await Social.FriendBook.AllowsAsync(db, user.Id, me, Social.FriendGrants.Online, ct))) continue;
+            if (!shown.Contains(user.Id)) continue;
             var member = members.First(m => m.UserId == user.Id); result.Add(new OnlineMember(user.Id, user.Username, user.DisplayName ?? user.Username, user.PresenceStatus, RoleOf(member, ctx!.Roles).Name));
         }
         return GroupResult.Done(result.OrderBy(o => o.DisplayName, StringComparer.CurrentCultureIgnoreCase).ToList());

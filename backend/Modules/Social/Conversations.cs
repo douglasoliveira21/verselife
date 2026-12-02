@@ -28,7 +28,7 @@ public static class Conversations
     public static async Task<List<UnreadConversation>> UnreadSummaryAsync(LifeVerseDbContext db, Guid me, CancellationToken ct)
     {
         var rows = await Visible(db, db.SocialMessages.AsNoTracking().Where(x => x.Channel == "private" && x.DeletedAt == null && x.RecipientUserId == me && x.ReadAt == null), me)
-            .GroupBy(x => x.SenderUserId).Select(g => new { Other = g.Key, Unread = g.Count(), Last = g.Max(x => x.CreatedAt) }).OrderByDescending(x => x.Last).Take(ListLimit).ToListAsync(ct);
+            .GroupBy(x => x.SenderUserId).Select(g => new { Other = g.Key, Unread = g.Count(), Last = g.Max(x => x.CreatedAt), LastText = g.OrderByDescending(x => x.CreatedAt).Select(x => x.Content).FirstOrDefault() }).OrderByDescending(x => x.Last).Take(ListLimit).ToListAsync(ct);
         var others = rows.Select(r => r.Other).ToList();
         var quiet = await db.ConversationSettings.AsNoTracking().Where(s => s.OwnerUserId == me && others.Contains(s.OtherUserId) && (s.Archived || s.Muted)).Select(s => s.OtherUserId).ToListAsync(ct);
         var apart = await db.UserBlocks.AsNoTracking().Where(b => (b.UserId == me && others.Contains(b.BlockedUserId)) || (b.BlockedUserId == me && others.Contains(b.UserId))).Select(b => b.UserId == me ? b.BlockedUserId : b.UserId).ToListAsync(ct);
@@ -37,7 +37,7 @@ public static class Conversations
         foreach (var row in rows)
         {
             if (quiet.Contains(row.Other) || apart.Contains(row.Other) || !people.TryGetValue(row.Other, out var person)) continue;
-            var last = await Visible(db, Between(db, me, row.Other).AsNoTracking().Where(x => x.RecipientUserId == me && x.ReadAt == null), me).OrderByDescending(x => x.CreatedAt).Select(x => x.Content).FirstAsync(ct);
+            var last = row.LastText ?? string.Empty;
             result.Add(new UnreadConversation(row.Other, person.DisplayName ?? person.Username, row.Unread, row.Last, last.Length > 80 ? last[..80] + "…" : last));
         }
         return result;
@@ -48,8 +48,12 @@ public static class Conversations
     {
         var rows = await Visible(db, db.SocialMessages.AsNoTracking().Where(x => x.Channel == "private" && x.DeletedAt == null && (x.SenderUserId == me || x.RecipientUserId == me)), me)
             .GroupBy(x => x.SenderUserId == me ? x.RecipientUserId : x.SenderUserId)
-            .Select(g => new { Other = g.Key, Last = g.Max(x => x.CreatedAt), Unread = g.Count(x => x.RecipientUserId == me && x.ReadAt == null) })
-            .OrderByDescending(x => x.Last).Take(ListLimit).ToListAsync(ct);
+            .Select(g => new
+            {
+                Other = g.Key, Last = g.Max(x => x.CreatedAt), Unread = g.Count(x => x.RecipientUserId == me && x.ReadAt == null),
+                LastText = g.OrderByDescending(x => x.CreatedAt).Select(x => x.Content).FirstOrDefault(), LastFromMe = g.OrderByDescending(x => x.CreatedAt).Select(x => x.SenderUserId == me).FirstOrDefault(),
+            })
+            .OrderByDescending(x => x.Last).Take(ListLimit).ToListAsync(ct); // the last message comes with the group: no query per conversation
         var others = rows.Where(r => r.Other != null).Select(r => r.Other!.Value).ToList();
         var settings = await db.ConversationSettings.AsNoTracking().Where(s => s.OwnerUserId == me && others.Contains(s.OtherUserId)).ToDictionaryAsync(s => s.OtherUserId, ct);
         var people = await db.Users.AsNoTracking().Where(u => others.Contains(u.Id) && u.DeletedAt == null).Select(u => new { u.Id, u.Username, DisplayName = u.Avatar == null ? null : u.Avatar.DisplayName }).ToDictionaryAsync(u => u.Id, ct);
@@ -58,11 +62,11 @@ public static class Conversations
         {
             if (row.Other is not { } other || !people.TryGetValue(other, out var person)) continue;
             var setting = settings.GetValueOrDefault(other); if ((setting?.Archived ?? false) != archived) continue;
-            var last = await Visible(db, Between(db, me, other).AsNoTracking(), me).OrderByDescending(x => x.CreatedAt).Select(x => new { x.Id, x.Content, x.SenderUserId, x.CreatedAt }).FirstAsync(ct);
+            var text = row.LastText ?? string.Empty;
             result.Add((setting?.Pinned ?? false, row.Last, new
             {
-                userId = other, username = person.Username, displayName = person.DisplayName ?? person.Username, unread = row.Unread, lastAt = last.CreatedAt, lastFromMe = last.SenderUserId == me,
-                preview = last.Content.Length > 80 ? last.Content[..80] + "…" : last.Content, pinned = setting?.Pinned ?? false, archived = setting?.Archived ?? false, muted = setting?.Muted ?? false,
+                userId = other, username = person.Username, displayName = person.DisplayName ?? person.Username, unread = row.Unread, lastAt = row.Last, lastFromMe = row.LastFromMe,
+                preview = text.Length > 80 ? text[..80] + "…" : text, pinned = setting?.Pinned ?? false, archived = setting?.Archived ?? false, muted = setting?.Muted ?? false,
             }));
         }
         return [.. result.OrderByDescending(r => r.Pinned).ThenByDescending(r => r.Last).Select(r => r.Row)];
@@ -150,7 +154,7 @@ public static class Conversations
 
     public static IEndpointRouteBuilder MapConversationEndpoints(this IEndpointRouteBuilder endpoints)
     {
-        var social = endpoints.MapGroup("/api/v1/social").WithTags("Conversations").RequireAuthorization();
+        var social = endpoints.MapGroup("/api/v1/social").WithTags("Conversations").RequireAuthorization().RequireRateLimiting("social");
         social.MapGet("/conversations", async (bool? archived, HttpContext c, LifeVerseDbContext db, CancellationToken ct) => !TryUser(c, out var me) ? Results.Unauthorized() : Results.Ok(await ListAsync(db, me, archived == true, ct)));
         social.MapGet("/conversations/{userId:guid}/messages", async (Guid userId, string? q, int? page, int? pageSize, HttpContext c, LifeVerseDbContext db, TimeProvider clock, CancellationToken ct) =>
             !TryUser(c, out var me) ? Results.Unauthorized() : Results.Ok(await MessagesAsync(db, me, userId, q, page ?? 1, pageSize ?? 50, clock.GetUtcNow(), ct)));

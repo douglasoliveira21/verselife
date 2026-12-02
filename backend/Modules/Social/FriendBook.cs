@@ -68,7 +68,7 @@ public static class FriendBook
         foreach (var user in users.OrderBy(u => u.DisplayName ?? u.Username, StringComparer.CurrentCultureIgnoreCase))
         {
             var given = mine.TryGetValue(user.Id, out var m) ? m : null; var received = theirs.TryGetValue(user.Id, out var t) ? t.Grants : FriendGrants.All;
-            var sees = FriendGrants.Has(received, FriendGrants.Online) && await Users.PrivacyChoices.AllowsAsync(db, Users.PrivacyChoices.Read(user.PrivacyJson).OnlineVisibility, user.Id, me, ct);
+            var sees = FriendGrants.Has(received, FriendGrants.Online) && Users.PrivacyChoices.Read(user.PrivacyJson).OnlineVisibility != Users.PrivacyChoices.Nobody; // they are all friends, so "everyone" and "friends" both let this person see
             var status = sees ? user.PresenceStatus : "offline"; DateTimeOffset? lastSeen = sees ? user.PresenceUpdatedAt : null;
             var where = places.TryGetValue(user.Id, out var p) && sees && status != "offline" && status != "invisible" ? p : null;
             var showIsland = where != null && FriendGrants.Has(received, FriendGrants.Island); var showPlace = where != null && FriendGrants.Has(received, FriendGrants.Location);
@@ -80,6 +80,26 @@ public static class FriendBook
                 canTeleport = showIsland && FriendGrants.Has(received, FriendGrants.Teleport), canMessage = FriendGrants.Has(received, FriendGrants.Messages), canCall = FriendGrants.Has(received, FriendGrants.Calls),
                 favorite = given?.Favorite ?? false, category = given?.Category ?? string.Empty, muteNotifications = given?.MuteNotifications ?? false, grants = FriendGrants.ToObject(given?.Grants ?? FriendGrants.All),
             });
+        }
+        return result;
+    }
+
+    /// <summary>
+    /// Of several people, those who let <paramref name="viewer"/> see that they are online (their general choice of who sees them, and what they granted this person as a friend; with
+    /// <paramref name="needIsland"/> also that they may be seen on an island). The same rules as <see cref="AllowsAsync"/>, asked in two queries instead of two per person.
+    /// </summary>
+    public static async Task<HashSet<Guid>> WhoShowsOnlineAsync(LifeVerseDbContext db, Guid viewer, IReadOnlyCollection<(Guid Id, string? PrivacyJson)> people, bool needIsland, CancellationToken ct)
+    {
+        var ids = people.Select(p => p.Id).ToList();
+        var friends = (await db.Friendships.AsNoTracking().Where(f => f.UserId == viewer && f.Status == "accepted" && ids.Contains(f.FriendUserId)).Select(f => f.FriendUserId).ToListAsync(ct)).ToHashSet();
+        var grants = await db.FriendSettings.AsNoTracking().Where(s => s.FriendUserId == viewer && ids.Contains(s.OwnerUserId)).ToDictionaryAsync(s => s.OwnerUserId, s => s.Grants, ct);
+        var wanted = needIsland ? FriendGrants.Online | FriendGrants.Island : FriendGrants.Online; var result = new HashSet<Guid>();
+        foreach (var (id, json) in people)
+        {
+            if (id == viewer) { result.Add(id); continue; }
+            var rule = Users.PrivacyChoices.Read(json).OnlineVisibility;
+            if (rule == Users.PrivacyChoices.Nobody || rule == Users.PrivacyChoices.Friends && !friends.Contains(id)) continue;
+            if (FriendGrants.Has(grants.TryGetValue(id, out var mask) ? mask : FriendGrants.All, wanted)) result.Add(id);
         }
         return result;
     }

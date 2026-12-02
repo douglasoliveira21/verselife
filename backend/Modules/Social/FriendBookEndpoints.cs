@@ -8,7 +8,7 @@ public static class FriendBookEndpoints
 {
     public static IEndpointRouteBuilder MapFriendBookEndpoints(this IEndpointRouteBuilder endpoints)
     {
-        var social = endpoints.MapGroup("/api/v1/social/friends").WithTags("Friends").RequireAuthorization();
+        var social = endpoints.MapGroup("/api/v1/social/friends").WithTags("Friends").RequireAuthorization().RequireRateLimiting("social");
         social.MapGet("/detailed", async (HttpContext context, LifeVerseDbContext db, TimeProvider clock, CancellationToken ct) =>
             !TryUser(context, out var me) ? Results.Unauthorized() : Results.Ok(await FriendBook.ListAsync(db, me, clock.GetUtcNow(), ct)));
         social.MapPut("/{userId:guid}/settings", async (Guid userId, FriendSettingsRequest request, HttpContext context, LifeVerseDbContext db, TimeProvider clock, CancellationToken ct) =>

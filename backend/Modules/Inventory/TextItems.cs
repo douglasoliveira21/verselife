@@ -145,7 +145,7 @@ public static class TextItems
 
     public static IEndpointRouteBuilder MapTextItemEndpoints(this IEndpointRouteBuilder endpoints)
     {
-        var group = endpoints.MapGroup("/api/v1/inventory/text-items").WithTags("Inventory").RequireAuthorization().AddEndpointFilter(InventoryEndpoints.StaleToConflict);
+        var group = endpoints.MapGroup("/api/v1/inventory/text-items").WithTags("Inventory").RequireAuthorization().RequireRateLimiting("social").AddEndpointFilter(InventoryEndpoints.StaleToConflict);
         group.MapPost("", async (TextItemCreateRequest request, HttpContext context, LifeVerseDbContext db, AssetStorageService storage, IConfiguration configuration, TimeProvider clock, CancellationToken ct) =>
             !TryUser(context, out var me) ? Results.Unauthorized() : Respond(await CreateAsync(db, storage, me, request, InventoryStorage.QuotaOf(configuration), clock.GetUtcNow(), ct), created: true));
         group.MapGet("/{itemId:guid}", async (Guid itemId, HttpContext context, LifeVerseDbContext db, AssetStorageService storage, CancellationToken ct) =>

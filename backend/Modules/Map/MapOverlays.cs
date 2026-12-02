@@ -68,14 +68,13 @@ public static class MapOverlays
         var ids = found.Select(f => f.Player.UserId).Distinct().ToList();
         var users = await db.Users.AsNoTracking().Include(u => u.Avatar).Where(u => ids.Contains(u.Id) && u.DeletedAt == null).ToListAsync(ct);
         var blocked = (await db.UserBlocks.AsNoTracking().Where(b => b.UserId == viewer || b.BlockedUserId == viewer).Select(b => b.UserId == viewer ? b.BlockedUserId : b.UserId).ToListAsync(ct)).ToHashSet();
-        var list = new List<FriendPlace>();
+        var list = new List<FriendPlace>(); var showing = await Social.FriendBook.WhoShowsOnlineAsync(db, viewer, users.Select(u => (u.Id, (string?)u.PrivacyJson)).ToList(), true, ct);
         foreach (var (island, player) in found.DistinctBy(f => f.Player.UserId))
         {
             var user = users.FirstOrDefault(u => u.Id == player.UserId); if (user is null || blocked.Contains(user.Id) || ProfileService.PrivacyOf(user.PrivacyJson).PresencePrivate || user.PresenceStatus is "offline" or "invisible") continue;
             // what the friend lets this person see: their own choice of who sees them online, and the permissions given to this friend (online, island, spot, going to them)
-            if (!await Users.PrivacyChoices.AllowsAsync(db, Users.PrivacyChoices.Read(user.PrivacyJson).OnlineVisibility, user.Id, viewer, ct)) continue;
+            if (!showing.Contains(user.Id)) continue;
             var granted = await Social.FriendBook.GrantsAsync(db, user.Id, viewer, ct);
-            if (!Social.FriendGrants.Has(granted, Social.FriendGrants.Online) || !Social.FriendGrants.Has(granted, Social.FriendGrants.Island)) continue;
             var exact = Social.FriendGrants.Has(granted, Social.FriendGrants.Location);
             list.Add(new FriendPlace(user.Id, user.Avatar?.DisplayName ?? user.Username, user.Username, island, visible[island], exact ? player.X : 0, exact ? player.Z : 0, exact, Social.FriendGrants.Has(granted, Social.FriendGrants.Teleport)));
         }
