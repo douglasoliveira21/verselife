@@ -142,6 +142,7 @@ namespace LifeVerse.Unity.UI
         /// <summary>Opens the conversation with a person (or of a group) in the chat.</summary>
         public void OpenConversation(Guid id, string name, bool group)
         {
+            if (!group) { OpenPrivateConversation(id, name); return; }   // private ones have their own window, with the list, the marks and the actions
             if (Hud.Chat.Minimized) Hud.Chat.SetMinimized(false); Hud.Chat.Open(id, group, name); Hud.Chat.Focus();
         }
 
@@ -173,7 +174,8 @@ namespace LifeVerse.Unity.UI
             // someone else changed what one is in a group: the line over the name may have changed
             if (Current == Phase.Playing && type is "group_kicked" or "group_banned" or "group_dissolved" or "group_role_changed" or "group_leader_changed" or "group_request_decided") RefreshOwnGroupLabel();
             if (Current != Phase.Playing || (type != "message" && type != "group_message")) return;
-            var group = type == "group_message"; if (!Guid.TryParse(ApiContext.Field(data, group ? "groupId" : "from"), out var id) || (Guid.TryParse(ApiContext.Field(data, "from"), out var sender) && sender == _api.UserId)) return;   // what one wrote oneself opens nothing
+            var group = type == "group_message"; if (!group) return;   // a private message shows as a notice and in the conversations window; only groups keep a tab in the chat
+            if (!Guid.TryParse(ApiContext.Field(data, group ? "groupId" : "from"), out var id) || (Guid.TryParse(ApiContext.Field(data, "from"), out var sender) && sender == _api.UserId)) return;   // what one wrote oneself opens nothing
             var name = ApiContext.Field(data, group ? "groupName" : "fromName"); if (name.Length == 0 && !group) name = ApiContext.Field(data, "fromUsername");
             Hud.Chat.Arrived(id, group, name);
         }

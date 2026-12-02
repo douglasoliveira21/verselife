@@ -13,6 +13,33 @@ public sealed class SocialMessage
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset? DeletedAt { get; set; }
     public DateTimeOffset? ReadAt { get; set; }
+    /// <summary>When it reached the other person (they were connected, or opened the conversation). Null: not yet.</summary>
+    public DateTimeOffset? DeliveredAt { get; set; }
+    /// <summary>When the sender last changed the text (null: never).</summary>
+    public DateTimeOffset? EditedAt { get; set; }
+    /// <summary>The message this one answers (in the same conversation), or null.</summary>
+    public Guid? ReplyToMessageId { get; set; }
+}
+
+/// <summary>What one person keeps about one private conversation: pinned at the top, archived (out of the main list until something new arrives) or silenced.</summary>
+public sealed class ConversationSetting
+{
+    public Guid Id { get; set; }
+    public Guid OwnerUserId { get; set; }
+    public Guid OtherUserId { get; set; }
+    public bool Pinned { get; set; }
+    public bool Archived { get; set; }
+    public bool Muted { get; set; }
+    public DateTimeOffset UpdatedAt { get; set; }
+}
+
+/// <summary>"Excluir para mim": the message stays for the other person and is only hidden from this one.</summary>
+public sealed class MessageHide
+{
+    public Guid Id { get; set; }
+    public Guid UserId { get; set; }
+    public Guid MessageId { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
 }
 
 public sealed class Friendship

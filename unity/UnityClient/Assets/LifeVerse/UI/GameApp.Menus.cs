@@ -91,7 +91,7 @@ namespace LifeVerse.Unity.UI
             });
             Hud.AddMenu("Comunicar", new List<MenuEntry>
             {
-                Do("co.conversations", "Conversas", "chat-dots", () => ToggleSocial("Mensagens")).Keys(Key.T).Mark(() => Hud.IsOpen("social")),
+                Do("co.conversations", "Conversas", "chat-dots", () => Hud.Toggle("conversations", () => new ConversationsWindow(Context))).Keys(Key.T).Mark(() => Hud.IsOpen("conversations")),
                 Do("co.local", "Conversa local", "chat", () => Hud.Chat.Focus()).Keys(Key.H),
                 Do("co.speak", "Falar", "mic", ToggleVoice).Mark(() => Voice != null && Voice.Locked).GreyWhen(VoiceProblem),
                 Do("co.microphone", "Microfone…", "mic", () => ShowWindow("microphone", MicrophoneWindow)),
@@ -299,6 +299,12 @@ namespace LifeVerse.Unity.UI
         }
 
         // ---- Comunicar ----
+
+        /// <summary>Opens the private conversations on the one with a person.</summary>
+        public ConversationsWindow OpenPrivateConversation(Guid id, string name)
+        {
+            var window = Hud.Show("conversations", () => new ConversationsWindow(Context)) as ConversationsWindow; window?.Talk(id, name); return window;
+        }
 
         private void ToggleSocial(string tab)
         {

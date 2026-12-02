@@ -15,37 +15,31 @@ namespace LifeVerse.Unity.UI
     public sealed class SocialWindow : FloatingWindow
     {
         private readonly ApiContext _c; private readonly Dictionary<string, VisualElement> _tabs = new Dictionary<string, VisualElement>(); private readonly Dictionary<string, Button> _buttons = new Dictionary<string, Button>();
-        private readonly ScrollView _friends, _requests, _groups, _log; private readonly TextField _chatInput, _addId; private readonly Label _talkingTo, _status;
-        private Guid _with;
+        private readonly ScrollView _friends, _requests, _groups; private readonly TextField _addId; private readonly Label _status;
         public string CurrentTab { get; private set; }
         public ConversationPane IslandChat { get; }
-        public Guid Conversation => _with;
-        public int LiveMessages { get; private set; }
         public int FriendCount => FriendsShown;
-        public int MessageCount => _log.contentContainer.childCount;
 
         public SocialWindow(ApiContext context) : base(context.Ui, "social", "Social", 440f, 590f, new Vector2(460, 90))
         {
             _c = context; var bar = UiKit.Row(); bar.style.marginBottom = 6;
-            foreach (var name in new[] { "Amigos", "Pedidos", "Mensagens", "Grupos", "Ilha" }) { var captured = name; var button = UiKit.Button(name, () => Show(captured)); _buttons[name] = button; bar.AddToClassList("lv-tabs"); bar.Add(button); var tab = new VisualElement(); tab.style.flexGrow = 1; tab.style.display = DisplayStyle.None; _tabs[name] = tab; }
+            foreach (var name in new[] { "Amigos", "Pedidos", "Grupos", "Ilha" }) { var captured = name; var button = UiKit.Button(name, () => Show(captured)); _buttons[name] = button; bar.AddToClassList("lv-tabs"); bar.Add(button); var tab = new VisualElement(); tab.style.flexGrow = 1; tab.style.display = DisplayStyle.None; _tabs[name] = tab; }
             Body.Add(bar); _status = UiKit.Text("", "lv-small", "lv-muted"); Body.Add(_status);
             _friends = new ScrollView(); _friends.style.flexGrow = 1; _addId = UiKit.Field("Pedir amizade (identificador da pessoa)", false, 40); var ask = UiKit.Button("Pedir amizade", AskFriend); _tabs["Amigos"].Add(_friends); _tabs["Amigos"].Add(_addId); _tabs["Amigos"].Add(ask);
             _requests = new ScrollView(); _requests.style.flexGrow = 1; _tabs["Pedidos"].Add(_requests);
-            _talkingTo = UiKit.Text("Escolha um amigo na aba Amigos.", "lv-muted"); _log = new ScrollView(); _log.style.flexGrow = 1; _chatInput = UiKit.Field("", false, 600); _chatInput.RegisterCallback<KeyDownEvent>(e => { if (e.keyCode == KeyCode.Return || e.keyCode == KeyCode.KeypadEnter) SendMessage(); }, TrickleDown.TrickleDown);
-            _tabs["Mensagens"].Add(_talkingTo); _tabs["Mensagens"].Add(_log); _tabs["Mensagens"].Add(_chatInput);
             _groups = new ScrollView(); _groups.style.flexGrow = 1; _tabs["Grupos"].Add(_groups);
             IslandChat = new ConversationPane(context, () => "/api/v1/social/messages?channel=local&page=1&pageSize=50", text => JsonSerializer.Serialize(new { content = text, islandId = context.CurrentIsland(), clientMessageId = Guid.NewGuid().ToString("N") }));
             _tabs["Ilha"].Add(UiKit.Text("As mensagens da ilha na plataforma (o histórico fica guardado; o chat ao vivo é o da barra de baixo).", "lv-muted", "lv-small")); _tabs["Ilha"].Add(IslandChat);
             foreach (var tab in _tabs.Values) Body.Add(tab);
             Show("Amigos");
             // live: a message from the person on screen shows at once; a new or accepted friendship refreshes the lists
-            _c.FollowWhileShown(this, (type, data) => { if (type == "message" && _with != Guid.Empty && ApiContext.Field(data, "from") == _with.ToString()) { LiveMessages++; LoadMessages(); } else if (type == "friend_request" || type == "friend_declined") LoadRequests(); else if (type == "friend_accepted") { LoadFriends(); LoadRequests(); } });
+            _c.FollowWhileShown(this, (type, data) => { if (type == "friend_request" || type == "friend_declined") LoadRequests(); else if (type == "friend_accepted") { LoadFriends(); LoadRequests(); } });
         }
 
         public void Show(string tab)
         {
             CurrentTab = tab; foreach (var pair in _tabs) pair.Value.style.display = pair.Key == tab ? DisplayStyle.Flex : DisplayStyle.None; foreach (var pair in _buttons) pair.Value.EnableInClassList("lv-btn-selected", pair.Key == tab);
-            if (tab == "Amigos") LoadFriends(); else if (tab == "Pedidos") LoadRequests(); else if (tab == "Mensagens") LoadMessages(); else LoadGroups();
+            if (tab == "Amigos") LoadFriends(); else if (tab == "Pedidos") LoadRequests(); else LoadGroups();
         }
 
         private void Say(string text, bool error = false) { _status.text = text; _status.EnableInClassList("lv-bad", error); }
@@ -137,32 +131,8 @@ namespace LifeVerse.Unity.UI
         /// <summary>Takes back a request that was sent and not answered.</summary>
         public void CancelRequest(Guid id) => Call("DELETE", "/api/v1/social/friends/requests/" + id, null, (s, _) => { if (s >= 200 && s < 300) { _c.Notices.Show("Pedido cancelado.", NoticeKind.Info); LoadRequests(); } else Say(UiTasks.Explain(s), true); });
 
-        /// <summary>Opens the conversation with a friend.</summary>
-        public void Talk(Guid id, string name) { _with = id; _talkingTo.text = "Conversa com " + name; Show("Mensagens"); }
-
-        public void LoadMessages()
-        {
-            _log.Clear(); if (_with == Guid.Empty) return;
-            Call("GET", "/api/v1/social/messages?channel=private&conversationWith=" + _with + "&page=1&pageSize=50", null, (status, body) =>
-            {
-                _log.Clear(); if (status != 200) { Say(UiTasks.Explain(status), true); return; }
-                var mine = _c.Api.UserId;
-                foreach (var row in Json.Rows(body).OrderBy(r => r.Text("createdAt")))
-                {
-                    var fromMe = Guid.TryParse(row.Text("senderUserId"), out var sender) && sender == mine; var line = UiKit.Text((fromMe ? "Você: " : "") + row.Text("content"), fromMe ? "lv-accent" : "lv-bold"); line.style.whiteSpace = WhiteSpace.Normal; line.style.marginBottom = 3; _log.Add(line);
-                }
-                _log.schedule.Execute(() => _log.scrollOffset = new Vector2(0, float.MaxValue / 2f)).StartingIn(30);
-            });
-        }
-
-        public bool SendMessage()
-        {
-            var text = ChatPanel.Clean(_chatInput.value); if (text == null || _with == Guid.Empty) return false;
-            Call("POST", "/api/v1/social/messages", JsonSerializer.Serialize(new { content = text, recipientUserId = _with, clientMessageId = Guid.NewGuid().ToString("N") }), (status, _) => { if (status >= 200 && status < 300) { _chatInput.value = ""; LoadMessages(); } else Say(UiTasks.Explain(status), true); });
-            return true;
-        }
-
-        public TextField MessageField => _chatInput;
+        /// <summary>Opens the conversation with a friend (in the conversations window).</summary>
+        public void Talk(Guid id, string name) => _c.OpenConversation?.Invoke(id, name, false);
 
         public void LoadGroups() => Call("GET", "/api/v1/social/groups", null, (status, body) =>
         {

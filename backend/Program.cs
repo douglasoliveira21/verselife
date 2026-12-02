@@ -199,6 +199,7 @@ app.MapAssetEndpoints();
 app.MapBuildPackageEndpoints();
 app.MapTextItemEndpoints();
 app.MapFriendBookEndpoints();
+app.MapConversationEndpoints();
 app.MapBuildLimitEndpoints();
 app.MapScriptingEndpoints();
 app.MapScriptPayouts();
