@@ -32,8 +32,8 @@ namespace LifeVerse.Unity.UI
             if (string.IsNullOrEmpty(text)) { if (_updateBanner != null) _updateBanner.style.display = DisplayStyle.None; return; }
             if (_updateBanner == null)
             {
-                _updateBanner = UiKit.Glass(); _updateBanner.name = "update"; _updateBanner.style.width = 440; _updateBanner.style.marginTop = 18; _updateText = UiKit.Text("", "lv-small"); _updateText.style.whiteSpace = WhiteSpace.Normal; _updateBanner.Add(_updateText);
-                _updateButton = UiKit.Button("Baixar a nova versão", () => download?.Invoke(), "lv-btn-primary"); _updateBanner.Add(_updateButton); _installButton = UiKit.Button("Atualizar agora", () => InstallRequested?.Invoke()); _installButton.style.display = DisplayStyle.None; _updateBanner.Add(_installButton); _stage.Add(_updateBanner);
+                _updateBanner = UiKit.Glass(); _updateBanner.name = "update"; _updateBanner.style.width = 440; _updateBanner.style.marginTop = 12; _updateText = UiKit.Text("", "lv-small"); _updateText.style.whiteSpace = WhiteSpace.Normal; _updateBanner.Add(_updateText);
+                _updateButton = UiKit.Button("Baixar a nova versão", () => download?.Invoke(), "lv-btn-primary"); _updateBanner.Add(_updateButton); _installButton = UiKit.Button("Atualizar agora", () => InstallRequested?.Invoke()); _installButton.style.display = DisplayStyle.None; _updateBanner.Add(_installButton); _stage.Insert(_stage.IndexOf(_dock), _updateBanner);
             }
             _updateBanner.style.display = DisplayStyle.Flex; _updateText.text = text; _updateText.EnableInClassList("lv-bad", required); _updateButton.style.display = canDownload ? DisplayStyle.Flex : DisplayStyle.None; _updateButton.clickable = new Clickable(() => download?.Invoke());
         }
@@ -44,19 +44,22 @@ namespace LifeVerse.Unity.UI
             // the panoramic picture of the Godot client, covering the window without stretching, under a light veil that keeps the words readable
             Background = Resources.Load<Texture2D>("LifeVerse/Login/background");
             if (Background != null) { style.backgroundImage = Background; style.backgroundSize = new BackgroundSize(BackgroundSizeType.Cover); style.backgroundPositionX = new BackgroundPosition(BackgroundPositionKeyword.Center); style.backgroundPositionY = new BackgroundPosition(BackgroundPositionKeyword.Center); }
-            var veil = new VisualElement { name = "veil", pickingMode = PickingMode.Ignore }; veil.style.position = Position.Absolute; veil.style.left = veil.style.top = veil.style.right = veil.style.bottom = 0; veil.style.backgroundColor = new Color(.03f, .05f, .09f, .22f); Add(veil);
+            var veil = new VisualElement { name = "veil", pickingMode = PickingMode.Ignore }; veil.style.position = Position.Absolute; veil.style.left = veil.style.top = veil.style.right = veil.style.bottom = 0; veil.style.backgroundColor = new Color(.97f, .93f, .86f, .16f); Add(veil);
             Lights = new LoginLightShow { Still = settings.ReduceMotion }; Add(Lights);
             // the middle: the name of the game (and, when there is one, the notice of a new version)
             _stage = new VisualElement { name = "login-stage", pickingMode = PickingMode.Ignore }; _stage.style.flexGrow = 1; _stage.style.flexShrink = 1; _stage.style.minHeight = 0; _stage.style.alignItems = Align.Center; _stage.style.justifyContent = Justify.Center; Add(_stage);
-            var logo = UiKit.Text("LifeVerse", "lv-brand"); _stage.Add(logo);
-            _stage.Add(UiKit.Text("Um mundo para viver, criar e se encontrar", "lv-slogan"));
-            // the bar to enter
-            _dock = new VisualElement { name = "login-dock" }; _dock.AddToClassList("lv-login-dock"); Add(_dock);
+            // the logo of the game (the wordmark), and the name as text when the picture is missing
+            Logo = Resources.Load<Texture2D>("LifeVerse/Login/logo");
+            if (Logo != null) { var logo = new Image { image = Logo, scaleMode = ScaleMode.ScaleToFit, name = "logo", pickingMode = PickingMode.Ignore }; logo.AddToClassList("lv-login-logo"); _stage.Add(logo); }
+            else _stage.Add(UiKit.Text("LifeVerse", "lv-brand"));
+            var slogan = UiKit.Text("Um mundo para viver, criar e se encontrar", "lv-login-slogan"); _stage.Add(slogan);
+            // the card to enter, in the middle under the logo
+            _dock = new VisualElement { name = "login-dock" }; _dock.AddToClassList("lv-login-dock"); _stage.Add(_dock);
             _title = UiKit.Text("Entrar", "lv-title-text", "lv-accent"); _title.style.unityTextAlign = TextAnchor.MiddleCenter; _title.style.marginBottom = 4; _dock.Add(_title);
             var fields = new VisualElement { name = "login-fields" }; fields.AddToClassList("lv-login-fields"); _dock.Add(fields);
-            VisualElement Column(float width, params VisualElement[] children) { var column = new VisualElement(); column.AddToClassList("lv-login-column"); column.style.width = width; foreach (var child in children) column.Add(child); fields.Add(column); return column; }
+            VisualElement Column(float width, params VisualElement[] children) { var column = new VisualElement(); column.AddToClassList("lv-login-column"); foreach (var child in children) if (child != null) column.Add(child); fields.Add(column); return column; }
             // every column is a field with one line under it, so the fields stay level
-            VisualElement Under(VisualElement child) { var line = new VisualElement(); line.style.height = 28; line.style.justifyContent = Justify.Center; if (child != null) line.Add(child); return line; }
+            VisualElement Under(VisualElement child) { if (child == null) return null; var line = new VisualElement(); line.style.minHeight = 22; line.style.marginTop = 2; line.style.justifyContent = Justify.Center; line.Add(child); return line; }
             User = UiKit.Field("Usuário ou e-mail", false, 64, settings.LastLogin); User.name = "user";
             Remember = UiKit.Check("Lembrar usuário", settings.LastLogin.Length > 0, _ => { }); Remember.name = "remember";
             Column(180f, User, Under(Remember));
@@ -68,7 +71,7 @@ namespace LifeVerse.Unity.UI
             Column(232f, Islands, Under(null));
             Island = UiKit.Field("Código da ilha (opcional)", false, 64, settings.LastIsland); Island.name = "island"; Island.tooltip = "Em branco, o servidor escolhe: onde você parou ou a ilha de boas-vindas.";
             Column(168f, Island, Under(null));
-            Enter = UiKit.Button("Entrar", Submit, "lv-btn-primary"); Enter.name = "enter"; Enter.AddToClassList("lv-login-enter"); Enter.style.marginTop = 17; Enter.style.marginLeft = Enter.style.marginRight = 0;
+            Enter = UiKit.Button("Entrar", Submit, "lv-btn-primary"); Enter.name = "enter"; Enter.AddToClassList("lv-login-enter"); Enter.style.marginTop = 6; Enter.style.marginLeft = Enter.style.marginRight = 0;
             Switch = UiKit.Button("Criar uma conta", ToggleMode, "lv-btn-flat"); Switch.name = "switch"; Switch.AddToClassList("lv-small");
             Column(172f, Enter, Under(Switch));
             Status = UiKit.Text("", "lv-small"); Status.name = "status"; Status.style.minHeight = 18; Status.style.whiteSpace = WhiteSpace.Normal; Status.style.unityTextAlign = TextAnchor.MiddleCenter; _dock.Add(Status);
@@ -90,7 +93,7 @@ namespace LifeVerse.Unity.UI
         public readonly Toggle RememberPassword; public readonly LoginLightShow Lights;
         /// <summary>Fills the form with what "Lembrar senha" kept.</summary>
         public void FillSaved(string login, string password) { User.value = login; Password.value = password; Remember.value = true; RememberPassword.value = true; }
-        public readonly Texture2D Background; public readonly Label ServerState, News; public readonly Button Forgot, Music; public event Action MusicToggled;
+        public readonly Texture2D Background, Logo; public readonly Label ServerState, News; public readonly Button Forgot, Music; public event Action MusicToggled;
         public enum Servers { Checking, Online, Offline }
         public Servers ServersNow { get; private set; }
 
