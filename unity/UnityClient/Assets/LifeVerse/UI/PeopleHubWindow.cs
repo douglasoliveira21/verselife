@@ -28,7 +28,20 @@ namespace LifeVerse.Unity.UI
             : base(context, "people", "Pessoas", Sections, 620f, 460f, new Vector2(380, 110), 170f)
         {
             _nearby = nearby; _recent = recent; _actions = actions; _goTo = goTo; Show("perto");
-            Body.schedule.Execute(() => { if (Body.panel != null && Section == "perto") Fill("perto"); }).Every(1500);
+            Body.schedule.Execute(Refresh).Every(1500);
+        }
+
+        private string _shown = "";
+
+        /// <summary>Who is around and how far, as one text: the page is redrawn only when this changes.</summary>
+        public static string Signature(IEnumerable<(string Name, float Distance)> people) => string.Join("|", (people ?? Enumerable.Empty<(string Name, float Distance)>()).OrderBy(p => p.Distance).Select(p => p.Name + "@" + Distance(p.Distance)));
+
+        /// <summary>Redraws "Perto de você" when someone came, left or changed distance (clearing the page first, keeping the scroll); nothing happens while it looks the same.</summary>
+        public void Refresh()
+        {
+            if (Body.panel == null || Section != "perto") return;
+            var signature = Signature(_nearby?.Invoke()); if (signature == _shown) return;
+            var scroll = _page.scrollOffset; Reset(); Fill("perto"); _page.scrollOffset = scroll;
         }
 
         protected override void Fill(string section)
@@ -56,7 +69,7 @@ namespace LifeVerse.Unity.UI
 
         private void Nearby()
         {
-            var people = (_nearby?.Invoke() ?? Enumerable.Empty<(string, float)>()).OrderBy(p => p.Item2).ToList(); _names.Clear(); _names.AddRange(people.Select(p => p.Item1)); NearbyCount = people.Count;
+            var people = (_nearby?.Invoke() ?? Enumerable.Empty<(string, float)>()).OrderBy(p => p.Item2).ToList(); _shown = Signature(people); _names.Clear(); _names.AddRange(people.Select(p => p.Item1)); NearbyCount = people.Count;
             Title("Pessoas perto de você (" + people.Count + ")");
             if (people.Count == 0) { Line("Ninguém por perto agora.", "lv-muted"); return; }
             foreach (var (name, distance) in people) PersonRow(name, Distance(distance));

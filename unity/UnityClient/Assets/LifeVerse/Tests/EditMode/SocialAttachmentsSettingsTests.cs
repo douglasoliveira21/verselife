@@ -22,6 +22,15 @@ namespace LifeVerse.Unity.Tests.EditMode
         }
 
         [Test]
+        public void TheNearbyListIsRedrawnOnlyWhenSomethingChanged()
+        {
+            var a = PeopleHubWindow.Signature(new[] { ("Ana", 12.4f), ("Bia", 3f) }); var same = PeopleHubWindow.Signature(new[] { ("Bia", 3.2f), ("Ana", 12.1f) });
+            Assert.AreEqual(a, same);   // order and fractions of a metre do not count
+            Assert.AreNotEqual(a, PeopleHubWindow.Signature(new[] { ("Ana", 12.4f) })); Assert.AreNotEqual(a, PeopleHubWindow.Signature(new[] { ("Ana", 30f), ("Bia", 3f) }));
+            Assert.AreEqual("", PeopleHubWindow.Signature(null));
+        }
+
+        [Test]
         public void TheServerSaysWhereToArrive()
         {
             var a = Arrival.Read("{\"allowed\":true,\"reason\":null,\"x\":10.5,\"z\":-3,\"parcelId\":null,\"parcelName\":\"Praia\",\"forced\":true}");
