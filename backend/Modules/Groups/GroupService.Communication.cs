@@ -7,6 +7,7 @@ namespace LifeVerse.Api.Modules.Groups;
 public sealed record AnnouncementRequest(string? Title, string? Body, bool? Pinned, DateTimeOffset? ExpiresAt = null, string? AttachmentUrl = null);
 public sealed record GroupEventRequest(string? Name, string? Description, Guid? IslandId, DateTimeOffset? StartsAt, DateTimeOffset? EndsAt, int? Capacity);
 public sealed record ChatRequest(string? Content, string? ClientMessageId);
+public sealed record ChatSettingsRequest(string? Mode, int? Minutes);
 public sealed record ReadRequest(Guid[]? Ids, Guid? GroupId);
 public sealed record MutedRequest(bool Muted);
 public sealed record FavoriteRequest(bool Favorite);
@@ -17,7 +18,7 @@ public sealed record FavoriteRequest(bool Favorite);
 /// </summary>
 public static partial class GroupService
 {
-    public sealed record ChatItem(Guid Id, Guid UserId, string Username, string Content, DateTimeOffset At);
+    public sealed record ChatItem(Guid Id, Guid UserId, string Username, string Content, DateTimeOffset At, bool Pinned = false);
     public sealed record AnnouncementItem(Guid Id, string Title, string Body, bool Pinned, Guid AuthorUserId, string Author, DateTimeOffset At, DateTimeOffset? EditedAt, DateTimeOffset? ExpiresAt = null, string AttachmentUrl = "");
     public sealed record EventItem(Guid Id, string Name, string Description, Guid IslandId, string IslandName, DateTimeOffset StartsAt, DateTimeOffset EndsAt, int Capacity, int Attending, bool Joined, Guid OrganizerUserId, string Organizer);
     public sealed record NotificationItem(Guid Id, Guid GroupId, string GroupName, string Type, string Title, string Body, DateTimeOffset At, bool Read);
@@ -50,6 +51,9 @@ public static partial class GroupService
     {
         var (ctx, error) = await MemberAsync(db, me, groupId, now, ct); if (error is not null) return error;
         if (ctx!.Member!.MutedUntil is { } until && until > now) return GroupResult.Fail("muted", new { until });
+        var mode = EffectiveChatMode(ctx.Group, now);
+        if (mode == ChatLocked) return GroupResult.Fail("chat_locked", new { until = ctx.Group.ChatLockedUntil });
+        if (mode == ChatStaff && !CanWriteWhenRestricted(ctx.Actor)) return GroupResult.Fail("chat_staff_only");
         var text = CleanText(content, newLines: false);
         if (text.Length == 0 || text.Length > GroupRules.MaxChatLength || clientMessageId?.Length > 96) return GroupResult.Fail("bad_message");
         if (clientMessageId is not null)
@@ -63,7 +67,9 @@ public static partial class GroupService
         db.SocialMessages.Add(message);
         var saved = await SaveAsync(db, ct, new { id = message.Id, at = now }); if (!saved.Ok) return saved;
         var username = (await NamesAsync(db, [me], ct)).GetValueOrDefault(me, "?");
+        var apart = await ApartFromAsync(db, me, ct); // those who blocked the sender (or were blocked by them) or silenced them hear nothing of it
         var listeners = await db.GroupMembers.AsNoTracking().Where(m => m.GroupId == groupId && m.UserId != me && !m.NotificationsMuted).Select(m => m.UserId).ToListAsync(ct);
+        listeners = listeners.Where(u => !apart.Contains(u)).ToList();
         foreach (var user in listeners) await TellAsync(notify, user, "group_message", new { groupId, groupName = ctx.Group.Name, id = message.Id, userId = me, username, content = text, at = now });
         return saved;
     }
@@ -72,10 +78,11 @@ public static partial class GroupService
     {
         var (_, error) = await MemberAsync(db, me, groupId, now, ct); if (error is not null) return error;
         var query = db.SocialMessages.AsNoTracking().Where(m => m.Channel == "group" && m.GroupId == groupId && m.DeletedAt == null);
+        var hidden = await ApartFromAsync(db, me, ct); if (hidden.Count > 0) query = query.Where(m => !hidden.Contains(m.SenderUserId));
         if (before is { } b) query = query.Where(m => m.CreatedAt < b);
         var list = await query.OrderByDescending(m => m.CreatedAt).Take(Math.Clamp(take, 1, 100)).ToListAsync(ct);
         var names = await NamesAsync(db, list.Select(m => m.SenderUserId), ct);
-        return GroupResult.Done(list.OrderBy(m => m.CreatedAt).Select(m => new ChatItem(m.Id, m.SenderUserId, names.GetValueOrDefault(m.SenderUserId, "?"), m.Content, m.CreatedAt)).ToList());
+        return GroupResult.Done(list.OrderBy(m => m.CreatedAt).Select(m => new ChatItem(m.Id, m.SenderUserId, names.GetValueOrDefault(m.SenderUserId, "?"), m.Content, m.CreatedAt, m.PinnedAt != null)).ToList());
     }
 
     /// <summary>People delete their own messages; a leader with the permission deletes those of someone below them.</summary>
@@ -93,6 +100,86 @@ public static partial class GroupService
         }
         message.DeletedAt = now;
         return await SaveAsync(db, ct);
+    }
+
+    // ---- who may write, pinned messages and who is here -------------------------------------------------------------------------------------------
+
+    public const string ChatOpen = "open", ChatStaff = "staff", ChatLocked = "locked";
+    public static readonly string[] ChatModes = [ChatOpen, ChatStaff, ChatLocked];
+    public const int MaxLockMinutes = 7 * 24 * 60;
+
+    /// <summary>The mode the chat is in now: a lock with an end that has passed is an open chat again.</summary>
+    public static string EffectiveChatMode(SocialGroup group, DateTimeOffset now) => group.ChatMode == ChatLocked && group.ChatLockedUntil is { } end && end <= now ? ChatOpen : ChatModes.Contains(group.ChatMode) ? group.ChatMode : ChatOpen;
+
+    /// <summary>In a restricted chat only the leader and those who moderate the chat or publish announcements write.</summary>
+    public static bool CanWriteWhenRestricted(RoleView? actor) => actor is not null && (actor.IsLeader || GroupRules.Has(actor, GroupPermissions.ModerateChat) || GroupRules.Has(actor, GroupPermissions.Announce));
+
+    /// <summary>The people this person does not see in a group chat and who do not see them: blocks both ways, and those they silenced.</summary>
+    private static async Task<HashSet<Guid>> ApartFromAsync(LifeVerseDbContext db, Guid me, CancellationToken ct)
+    {
+        var set = new HashSet<Guid>();
+        foreach (var b in await db.UserBlocks.AsNoTracking().Where(x => x.UserId == me || x.BlockedUserId == me).Select(x => new { x.UserId, x.BlockedUserId }).ToListAsync(ct)) set.Add(b.UserId == me ? b.BlockedUserId : b.UserId);
+        foreach (var m in await db.UserMutes.AsNoTracking().Where(x => x.UserId == me || x.MutedUserId == me).Select(x => new { x.UserId, x.MutedUserId }).ToListAsync(ct)) set.Add(m.UserId == me ? m.MutedUserId : m.UserId);
+        return set;
+    }
+
+    /// <summary>What the chat tab needs beyond the messages: the mode, whether this person may write, whether they moderate, and the pinned messages.</summary>
+    public static async Task<GroupResult> ChatInfoAsync(LifeVerseDbContext db, Guid me, Guid groupId, DateTimeOffset now, CancellationToken ct)
+    {
+        var (ctx, error) = await MemberAsync(db, me, groupId, now, ct); if (error is not null) return error;
+        var mode = EffectiveChatMode(ctx!.Group, now); var muted = ctx.Member!.MutedUntil is { } until && until > now;
+        var canWrite = !muted && (mode == ChatOpen || mode == ChatStaff && CanWriteWhenRestricted(ctx.Actor));
+        var hidden = await ApartFromAsync(db, me, ct);
+        var pinned = await db.SocialMessages.AsNoTracking().Where(m => m.Channel == "group" && m.GroupId == groupId && m.DeletedAt == null && m.PinnedAt != null && !hidden.Contains(m.SenderUserId)).OrderByDescending(m => m.PinnedAt).Take(GroupRules.MaxPinned).ToListAsync(ct);
+        var names = await NamesAsync(db, pinned.Select(m => m.SenderUserId), ct);
+        return GroupResult.Done(new
+        {
+            mode, lockedUntil = mode == ChatLocked ? ctx.Group.ChatLockedUntil : null, canWrite, mutedUntil = muted ? ctx.Member.MutedUntil : null, canModerate = ctx.Actor is not null && GroupRules.Has(ctx.Actor, GroupPermissions.ModerateChat), pinLimit = GroupRules.MaxPinned,
+            pinned = pinned.Select(m => new ChatItem(m.Id, m.SenderUserId, names.GetValueOrDefault(m.SenderUserId, "?"), m.Content, m.CreatedAt, true)).ToList(),
+        });
+    }
+
+    /// <summary>Opens, restricts or locks the chat (for some minutes, or until it is opened again). Needs the permission to moderate the chat.</summary>
+    public static async Task<GroupResult> SetChatModeAsync(LifeVerseDbContext db, Guid me, Guid groupId, string? mode, int? minutes, DateTimeOffset now, GroupNotifier? notify, CancellationToken ct)
+    {
+        var (ctx, error) = await MemberAsync(db, me, groupId, now, ct); if (error is not null) return error;
+        if (ctx!.Actor is null || !GroupRules.Has(ctx.Actor, GroupPermissions.ModerateChat)) return GroupResult.Fail("forbidden");
+        if (mode is null || !ChatModes.Contains(mode)) return GroupResult.Fail("bad_mode");
+        if (minutes is { } m && (m < 1 || m > MaxLockMinutes || mode != ChatLocked)) return GroupResult.Fail("bad_minutes");
+        ctx.Group.ChatMode = mode; ctx.Group.ChatLockedUntil = mode == ChatLocked && minutes is { } lockFor ? now.AddMinutes(lockFor) : null; ctx.Group.UpdatedAt = now;
+        Log(db, groupId, me, "chat_mode", null, new { mode, minutes }, now);
+        var saved = await SaveAsync(db, ct, new { mode, lockedUntil = ctx.Group.ChatLockedUntil }); if (!saved.Ok) return saved;
+        foreach (var user in await db.GroupMembers.AsNoTracking().Where(x => x.GroupId == groupId && x.UserId != me && !x.NotificationsMuted).Select(x => x.UserId).ToListAsync(ct)) await TellAsync(notify, user, "group_chat_mode", new { groupId, groupName = ctx.Group.Name, mode, until = ctx.Group.ChatLockedUntil });
+        return saved;
+    }
+
+    /// <summary>Pins a message at the top of the chat (at most three), or takes it off. Needs the permission to moderate the chat.</summary>
+    public static async Task<GroupResult> PinChatMessageAsync(LifeVerseDbContext db, Guid me, Guid groupId, Guid messageId, bool pin, DateTimeOffset now, CancellationToken ct)
+    {
+        var (ctx, error) = await MemberAsync(db, me, groupId, now, ct); if (error is not null) return error;
+        if (ctx!.Actor is null || !GroupRules.Has(ctx.Actor, GroupPermissions.ModerateChat)) return GroupResult.Fail("forbidden");
+        var message = await db.SocialMessages.SingleOrDefaultAsync(m => m.Id == messageId && m.Channel == "group" && m.GroupId == groupId && m.DeletedAt == null, ct); if (message is null) return GroupResult.Fail("not_found");
+        if (pin == (message.PinnedAt != null)) return GroupResult.Done();
+        if (pin && await db.SocialMessages.CountAsync(m => m.Channel == "group" && m.GroupId == groupId && m.DeletedAt == null && m.PinnedAt != null, ct) >= GroupRules.MaxPinned) return GroupResult.Fail("too_many_pinned");
+        message.PinnedAt = pin ? now : null; Log(db, groupId, me, pin ? "message_pinned" : "message_unpinned", message.SenderUserId, new { messageId }, now);
+        return await SaveAsync(db, ct);
+    }
+
+    public sealed record OnlineMember(Guid UserId, string Username, string DisplayName, string Status, string RoleName);
+
+    /// <summary>The members who are here now (online, away or busy), as far as each lets this person see: their own privacy choice and, for friends, what they granted.</summary>
+    public static async Task<GroupResult> OnlineAsync(LifeVerseDbContext db, Guid me, Guid groupId, DateTimeOffset now, CancellationToken ct)
+    {
+        var (ctx, error) = await MemberAsync(db, me, groupId, now, ct); if (error is not null) return error;
+        var members = await db.GroupMembers.AsNoTracking().Where(m => m.GroupId == groupId).ToListAsync(ct); var ids = members.Select(m => m.UserId).ToList();
+        var users = await db.Users.AsNoTracking().Where(u => ids.Contains(u.Id) && u.DeletedAt == null && (u.PresenceStatus == "online" || u.PresenceStatus == "away" || u.PresenceStatus == "busy")).Select(u => new { u.Id, u.Username, DisplayName = u.Avatar == null ? null : u.Avatar.DisplayName, u.PresenceStatus, u.PrivacyJson }).Take(300).ToListAsync(ct);
+        var result = new List<OnlineMember>();
+        foreach (var user in users)
+        {
+            if (user.Id != me && (!await Users.PrivacyChoices.AllowsAsync(db, Users.PrivacyChoices.Read(user.PrivacyJson).OnlineVisibility, user.Id, me, ct) || !await Social.FriendBook.AllowsAsync(db, user.Id, me, Social.FriendGrants.Online, ct))) continue;
+            var member = members.First(m => m.UserId == user.Id); result.Add(new OnlineMember(user.Id, user.Username, user.DisplayName ?? user.Username, user.PresenceStatus, RoleOf(member, ctx!.Roles).Name));
+        }
+        return GroupResult.Done(result.OrderBy(o => o.DisplayName, StringComparer.CurrentCultureIgnoreCase).ToList());
     }
 
     // ---- notifications ------------------------------------------------------------------------------------------------------------------------------

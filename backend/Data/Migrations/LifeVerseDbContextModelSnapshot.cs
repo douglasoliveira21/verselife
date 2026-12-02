@@ -5703,6 +5703,18 @@ namespace LifeVerse.Api.Data.Migrations
                         .HasDefaultValue("social")
                         .HasColumnName("category");
 
+                    b.Property<DateTimeOffset?>("ChatLockedUntil")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("chat_locked_until");
+
+                    b.Property<string>("ChatMode")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)")
+                        .HasDefaultValue("open")
+                        .HasColumnName("chat_mode");
+
                     b.Property<string>("ContentRating")
                         .IsRequired()
                         .ValueGeneratedOnAdd()
@@ -5878,6 +5890,10 @@ namespace LifeVerse.Api.Data.Migrations
                     b.Property<Guid?>("IslandId")
                         .HasColumnType("uuid")
                         .HasColumnName("island_id");
+
+                    b.Property<DateTimeOffset?>("PinnedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("pinned_at");
 
                     b.Property<DateTimeOffset?>("ReadAt")
                         .HasColumnType("timestamp with time zone")

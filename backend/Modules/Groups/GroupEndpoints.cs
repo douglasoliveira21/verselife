@@ -69,6 +69,11 @@ public static class GroupEndpoints
         // chat of the group
         g.MapGet("/{groupId:guid}/chat", async (Guid groupId, DateTimeOffset? before, int? take, HttpContext c, LifeVerseDbContext db, TimeProvider t, CancellationToken ct) => !Who(c, out var me) ? Results.Unauthorized() : Answer(await GroupService.ChatAsync(db, me, groupId, before, take ?? 50, t.GetUtcNow(), ct)));
         g.MapPost("/{groupId:guid}/chat", async (Guid groupId, ChatRequest r, HttpContext c, LifeVerseDbContext db, TimeProvider t, NotificationHub hub, CancellationToken ct) => !Who(c, out var me) ? Results.Unauthorized() : Answer(await GroupService.SendChatAsync(db, me, groupId, r.Content, r.ClientMessageId, t.GetUtcNow(), Push(hub, ct), ct)));
+        g.MapGet("/{groupId:guid}/chat-info", async (Guid groupId, HttpContext c, LifeVerseDbContext db, TimeProvider t, CancellationToken ct) => !Who(c, out var me) ? Results.Unauthorized() : Answer(await GroupService.ChatInfoAsync(db, me, groupId, t.GetUtcNow(), ct)));
+        g.MapPut("/{groupId:guid}/chat-settings", async (Guid groupId, ChatSettingsRequest r, HttpContext c, LifeVerseDbContext db, TimeProvider t, NotificationHub hub, CancellationToken ct) => !Who(c, out var me) ? Results.Unauthorized() : Answer(await GroupService.SetChatModeAsync(db, me, groupId, r.Mode, r.Minutes, t.GetUtcNow(), (u, type, d) => hub.NotifyAsync(u, type, d, ct), ct)));
+        g.MapPost("/{groupId:guid}/chat/{messageId:guid}/pin", async (Guid groupId, Guid messageId, HttpContext c, LifeVerseDbContext db, TimeProvider t, CancellationToken ct) => !Who(c, out var me) ? Results.Unauthorized() : Answer(await GroupService.PinChatMessageAsync(db, me, groupId, messageId, true, t.GetUtcNow(), ct)));
+        g.MapDelete("/{groupId:guid}/chat/{messageId:guid}/pin", async (Guid groupId, Guid messageId, HttpContext c, LifeVerseDbContext db, TimeProvider t, CancellationToken ct) => !Who(c, out var me) ? Results.Unauthorized() : Answer(await GroupService.PinChatMessageAsync(db, me, groupId, messageId, false, t.GetUtcNow(), ct)));
+        g.MapGet("/{groupId:guid}/online", async (Guid groupId, HttpContext c, LifeVerseDbContext db, TimeProvider t, CancellationToken ct) => !Who(c, out var me) ? Results.Unauthorized() : Answer(await GroupService.OnlineAsync(db, me, groupId, t.GetUtcNow(), ct)));
         g.MapDelete("/{groupId:guid}/chat/{messageId:guid}", async (Guid groupId, Guid messageId, HttpContext c, LifeVerseDbContext db, TimeProvider t, CancellationToken ct) => !Who(c, out var me) ? Results.Unauthorized() : Answer(await GroupService.DeleteChatMessageAsync(db, me, groupId, messageId, t.GetUtcNow(), ct)));
 
         // announcements
@@ -155,7 +160,7 @@ public static class GroupEndpoints
     {
         "not_found" => Results.NotFound(new { error = result.Error }),
         "invites_closed" => Results.Json(new { error = result.Error, message = "Essa pessoa não aceita convites de grupo de você (privacidade)." }, statusCode: 403),
-        "forbidden" or "outranked" or "cannot_grant" or "muted" or "blocked" or "friend_permission" => Results.Json(new { error = result.Error }, statusCode: 403),
+        "forbidden" or "outranked" or "cannot_grant" or "muted" or "blocked" or "friend_permission" or "chat_locked" or "chat_staff_only" => Results.Json(new { error = result.Error }, statusCode: 403),
         "rate_limited" => Results.Json(new { error = result.Error }, statusCode: 429),
         var e when e is not null && (e.StartsWith("bad_", StringComparison.Ordinal) || e is "confirmation_needed") => Results.BadRequest(new { error = e }),
         _ => Results.Conflict(new { error = result.Error, detail = result.Data })

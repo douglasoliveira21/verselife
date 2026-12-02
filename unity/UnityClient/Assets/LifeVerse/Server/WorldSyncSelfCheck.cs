@@ -900,6 +900,17 @@ namespace LifeVerse.Unity.Server
                 stub.Routes["PUT /api/v1/groups/" + picGroup] = "{}";
                 var picClub = new LifeVerse.Unity.UI.GroupProfileWindow(app.Context, picGroup); picClub.Open(); yield return Until(() => picClub.Actions.Count > 0 || picClub.Lines > 0, "o grupo abrir"); picClub.Show("configuracoes");
                 yield return Until(() => picClub.Actions.ContainsKey("Enviar uma imagem do computador…") && picClub.PicturesShown > 0, "a imagem do grupo e os botões para trocá-la: " + picClub.Status); _checks++; yield return Snap("ui-group-picture");
+                // the chat tab of the group: who may write, what is pinned, who is here, and what reaches the API
+                {
+                    var groupPinId = Guid.NewGuid(); var groupLineId = Guid.NewGuid(); var groupChatTime = DateTimeOffset.UtcNow.ToString("O");
+                    stub.Routes["GET /api/v1/groups/" + picGroup + "/chat-info"] = "{\"mode\":\"open\",\"lockedUntil\":null,\"canWrite\":true,\"mutedUntil\":null,\"canModerate\":true,\"pinLimit\":3,\"pinned\":[{\"id\":\"" + groupPinId + "\",\"userId\":\"" + Guid.NewGuid() + "\",\"username\":\"Ana\",\"content\":\"Regras fixadas\",\"at\":\"" + groupChatTime + "\",\"pinned\":true}]}";
+                    stub.Routes["GET /api/v1/groups/" + picGroup + "/chat"] = "[{\"id\":\"" + groupLineId + "\",\"userId\":\"" + Guid.NewGuid() + "\",\"username\":\"Beto\",\"content\":\"bom dia\",\"at\":\"" + groupChatTime + "\",\"pinned\":false}]";
+                    stub.Routes["GET /api/v1/groups/" + picGroup + "/online"] = "[{\"userId\":\"" + Guid.NewGuid() + "\",\"username\":\"ana\",\"displayName\":\"Ana\",\"status\":\"online\",\"roleName\":\"líder\"}]";
+                    stub.Routes["PUT /api/v1/groups/" + picGroup + "/chat-settings"] = "{}"; stub.Routes["POST /api/v1/groups/" + picGroup + "/chat"] = "{}";
+                    picClub.Show("chat"); yield return Until(() => picClub.Actions.ContainsKey("Bloquear por 15 min") && picClub.Actions.ContainsKey("Desafixar") && picClub.Actions.ContainsKey("Fixar"), "a aba do chat com a mensagem fixada e os controles de moderação: " + picClub.Status);
+                    picClub.Press("Bloquear por 15 min"); yield return Until(() => stub.ReceivedAny(b => b.Route == "PUT /api/v1/groups/" + picGroup + "/chat-settings" && b.Body.Contains("locked") && b.Body.Contains("15")), "o bloqueio do chat chegar à API");
+                    yield return Until(() => picClub.Actions.ContainsKey("Enviar"), "o chat voltar a ser mostrado"); picClub.SendChat("oi grupo"); yield return Until(() => stub.ReceivedAny(b => b.Route == "POST /api/v1/groups/" + picGroup + "/chat" && b.Body.Contains("oi grupo")), "a mensagem do grupo chegar à API"); _checks++;
+                }
                 picClub.SetImage(picAsset);
                 yield return Until(() => stub.ReceivedAny(b => b.Route == "PUT /api/v1/groups/" + picGroup && b.Body.Contains("asset://" + picAsset) && b.Body.Contains("\"name\":\"Clube\"")), "a imagem do grupo chegar à API sem mudar o resto"); _checks++; picClub.Close();
 

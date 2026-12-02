@@ -25,7 +25,10 @@ namespace LifeVerse.Unity.UI
         public Guid Group => _group;
         private string P => "/api/v1/groups/" + _group;
 
-        public GroupProfileWindow(ApiContext context, Guid group) : base(context, "group-" + group.ToString("N").Substring(0, 8), "Grupo", Sections, 800f, 560f, new Vector2(300, 60), 150f) { _group = group; Show("geral"); }
+        public GroupProfileWindow(ApiContext context, Guid group) : base(context, "group-" + group.ToString("N").Substring(0, 8), "Grupo", Sections, 800f, 560f, new Vector2(300, 60), 150f) { _group = group; Show("geral");
+            // the chat of this group on screen follows what arrives: a message, or the chat opened, restricted or locked
+            _c.FollowWhileShown(this, (type, data) => { if ((type == "group_message" || type == "group_chat_mode") && Section == "chat" && ApiContext.Field(data, "groupId") == _group.ToString()) { if (Fields.TryGetValue("Mensagem", out var typing)) _chatDraft = typing.value; Show("chat"); } });
+        }
 
         protected override void Fill(string section) => Get(P, view =>
         {
@@ -160,13 +163,96 @@ namespace LifeVerse.Unity.UI
 
         // ---- Chat ----
 
-        private void Chat() => Get(P + "/chat?take=50", root =>
+        // ---- Chat ----
+
+        private readonly List<JsonElement> _chatOlder = new List<JsonElement>(); private string _chatDraft = ""; private bool _chatMoreAvailable = true, _keepOlder;
+        public const int ChatPage = 50;
+
+        /// <summary>The address of a page of the chat: the newest, or the ones before a moment.</summary>
+        public static string ChatPath(string group, string before) => group + "/chat?take=" + ChatPage + (string.IsNullOrEmpty(before) ? "" : "&before=" + Uri.EscapeDataString(before));
+
+        /// <summary>The line above the chat that says who may write now.</summary>
+        public static string ModeWords(string mode, string lockedUntil, bool canWrite, string mutedUntil)
         {
-            foreach (var m in Items(root)) Row(G(m, "id"), UiKit.Text(S(m, "username") + ":", "lv-bold"), UiKit.Text(S(m, "content"), "lv-small"), UiKit.Spacer(), UiKit.Text(When(Date(m, "at")), "lv-small", "lv-muted"));
-            if (Items(root).Count == 0) Line("Ninguém escreveu ainda.", "lv-small", "lv-muted");
-            if (!IsMember) return; var text = Field("Mensagem", "", GroupRules.MaxChatLength);
-            Buttons(Btn("Enviar", () => { if (text.value.Trim().Length == 0) return; Change("POST", P + "/chat", new { content = text.value.Trim(), clientMessageId = Guid.NewGuid().ToString("N") }, null, "chat"); }, "lv-btn-primary"));
-        });
+            if (mutedUntil.Length > 0) return "Você está silenciado neste grupo e não pode escrever agora.";
+            return mode switch
+            {
+                "locked" => "Chat bloqueado" + (lockedUntil.Length > 0 && DateTimeOffset.TryParse(lockedUntil, out var end) ? " até " + end.ToLocalTime().ToString("dd/MM HH:mm") : " até um moderador abrir") + ".",
+                "staff" => canWrite ? "Chat restrito: só a equipe escreve, e você está nela." : "Chat restrito: só quem modera o grupo ou publica avisos escreve.",
+                _ => "",
+            };
+        }
+
+        private void Chat()
+        {
+            if (!IsMember) { Line("Só quem é do grupo vê o chat.", "lv-small", "lv-muted"); return; }
+            if (!_keepOlder) { _chatOlder.Clear(); _chatMoreAvailable = true; } _keepOlder = false; // a reload starts from the newest again, so no gap can open between what is shown and what came after
+            Get(P + "/chat-info", info => Get(ChatPath(P, null), root => Get(P + "/online", online => DrawChat(info, Items(root), Items(online)))));
+        }
+
+        private void DrawChat(JsonElement info, List<JsonElement> newest, List<JsonElement> online)
+        {
+            ChatTop = _chatOlder.Count > 0 ? S(_chatOlder[0], "at") : newest.Count > 0 ? S(newest[0], "at") : null; if (_chatOlder.Count == 0) _chatMoreAvailable = newest.Count >= ChatPage;
+            var mode = S(info, "mode"); var canWrite = Flag(info, "canWrite"); var canModerate = Flag(info, "canModerate"); var me = _c.Api.UserId;
+            var words = ModeWords(mode, S(info, "lockedUntil"), canWrite, S(info, "mutedUntil")); if (words.Length > 0) Line(words, "lv-small", "lv-bold");
+            if (online.Count > 0) { Title("Online agora (" + online.Count + ")"); Line(string.Join(", ", online.Take(20).Select(o => S(o, "displayName"))) + (online.Count > 20 ? " e mais " + (online.Count - 20) : ""), "lv-small", "lv-muted"); }
+            if (canModerate) Buttons(Btn("Abrir o chat", () => Change("PUT", P + "/chat-settings", new { mode = "open", minutes = (int?)null }, "Chat aberto para todos.", "chat")), Btn("Só a equipe", () => Change("PUT", P + "/chat-settings", new { mode = "staff", minutes = (int?)null }, "Chat restrito à equipe.", "chat")),
+                Btn("Bloquear por 15 min", () => Change("PUT", P + "/chat-settings", new { mode = "locked", minutes = 15 }, "Chat bloqueado por 15 minutos.", "chat")), Btn("Bloquear por 1 hora", () => Change("PUT", P + "/chat-settings", new { mode = "locked", minutes = 60 }, "Chat bloqueado por 1 hora.", "chat")),
+                Btn("Bloquear até abrir", () => Change("PUT", P + "/chat-settings", new { mode = "locked", minutes = (int?)null }, "Chat bloqueado.", "chat")));
+            var pinned = Arr(info, "pinned"); if (pinned.Count > 0)
+            {
+                Title("Fixadas (" + pinned.Count + ")");
+                foreach (var m in pinned) { var id = G(m, "id"); var cells = new List<VisualElement> { UiKit.Text("📌 " + S(m, "username") + ":", "lv-bold"), UiKit.Text(S(m, "content"), "lv-small"), UiKit.Spacer() }; if (canModerate) cells.Add(Btn("Desafixar", () => Change("DELETE", P + "/chat/" + id + "/pin", null, "Mensagem desafixada.", "chat"))); Row(id, cells.ToArray()); }
+            }
+            Title("Conversa");
+            if (_chatMoreAvailable) Buttons(Btn("Mensagens anteriores", LoadOlderChat, "lv-btn-flat"));
+            foreach (var m in _chatOlder.Concat(newest)) Row(G(m, "id"), ChatCells(m, me, canModerate).ToArray());
+            if (newest.Count == 0 && _chatOlder.Count == 0) Line("Ninguém escreveu ainda.", "lv-small", "lv-muted");
+            var text = Field("Mensagem", _chatDraft, GroupRules.MaxChatLength); text.SetEnabled(canWrite); text.RegisterCallback<KeyDownEvent>(e => { if (e.keyCode == KeyCode.Return || e.keyCode == KeyCode.KeypadEnter) { SendChat(text.value); e.StopPropagation(); } }, TrickleDown.TrickleDown);
+            var send = Btn("Enviar", () => SendChat(text.value), "lv-btn-primary"); send.SetEnabled(canWrite); Buttons(send, Btn("Histórico de moderação", ModerationHistory, "lv-btn-flat"));
+        }
+
+        private List<VisualElement> ChatCells(JsonElement m, Guid me, bool canModerate)
+        {
+            var id = G(m, "id"); var author = G(m, "userId"); var mine = author == me; var name = S(m, "username");
+            var cells = new List<VisualElement> { UiKit.Text(name + ":", mine ? "lv-accent" : "lv-bold"), UiKit.Text(S(m, "content"), "lv-small"), UiKit.Spacer(), UiKit.Text(When(Date(m, "at")), "lv-small", "lv-muted") };
+            if (mine || canModerate) cells.Add(Btn("Apagar", () => Change("DELETE", P + "/chat/" + id, null, "Mensagem apagada.", "chat"), "lv-btn-flat"));
+            if (canModerate && !Flag(m, "pinned")) cells.Add(Btn("Fixar", () => Change("POST", P + "/chat/" + id + "/pin", "{}", "Mensagem fixada.", "chat"), "lv-btn-flat"));
+            if (!mine && Can(GroupPermissions.Mute)) cells.Add(Btn("Silenciar " + name, () => Change("POST", P + "/members/" + author + "/mute", new { minutes = 60, reason = "" }, name + " silenciado por 1 hora.", "chat"), "lv-btn-flat"));
+            if (!mine) cells.Add(Btn("Denunciar", () => Report(id, author, name), "lv-btn-flat"));
+            return cells;
+        }
+
+        public void SendChat(string typed)
+        {
+            var text = ChatPanel.Clean(typed); if (text == null) return; _chatDraft = "";
+            Send("POST", P + "/chat", new { content = text, clientMessageId = Guid.NewGuid().ToString("N") }, null, () => Show("chat"), GroupsHubWindow.Words);
+        }
+
+        private void LoadOlderChat()
+        {
+            var before = ChatTop; if (before == null) return;
+            Get(ChatPath(P, before), root => { var older = Items(root); _chatMoreAvailable = older.Count >= ChatPage; _chatOlder.InsertRange(0, older.Select(o => o.Clone())); _keepOlder = true; Show("chat"); });
+        }
+
+        /// <summary>The moment of the oldest message on screen (the newest page's first line), kept to ask for what came before.</summary>
+        private string ChatTop { get; set; }
+
+        public void Report(Guid message, Guid author, string name) => Send("POST", "/api/v1/social/reports", new { reportedUserId = author, messageId = message, reason = "Mensagem denunciada no chat do grupo" }, "Denúncia sobre " + name + " enviada.", null, GroupsHubWindow.Words);
+
+        private void ModerationHistory()
+        {
+            if (!Can(GroupPermissions.ViewAudit)) { Say("O histórico de moderação é de quem pode ver o histórico do grupo.", true); return; }
+            Get(P + "/audit?take=100", audit =>
+            {
+                Title("Moderação do chat"); var shown = 0;
+                foreach (var a in Items(audit).Where(a => ModerationActions.Contains(S(a, "action")))) { shown++; Line(When(Date(a, "at")) + " · " + S(a, "actor") + " · " + ActionWords(S(a, "action")) + (S(a, "target").Length > 0 ? " → " + S(a, "target") : ""), "lv-small"); }
+                if (shown == 0) Line("Nada de moderação do chat ainda.", "lv-small", "lv-muted");
+            });
+        }
+
+        public static readonly string[] ModerationActions = { "message_deleted", "member_muted", "chat_mode", "message_pinned", "message_unpinned" };
+        public static string ActionWords(string action) => action switch { "message_deleted" => "apagou uma mensagem", "member_muted" => "silenciou", "chat_mode" => "mudou quem pode escrever", "message_pinned" => "fixou uma mensagem", "message_unpinned" => "desafixou uma mensagem", _ => action };
 
         // ---- Terrenos ----
 

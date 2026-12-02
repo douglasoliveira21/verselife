@@ -19,6 +19,8 @@ public sealed class SocialMessage
     public DateTimeOffset? EditedAt { get; set; }
     /// <summary>The message this one answers (in the same conversation), or null.</summary>
     public Guid? ReplyToMessageId { get; set; }
+    /// <summary>When a group moderator pinned this message at the top of the group chat (null: not pinned).</summary>
+    public DateTimeOffset? PinnedAt { get; set; }
 }
 
 /// <summary>What one person keeps about one private conversation: pinned at the top, archived (out of the main list until something new arrives) or silenced.</summary>
@@ -129,6 +131,9 @@ public sealed class SocialGroup
     public string Rules { get; set; } = string.Empty;
     /// <summary>Who made the group. It never changes, even when the leadership is handed over (null for groups made before this was kept: the leader then).</summary>
     public Guid? FounderUserId { get; set; }
+    /// <summary>Who may write in the chat: "open" (every member), "staff" (only those who moderate or announce) or "locked" (nobody, until <see cref="ChatLockedUntil"/> or until it is opened).</summary>
+    public string ChatMode { get; set; } = "open";
+    public DateTimeOffset? ChatLockedUntil { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
     public DateTimeOffset? DeletedAt { get; set; }
