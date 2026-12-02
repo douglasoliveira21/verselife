@@ -2139,11 +2139,20 @@ namespace LifeVerse.Api.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("parent_id");
 
+                    b.Property<string>("SystemType")
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)")
+                        .HasColumnName("system_type");
+
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("OwnerUserId", "SystemType")
+                        .IsUnique()
+                        .HasFilter("system_type IS NOT NULL");
 
                     b.HasIndex("OwnerUserId", "ParentId", "Name")
                         .IsUnique()

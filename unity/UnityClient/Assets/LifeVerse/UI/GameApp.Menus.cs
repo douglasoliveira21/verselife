@@ -414,10 +414,13 @@ namespace LifeVerse.Unity.UI
         /// <summary>The person is writing (the chat, a field of a window): the keys are the text's.</summary>
         private bool TypingNow() => Hud != null && Hud.Chat != null && Hud.Chat.Typing || Ui != null && Ui.Root != null && Ui.Root.panel != null && Ui.Root.panel.focusController != null && Ui.Root.panel.focusController.focusedElement is TextField;
 
+        private bool InventoryHasFocus() => Ui != null && Ui.Root != null && Ui.Root.panel != null && Ui.Root.panel.focusController?.focusedElement is VisualElement focused && focused.GetFirstAncestorOfType<FloatingWindow>() is { } window && window.Id == "inventory-manager";
+
         /// <summary>Runs the entry of the menu whose key went down this frame (each frame while playing, unless the person types). True when one ran.</summary>
         private bool MenuKeys()
         {
             var board = Keyboard.current; if (board == null || Hud == null || Current != Phase.Playing || TypingNow()) return false;
+            if (board.fKey.isPressed && InventoryHasFocus()) return false;   // Ctrl+F is the inventory's own search while it has the focus
             var entry = MenuShortcuts.Find(Hud.AllEntries, board); if (entry == null) return false;
             KeyBindings.ChordUsed(); if (Hud.Sheet.IsOpen) Hud.CloseSheet();
             if (!entry.TryRun() && !string.IsNullOrEmpty(entry.WhyGrey)) Notices.Show(entry.WhyGrey, NoticeKind.Info);

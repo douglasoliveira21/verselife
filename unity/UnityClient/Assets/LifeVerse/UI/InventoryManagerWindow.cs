@@ -19,7 +19,7 @@ namespace LifeVerse.Unity.UI
     {
         public static readonly (string Id, string Text)[] Sections =
         {
-            ("tudo", "Tudo"), ("arvore", "Árvore"), ("pastas", "Pastas"), ("sempasta", "Sem pasta"), ("favoritos", "Favoritos"), ("recentes", "Recentes"), ("atualizados", "Atualizados"), ("devolvidos", "Devolvidos"), ("lixeira", "Lixeira"),
+            ("arvore", "Meu inventário"), ("tudo", "Tudo"), ("pastas", "Pastas"), ("sempasta", "Sem pasta"), ("favoritos", "Favoritos"), ("recentes", "Recentes"), ("atualizados", "Atualizados"), ("devolvidos", "Devolvidos"), ("lixeira", "Lixeira"),
             ("espaco", "Espaço e verificação"), ("pacote", "Abrir um pacote"),
         };
         public static readonly (string Id, string Text)[] Sorts = { ("", "Padrão (favoritos primeiro)"), ("name", "Nome"), ("date", "Mais novos"), ("recent", "Usados por último"), ("size", "Tamanho"), ("type", "Tipo") };
@@ -39,7 +39,7 @@ namespace LifeVerse.Unity.UI
         public InventoryManagerWindow(ApiContext context, SettingsStore settings = null) : base(context, "inventory-manager", "Inventário", Sections, 820f, 560f, new Vector2(240, 70), 170f)
         {
             if (settings != null) { var (sort, dir) = SettingsEffects.InventorySort(settings.Int("inventory.default_sort")); _sort = sort; _dir = dir; _subfolders = settings.Bool("inventory.subfolders"); }
-            Show("tudo");
+            LoadView(); Show("arvore");
         }
 
         protected override void Fill(string section)
@@ -82,14 +82,14 @@ namespace LifeVerse.Unity.UI
 
         public static string CategoryWords(string category) => category switch
         {
-            "objects" => "objeto", "textures" => "textura", "sounds" => "som", "animations" => "animação", "clothing" => "roupa", "accessories" => "acessório", "models" => "modelo", "scripts" => "script", "notecards" => "nota", "packages" => "construção", "packs" => "pacote", _ => category,
+            "objects" => "objeto", "textures" => "textura", "sounds" => "som", "animations" => "animação", "clothing" => "roupa", "accessories" => "acessório", "models" => "modelo", "scripts" => "script", "notecards" => "nota", "packages" => "construção", "packs" => "pacote", "gestures" => "gesto", "landmarks" => "marco", "bodyparts" => "parte do corpo", _ => category,
         };
 
         /// <summary>The picture of a kind of item.</summary>
         private static Icon Tinted(Icon icon, string kind) { icon.AddToClassList(kind); return icon; }
         public static string IconOfCategory(string category) => category switch
         {
-            "objects" => "cube", "textures" => "texture", "sounds" => "volume", "animations" => "play", "clothing" => "avatar", "accessories" => "star", "models" => "cube", "scripts" => "code", "notecards" => "doc", "packages" => "home", "packs" => "folder", _ => "bag",
+            "objects" => "cube", "textures" => "texture", "sounds" => "volume", "animations" => "play", "clothing" => "avatar", "accessories" => "star", "models" => "cube", "scripts" => "code", "notecards" => "doc", "packages" => "home", "packs" => "folder", "gestures" => "hand", "landmarks" => "pin", "bodyparts" => "user", _ => "bag",
         };
 
         /// <summary>A refusal of the inventory in words.</summary>
@@ -101,6 +101,7 @@ namespace LifeVerse.Unity.UI
                 "name_taken" => "Já existe uma pasta com esse nome aqui.", "folder_limit" => "Você chegou ao limite de pastas.", "item_busy" => "O item está em uso (oferecido ou colocado no mundo).", "inventory_full" => "O inventário está cheio.",
                 "storage_full" => "Seu espaço de arquivos acabou: esvazie a lixeira ou apague versões antigas.", "stale" => "Outra mudança chegou antes: a lista foi lida de novo.", "unchanged" => "Nada mudou.", "no_copy" or "not_copyable" => "Este item não pode ser copiado.",
                 "invalid_zip" => "O arquivo não é um .zip válido.", "empty_zip" => "O .zip está vazio.", "too_many_files" => "O .zip tem arquivos demais.", "pack_too_large" => "O .zip é grande demais.", "bad_files" => "Alguns arquivos do .zip não são aceitos; nada foi criado.",
+                "system_folder" => "Pasta do sistema: não muda de nome nem de lugar e não pode ser excluída.", "invalid_island" => "Entre numa ilha primeiro.", "invalid_steps" or "invalid_animation" or "invalid_trigger" or "invalid_chat" or "invalid_wait" or "invalid_json" or "invalid_position" or "invalid_part" or "invalid_style" or "invalid_color" or "invalid_note" => "O conteúdo não é válido (" + code + ").",
                 "cycle" or "bad_parent" => "Uma pasta não pode ir para dentro dela mesma.", "bad_name" => "Dê um nome à pasta (até 60 letras).", "not_found" => "Não encontrado (talvez já tenha sido apagado).",
                 _ => UiTasks.Explain(status, body),
             };
@@ -263,51 +264,6 @@ namespace LifeVerse.Unity.UI
                 Btn("Direitos e histórico…", () => new ItemWindow(_c, id, name, G(item, "assetId")).Open()),
                 Sure("Mandar para a lixeira", () => "Mandar " + name + " para a lixeira?", () => Change("DELETE", Inv + "/items/" + id, null, name + " foi para a lixeira.", back)));
         }
-
-        // ---- Árvore: the folders open in place, with what is inside under them ----
-
-        private readonly HashSet<Guid> _expanded = new HashSet<Guid>();
-        private readonly Dictionary<Guid, VisualElement> _nodes = new Dictionary<Guid, VisualElement>();
-        public bool Expanded(Guid folder) => _expanded.Contains(folder);
-        /// <summary>The rows shown under an open folder of the tree (for the checks).</summary>
-        public int Under(Guid folder) => _nodes.TryGetValue(folder, out var node) ? node.childCount : 0;
-
-        private void Tree() => LoadFolders(() =>
-        {
-            Reset(); _nodes.Clear(); Line("A seta abre uma pasta no lugar; o botão direito num item mostra as ações; arraste um item sobre uma pasta para movê-lo.", "lv-small", "lv-muted");
-            var root = new VisualElement { name = "tree" }; _page.Add(root);
-            var home = new Icon("home", 16); home.style.marginRight = 8; var top = UiKit.Row(home, UiKit.Text("Meu inventário", "lv-bold")); top.AddToClassList("lv-row"); top.userData = "drop-folder:"; root.Add(top);
-            var body = new VisualElement(); body.style.marginLeft = 16; root.Add(body); TreeNode(body, null);
-        });
-
-        private void TreeNode(VisualElement into, Guid? folder)
-        {
-            foreach (var f in _folders.Where(x => (Guid.TryParse(S(x, "parentId"), out var p) ? p : (Guid?)null) == folder).OrderBy(x => S(x, "name")))
-            {
-                var id = G(f, "id"); var arrow = UiKit.Button("", () => ToggleNode(id), "lv-btn-flat"); arrow.name = "tree-" + id; arrow.AddToClassList("lv-nav-icon"); arrow.tooltip = "Abrir ou fechar a pasta"; var picture = new Icon(_expanded.Contains(id) ? "caret-down" : "caret-right", 12); arrow.Add(picture);
-                var row = UiKit.Row(arrow, Tinted(new Icon(_expanded.Contains(id) ? "folder-open" : "folder", 17), "lv-sun"), UiKit.Text(S(f, "name"), "lv-bold"), UiKit.Text(I(f, "itemCount") + " itens", "lv-small", "lv-muted"));
-                foreach (var cell in row.Children().Skip(1)) cell.style.marginRight = 8; row.AddToClassList("lv-row"); row.userData = "drop-folder:" + id; into.Add(row); RowIds.Add(id);
-                var under = new VisualElement(); under.style.marginLeft = 22; into.Add(under); _nodes[id] = under;
-                if (_expanded.Contains(id)) { TreeNode(under, id); TreeItems(under, id); }
-            }
-            if (folder == null) TreeItems(into, null);
-        }
-
-        private void TreeItems(VisualElement into, Guid? folder) => Get(ListPath(folder == null ? "unfiled" : "all", folder, "", _sort, 1, 100, _dir), root =>
-        {
-            foreach (var item in Arr(root, "items"))
-            {
-                var id = G(item, "itemId"); var name = S(item, "name"); var data = item;
-                var row = UiKit.Row(Tinted(new Icon(IconOfCategory(S(item, "category")), 16), "lv-accent"), UiKit.Text(name), UiKit.Text(CategoryWords(S(item, "category")), "lv-small", "lv-muted"), UiKit.Spacer(), Btn("Detalhes", () => Detail(data, () => Show("arvore"))));
-                foreach (var cell in row.Children()) cell.style.marginRight = 8; row.AddToClassList("lv-row"); into.Add(row); RowIds.Add(id);
-                row.RegisterCallback<PointerDownEvent>(e => { if (e.button == 1) { ContextAt = e.position; OpenItemMenu(data, e.position, () => Show("arvore")); e.StopPropagation(); } });
-                Draggable(row, data, () => Show("arvore"));
-            }
-            if (folder != null && into.childCount == 0) into.Add(UiKit.Text("Pasta vazia.", "lv-small", "lv-muted"));
-        });
-
-        /// <summary>Opens or closes a folder of the tree.</summary>
-        public void ToggleNode(Guid folder) { if (!_expanded.Remove(folder)) _expanded.Add(folder); Show("arvore"); }
 
         // ---- Pastas ----
 

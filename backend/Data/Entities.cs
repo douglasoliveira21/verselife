@@ -662,6 +662,8 @@ public sealed class InventoryFolder
     public Guid OwnerUserId { get; set; }
     public Guid? ParentId { get; set; }
     public required string Name { get; set; }
+    /// <summary>Set on the system folders every person has (animations, clothing, textures…): they cannot be renamed, moved or deleted. Null for the folders the person made.</summary>
+    public string? SystemType { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
     public DateTimeOffset? DeletedAt { get; set; }

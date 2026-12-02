@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.Text.Json;
 using System.Threading.Tasks;
+using UnityEngine;
 using UnityEngine.UIElements;
 
 namespace LifeVerse.Unity.UI
@@ -11,6 +12,10 @@ namespace LifeVerse.Unity.UI
     {
         public UiRoot Ui; public LifeVerse.Unity.World.IslandEntryClient Api; public NotificationCenter Notices;
         public Func<Guid> CurrentIsland = () => Guid.Empty;
+        /// <summary>Where the person stands now (island and position), for a landmark made from the inventory; null outside an island.</summary>
+        public Func<(Guid Island, Vector3 Position)?> Here = () => null;
+        /// <summary>Makes a gesture of the game on the avatar (false when it cannot now), stops the gestures, and says a line in the chat of the island.</summary>
+        public Func<string, bool> PlayGesture = _ => false; public Action StopGestures = () => { }; public Func<string, bool> SayInChat = _ => false;
         /// <summary>An item of the inventory let go outside every window (the world under the cursor); the bool is Ctrl held. False when the cursor was not over the world (null outside the game).</summary>
         public Func<DroppedItem, bool, bool> DropInWorld;
         /// <summary>An item of the inventory let go on the Conteúdo tab of the Construir window (set while that tab exists).</summary>

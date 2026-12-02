@@ -36,7 +36,7 @@ islandEntry.Validate();
 builder.Services.AddSingleton(jwt);
 builder.Services.AddSingleton(islandEntry);
 builder.Services.AddSingleton(TimeProvider.System);
-builder.Services.AddDbContext<LifeVerseDbContext>(options => options.UseNpgsql(connectionString));
+builder.Services.AddDbContext<LifeVerseDbContext>(options => options.UseNpgsql(connectionString).UseSystemFolders(builder.Configuration.GetValue<bool>("Inventory:SystemFolders")));
 builder.Services.AddScoped<TokenService>();
 builder.Services.AddScoped<AuthService>();
 builder.Services.AddScoped<IslandEntryTokenService>();

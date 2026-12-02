@@ -72,9 +72,10 @@ public static class InventoryEndpoints
     private static async Task<IResult> ListFoldersAsync(HttpContext context, LifeVerseDbContext db, CancellationToken ct)
     {
         if (!TryUser(context, out var owner)) return Results.Unauthorized();
+        if (db.RoutesIntoSystemFolders) { await SystemFolders.BackfillAsync(db, owner, DateTimeOffset.UtcNow, ct); db.ChangeTracker.Clear(); }
         var folders = await db.InventoryFolders.AsNoTracking().Where(f => f.OwnerUserId == owner && f.DeletedAt == null).OrderBy(f => f.Name).ToListAsync(ct);
         var counts = await db.InventoryItems.AsNoTracking().Where(i => i.OwnerUserId == owner && i.FolderId != null && i.DeletedAt == null && i.Status != "consumed" && i.Status != "purged").GroupBy(i => i.FolderId!.Value).Select(g => new { Id = g.Key, Count = g.Count() }).ToDictionaryAsync(g => g.Id, g => g.Count, ct);
-        return Results.Ok(folders.Select(f => new { f.Id, f.OwnerUserId, f.ParentId, f.Name, f.CreatedAt, f.UpdatedAt, itemCount = counts.GetValueOrDefault(f.Id) }));
+        return Results.Ok(folders.Select(f => new { f.Id, f.OwnerUserId, f.ParentId, f.Name, f.SystemType, f.CreatedAt, f.UpdatedAt, itemCount = counts.GetValueOrDefault(f.Id) }));
     }
 
     private static async Task<IResult> CreateFolderAsync(FolderCreateRequest request, HttpContext context, LifeVerseDbContext db, TimeProvider clock, CancellationToken ct) =>

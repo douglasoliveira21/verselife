@@ -7,7 +7,7 @@ public enum InventoryAction
 {
     Open, Preview, Place, Edit, Wear, Replace, Attach, Detach, ApplyToObject, Play,
     Copy, Cut, Paste, Duplicate, Rename, MoveToFolder, Favorite, Unfavorite, Delete, Properties,
-    NewSubfolder,
+    NewSubfolder, Teleport, StopAnimations,
 }
 
 /// <summary>The groups the full menu is divided in (each one under a heading, so no line has to shrink).</summary>
@@ -19,7 +19,7 @@ public enum InventoryGroup { Use, Organize, Item }
 /// </summary>
 public sealed record InventoryFacts(
     string Category, int OwnerRights, bool IsFolder = false, bool Attachable = false, bool Attached = false, bool Favorite = false, bool InWorld = true,
-    bool ObjectSelected = false, bool Clipboard = false, bool InBin = false);
+    bool ObjectSelected = false, bool Clipboard = false, bool InBin = false, bool SystemFolder = false);
 
 public sealed record InventoryChoice(InventoryAction Action, InventoryGroup Group, string Label, bool Enabled, string Hint);
 
@@ -37,7 +37,7 @@ public static class InventoryContextActions
         [InventoryAction.ApplyToObject] = "Aplicar no objeto escolhido", [InventoryAction.Play] = "Reproduzir", [InventoryAction.Copy] = "Copiar", [InventoryAction.Cut] = "Recortar",
         [InventoryAction.Paste] = "Colar", [InventoryAction.Duplicate] = "Duplicar", [InventoryAction.Rename] = "Renomear", [InventoryAction.MoveToFolder] = "Mover para pasta…",
         [InventoryAction.Favorite] = "Pôr nos favoritos", [InventoryAction.Unfavorite] = "Tirar dos favoritos", [InventoryAction.Delete] = "Excluir", [InventoryAction.Properties] = "Propriedades",
-        [InventoryAction.NewSubfolder] = "Nova subpasta",
+        [InventoryAction.NewSubfolder] = "Nova subpasta", [InventoryAction.Teleport] = "Teleportar", [InventoryAction.StopAnimations] = "Parar animações",
     };
 
     public static IReadOnlyList<InventoryChoice> For(InventoryFacts f)
@@ -49,8 +49,10 @@ public static class InventoryContextActions
         {
             Add(InventoryAction.Open, InventoryGroup.Use); Add(InventoryAction.NewSubfolder, InventoryGroup.Organize);
             if (f.Clipboard) Add(InventoryAction.Paste, InventoryGroup.Organize, true, "Põe aqui o que foi copiado ou recortado.");
-            Add(InventoryAction.Cut, InventoryGroup.Organize, true, "Depois, «Colar» noutra pasta move esta pasta para lá.");
-            Add(InventoryAction.Rename, InventoryGroup.Item); Add(InventoryAction.MoveToFolder, InventoryGroup.Item); Add(InventoryAction.Delete, InventoryGroup.Item, true, "Vai para a lixeira, com o que tem dentro.");
+            const string system = "Pasta do sistema: não muda de nome nem de lugar e não pode ser excluída.";
+            Add(InventoryAction.Cut, InventoryGroup.Organize, !f.SystemFolder, f.SystemFolder ? system : "Depois, «Colar» noutra pasta move esta pasta para lá.");
+            Add(InventoryAction.Rename, InventoryGroup.Item, !f.SystemFolder, f.SystemFolder ? system : ""); Add(InventoryAction.MoveToFolder, InventoryGroup.Item, !f.SystemFolder, f.SystemFolder ? system : "");
+            Add(InventoryAction.Delete, InventoryGroup.Item, !f.SystemFolder, f.SystemFolder ? system : "Vai para a lixeira, com o que tem dentro.");
             return list;
         }
         var copy = ItemRights.Has(f.OwnerRights, Right.Copy); var noCopy = "Este item não pode ser copiado.";
@@ -79,7 +81,9 @@ public static class InventoryContextActions
                 Add(InventoryAction.Preview, InventoryGroup.Use, true, "Ver a imagem de perto.", "Visualizar");
                 Add(InventoryAction.ApplyToObject, InventoryGroup.Use, f.ObjectSelected, f.ObjectSelected ? "Pinta o objeto escolhido no modo Construir." : "Escolha um objeto seu no modo Construir primeiro.");
                 break;
-            case "animations": Add(InventoryAction.Play, InventoryGroup.Use, true, "Toca a animação num esqueleto, sem sair no mundo."); break;
+            case "animations": Add(InventoryAction.Play, InventoryGroup.Use, true, "Toca a animação num esqueleto, sem sair no mundo."); Add(InventoryAction.StopAnimations, InventoryGroup.Use, true, "Para o gesto ou a animação do seu avatar."); break;
+            case "gestures": Add(InventoryAction.Play, InventoryGroup.Use, f.InWorld, f.InWorld ? "Faz o gesto no seu avatar (animações e falas, em ordem)." : "Entre numa ilha primeiro."); Add(InventoryAction.StopAnimations, InventoryGroup.Use, true, "Para o gesto do seu avatar."); break;
+            case "landmarks": Add(InventoryAction.Teleport, InventoryGroup.Use, true, "Leva você ao lugar marcado."); break;
             case "sounds": Add(InventoryAction.Play, InventoryGroup.Use, true, "Toca o som só para você."); break;
             case "scripts": Add(InventoryAction.Edit, InventoryGroup.Use, true, "Abre o script no editor."); break;
             case "notecards": Add(InventoryAction.Open, InventoryGroup.Use, true, "Abre a nota."); break;

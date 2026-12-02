@@ -41,7 +41,8 @@ namespace LifeVerse.Unity.UI
         /// <summary>The menu for a folder.</summary>
         public void OpenFolderMenu(Guid folder, string name, Guid? parent, Vector2 at)
         {
-            var facts = new InventoryFacts("", 0, true, Clipboard: Clipboard.Id != Guid.Empty && Clipboard.Id != folder);
+            var system = S(_folders.FirstOrDefault(f => G(f, "id") == folder), "systemType").Length > 0;
+            var facts = new InventoryFacts("", 0, true, Clipboard: Clipboard.Id != Guid.Empty && Clipboard.Id != folder, SystemFolder: system);
             ShowMenu("📁 " + name, InventoryContextActions.For(facts), at, action => RunFolder(action, folder, name, parent));
         }
 
@@ -60,7 +61,7 @@ namespace LifeVerse.Unity.UI
                 }
             }
             menu.RegisterCallback<KeyDownEvent>(e => { if (e.keyCode == KeyCode.Escape) { menu.Close(); e.StopPropagation(); } }, TrickleDown.TrickleDown);
-            menu.Open(); menu.Body.Q<Button>()?.Focus();   // the keyboard starts on the first action; Tab moves, Enter runs, Esc closes
+            CloseOnOutside(menu); menu.Open(); menu.Body.Q<Button>()?.Focus();   // the keyboard starts on the first action; Tab moves, Enter runs, Esc closes
         }
 
         /// <summary>Runs one action of the menu on an item (the platform refuses what the person may not do, and says why).</summary>
@@ -76,7 +77,10 @@ namespace LifeVerse.Unity.UI
             switch (action)
             {
                 case InventoryAction.Open: if (category == "notecards") OpenText(id, name); else ShowPreview(); break;
-                case InventoryAction.Preview: case InventoryAction.Play: ShowPreview(); break;
+                case InventoryAction.Preview: ShowPreview(); break;
+                case InventoryAction.Play: if (category == "gestures") RunGesture(id, name); else ShowPreview(); break;
+                case InventoryAction.Teleport: GoToLandmark(id, name); break;
+                case InventoryAction.StopAnimations: _c.StopGestures(); Say("Animações paradas.", false); break;
                 case InventoryAction.Place: if (_c.PlaceItem == null || !_c.PlaceItem(dropped)) Say("Não deu para colocar agora: olhe para o chão de uma ilha onde você pode construir.", true); break;
                 case InventoryAction.Edit: if (category == "scripts") OpenText(id, name); else _c.OpenAttachments?.Invoke(); break;
                 case InventoryAction.Wear: case InventoryAction.Replace: Attach("replace"); break;
@@ -90,7 +94,7 @@ namespace LifeVerse.Unity.UI
                 case InventoryAction.MoveToFolder: AskFolder(name, to => Change("PATCH", Inv + "/items/" + id, to == null ? (object)new { clearFolder = true } : new { folderId = to.Value }, "«" + name + "» mudou de pasta.", reload)); break;
                 case InventoryAction.Favorite: Change("POST", Inv + "/items/" + id + "/favorite", "{}", "Nos favoritos.", reload); break;
                 case InventoryAction.Unfavorite: Change("DELETE", Inv + "/items/" + id + "/favorite", null, "Tirado dos favoritos.", reload); break;
-                case InventoryAction.Properties: new ItemWindow(_c, id, name, G(item, "assetId")).Open(); break;
+                case InventoryAction.Properties: ShowProperties(item); break;
                 case InventoryAction.Delete: Change("DELETE", Inv + "/items/" + id, null, name + " foi para a lixeira.", reload); break;
             }
         }
@@ -98,13 +102,13 @@ namespace LifeVerse.Unity.UI
         /// <summary>Runs one action of the menu on a folder.</summary>
         public void RunFolder(InventoryAction action, Guid folder, string name, Guid? parent)
         {
-            void Back() => Folders(parent);
+            void Back() { if (Section == "arvore") Refresh(); else Folders(parent); }
             switch (action)
             {
-                case InventoryAction.Open: Folders(folder); break;
-                case InventoryAction.NewSubfolder: AskName("Nova subpasta em " + name, "", value => Change("POST", Inv + "/folders", new { name = value, parentId = folder }, "Pasta criada.", () => Folders(folder))); break;
+                case InventoryAction.Open: if (Section == "arvore") { if (!_expanded.Contains(folder)) ToggleNode(folder); } else Folders(folder); break;
+                case InventoryAction.NewSubfolder: AskName("Nova subpasta em " + name, "", value => Change("POST", Inv + "/folders", new { name = value, parentId = folder }, "Pasta criada.", () => { if (Section == "arvore") { _expanded.Add(folder); Refresh(); } else Folders(folder); })); break;
                 case InventoryAction.Cut: Clipboard = (folder, true, true, name); Say("Pasta «" + name + "» recortada: use Colar noutra pasta.", false); break;
-                case InventoryAction.Paste: Paste(folder, () => Folders(folder)); break;
+                case InventoryAction.Paste: Paste(folder, () => { if (Section == "arvore") { _expanded.Add(folder); Refresh(); } else Folders(folder); }); break;
                 case InventoryAction.Rename: AskName("Renomear a pasta", name, value => Change("PATCH", Inv + "/folders/" + folder, new { name = value }, "Pasta renomeada.", Back)); break;
                 case InventoryAction.MoveToFolder: AskFolder(name, to => Change("POST", Inv + "/move", new { itemIds = Array.Empty<Guid>(), folderIds = new[] { folder }, targetFolderId = to }, "Pasta movida.", Back)); break;
                 case InventoryAction.Delete: Change("DELETE", Inv + "/folders/" + folder, null, name + " foi para a lixeira.", Back); break;

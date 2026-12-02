@@ -117,6 +117,7 @@ public static class InventoryOrganizer
     private static async Task<InventoryOutcome> UpdateFolderCoreAsync(LifeVerseDbContext db, Guid owner, Guid folderId, string? name, Guid? parentId, bool toTop, DateTimeOffset now, CancellationToken ct)
     {
         var live = await LiveFoldersAsync(db, owner, ct); var folder = live.FirstOrDefault(f => f.Id == folderId); if (folder is null) return InventoryOutcome.Fail("not_found");
+        if (folder.SystemType is not null && (toTop || (name is not null && !SameName(name.Trim(), folder.Name)) || (parentId is not null && parentId != folder.ParentId))) return InventoryOutcome.Fail("system_folder");
         var cleanName = folder.Name; if (name is not null) { if (FolderRules.CleanName(name) is not { } clean) return InventoryOutcome.Fail("invalid_name"); cleanName = clean; }
         var destination = toTop ? null : parentId ?? folder.ParentId;
         if (destination is { } d && live.All(f => f.Id != d)) return InventoryOutcome.Fail("not_found");
@@ -132,6 +133,7 @@ public static class InventoryOrganizer
     private static async Task<InventoryOutcome> DeleteFolderCoreAsync(LifeVerseDbContext db, Guid owner, Guid folderId, DateTimeOffset now, CancellationToken ct)
     {
         var live = await LiveFoldersAsync(db, owner, ct); if (live.All(f => f.Id != folderId)) return InventoryOutcome.Fail("not_found");
+        if (live.Any(f => f.Id == folderId && f.SystemType is not null)) return InventoryOutcome.Fail("system_folder");
         var ids = FolderRules.Subtree(NodesOf(live), folderId);
         foreach (var folder in live.Where(f => ids.Contains(f.Id))) { folder.DeletedAt = now; folder.UpdatedAt = now; }
         var items = await db.InventoryItems.Where(i => i.OwnerUserId == owner && i.FolderId != null && ids.Contains(i.FolderId.Value) && i.DeletedAt == null && i.Status != "consumed" && i.Status != "purged").ToListAsync(ct); var binned = 0;
@@ -170,6 +172,7 @@ public static class InventoryOrganizer
         var items = itemList.Count == 0 ? [] : await db.InventoryItems.Where(i => i.OwnerUserId == owner && itemList.Contains(i.Id) && i.DeletedAt == null && i.Status == "active").ToListAsync(ct);
         if (items.Count != itemList.Count) return InventoryOutcome.Fail("not_found");
         var moving = live.Where(f => folderList.Contains(f.Id)).ToList(); if (moving.Count != folderList.Count) return InventoryOutcome.Fail("not_found");
+        if (moving.Any(f => f.SystemType is not null)) return InventoryOutcome.Fail("system_folder");
         var nodes = NodesOf(live);
         foreach (var folder in moving) if (FolderRules.CheckMove(nodes, folder.Id, target) is { } problem) return InventoryOutcome.Fail(problem);
         var names = moving.Select(f => f.Name).ToList(); if (names.Count != names.Distinct(StringComparer.CurrentCultureIgnoreCase).Count()) return InventoryOutcome.Fail("name_taken");

@@ -1,8 +1,11 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
 using LifeVerse.Api.Data;
 using LifeVerse.Api.Modules.Assets;
+using LifeVerse.Shared.Avatar;
 using LifeVerse.Shared.Items;
 using Microsoft.EntityFrameworkCore;
 
@@ -23,13 +26,83 @@ public sealed record TextItemView(Guid? ItemId, Guid AssetId, string Name, strin
 public static class TextItems
 {
     public const int MaxBytes = 64 * 1024, MaxName = 120;
-    public const string ScriptMime = "text/x-lua", NotecardMime = "text/plain";
+    public const string ScriptMime = "text/x-lua", NotecardMime = "text/plain", JsonMime = "application/json";
+    public static readonly string[] Gestures = ["wave", "dance", "applaud", "point", "greet", "laugh", "sitfloor"];
     public const string DefaultScript = "-- Script novo: mude à vontade.\nfunction on_start(event)\n  object.set_text(\"Olá!\", \"#12F2E0\")\nend\n";
 
-    public static string? CategoryOf(string? kind) => (kind ?? string.Empty).Trim().ToLowerInvariant() switch { "script" or "scripts" => "scripts", "notecard" or "notecards" or "nota" => "notecards", _ => null };
-    public static string KindOf(string category) => category == "scripts" ? "script" : "notecard";
-    private static string MimeOf(string category) => category == "scripts" ? ScriptMime : NotecardMime;
-    private static string DefaultName(string category) => category == "scripts" ? "Script novo" : "Nota nova";
+    public static string? CategoryOf(string? kind) => (kind ?? string.Empty).Trim().ToLowerInvariant() switch
+    {
+        "script" or "scripts" => "scripts", "notecard" or "notecards" or "nota" => "notecards", "gesture" or "gestures" or "gesto" => "gestures",
+        "landmark" or "landmarks" or "marco" => "landmarks", "bodypart" or "bodyparts" or "parte" => "bodyparts", _ => null
+    };
+    /// <summary>Whether the category is one of the small things this class keeps as text (a script, a note, or a gesture, landmark or body part kept as JSON).</summary>
+    public static bool IsTextCategory(string? category) => category is "scripts" or "notecards" or "gestures" or "landmarks" or "bodyparts";
+    public static string KindOf(string category) => category switch { "scripts" => "script", "gestures" => "gesture", "landmarks" => "landmark", "bodyparts" => "bodypart", _ => "notecard" };
+    private static string MimeOf(string category) => category switch { "scripts" => ScriptMime, "notecards" => NotecardMime, _ => JsonMime };
+    private static string DefaultName(string category) => category switch { "scripts" => "Script novo", "gestures" => "Gesto novo", "landmarks" => "Marco novo", "bodyparts" => "Parte do corpo nova", _ => "Nota nova" };
+    private static string? DefaultText(string category) => category switch { "scripts" => DefaultScript, "notecards" => string.Empty, "gestures" => "{\"steps\":[{\"type\":\"animation\",\"id\":\"wave\"}]}", "bodyparts" => "{\"part\":\"shape\"}", _ => null };
+
+    private static readonly Regex Hex = new("^#[0-9A-Fa-f]{6}$", RegexOptions.Compiled), Trigger = new("^/[a-z0-9]{2,16}$", RegexOptions.Compiled);
+
+    /// <summary>Null when the JSON of a gesture, landmark or body part holds what that kind needs (notes and scripts are free text).</summary>
+    public static async Task<string?> CheckContentAsync(LifeVerseDbContext db, string category, string text, CancellationToken ct)
+    {
+        if (category is "scripts" or "notecards") return null;
+        if (text.Length > 4096) return "text_too_long";
+        JsonDocument document; try { document = JsonDocument.Parse(text); } catch (JsonException) { return "invalid_json"; }
+        using (document)
+        {
+            var root = document.RootElement; if (root.ValueKind != JsonValueKind.Object) return "invalid_json";
+            switch (category)
+            {
+                case "gestures": return CheckGesture(root);
+                case "bodyparts": return CheckBodyPart(root);
+                default: return await CheckLandmarkAsync(db, root, ct);
+            }
+        }
+    }
+
+    private static string? CheckGesture(JsonElement root)
+    {
+        if (root.TryGetProperty("trigger", out var trigger) && trigger.ValueKind != JsonValueKind.Null && (trigger.ValueKind != JsonValueKind.String || !Trigger.IsMatch(trigger.GetString() ?? string.Empty))) return "invalid_trigger";
+        if (!root.TryGetProperty("steps", out var steps) || steps.ValueKind != JsonValueKind.Array || steps.GetArrayLength() is < 1 or > 10) return "invalid_steps";
+        foreach (var step in steps.EnumerateArray())
+        {
+            if (step.ValueKind != JsonValueKind.Object || !step.TryGetProperty("type", out var type) || type.ValueKind != JsonValueKind.String) return "invalid_steps";
+            switch (type.GetString())
+            {
+                case "animation": if (!step.TryGetProperty("id", out var id) || id.ValueKind != JsonValueKind.String || !Gestures.Contains(id.GetString())) return "invalid_animation"; break;
+                case "chat": if (!step.TryGetProperty("text", out var say) || say.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(say.GetString()) || say.GetString()!.Length > 200) return "invalid_chat"; break;
+                case "wait": if (!step.TryGetProperty("seconds", out var wait) || !wait.TryGetDouble(out var seconds) || double.IsNaN(seconds) || seconds < .1 || seconds > 10) return "invalid_wait"; break;
+                default: return "invalid_steps";
+            }
+        }
+        return null;
+    }
+
+    private static string? CheckBodyPart(JsonElement root)
+    {
+        if (!root.TryGetProperty("part", out var part) || part.ValueKind != JsonValueKind.String) return "invalid_part";
+        string? Color() => root.TryGetProperty("color", out var c) && c.ValueKind == JsonValueKind.String && Hex.IsMatch(c.GetString() ?? string.Empty) ? null : "invalid_color";
+        switch (part.GetString())
+        {
+            case "shape":
+                foreach (var (name, ranges) in new[] { ("body", AvatarRules.BodyRanges), ("face", AvatarRules.FaceRanges) })
+                    if (root.TryGetProperty(name, out var sliders) && AvatarRules.CheckSettings(sliders.GetRawText(), ranges) is { } problem) return problem;
+                return null;
+            case "hair": return root.TryGetProperty("style", out var style) && style.ValueKind == JsonValueKind.String && AvatarRules.HairStyles.Contains(style.GetString()) ? (root.TryGetProperty("color", out _) ? Color() : null) : "invalid_style";
+            case "skin": case "eyes": return Color();
+            default: return "invalid_part";
+        }
+    }
+
+    private static async Task<string?> CheckLandmarkAsync(LifeVerseDbContext db, JsonElement root, CancellationToken ct)
+    {
+        if (!root.TryGetProperty("islandId", out var island) || island.ValueKind != JsonValueKind.String || !Guid.TryParse(island.GetString(), out var islandId)) return "invalid_island";
+        foreach (var axis in new[] { "x", "y", "z" }) if (!root.TryGetProperty(axis, out var v) || !v.TryGetDouble(out var d) || !double.IsFinite(d) || Math.Abs(d) > 5000) return "invalid_position";
+        if (root.TryGetProperty("note", out var note) && note.ValueKind != JsonValueKind.Null && (note.ValueKind != JsonValueKind.String || note.GetString()!.Length > 200)) return "invalid_note";
+        return await db.Islands.AnyAsync(i => i.Id == islandId && i.DeletedAt == null, ct) ? null : "invalid_island";
+    }
 
     /// <summary>The name as kept, or null when it cannot be used (empty is replaced by the default name).</summary>
     public static string? CleanName(string? name, string category)
@@ -56,7 +129,8 @@ public static class TextItems
     {
         if (CategoryOf(request.Kind) is not { } category) return InventoryOutcome.Fail("invalid_kind");
         if (CleanName(request.Name, category) is not { } name) return InventoryOutcome.Fail("invalid_name");
-        var text = request.Text ?? (category == "scripts" ? DefaultScript : string.Empty); if (CheckText(text) is { } bad) return InventoryOutcome.Fail(bad);
+        var text = request.Text ?? DefaultText(category); if (text is null) return InventoryOutcome.Fail("invalid_text"); if (CheckText(text) is { } bad) return InventoryOutcome.Fail(bad);
+        if (await CheckContentAsync(db, category, text, ct) is { } badContent) return InventoryOutcome.Fail(badContent);
         var inInventory = request.InInventory != false;
         if (inInventory)
         {
@@ -74,7 +148,7 @@ public static class TextItems
     private static async Task<string?> ReadTextAsync(LifeVerseDbContext db, AssetStorageService storage, Asset asset, CancellationToken ct)
     {
         var version = await db.AssetVersions.AsNoTracking().SingleOrDefaultAsync(v => v.AssetId == asset.Id && v.Version == asset.CurrentVersion, ct);
-        if (version is null || (version.MimeType != ScriptMime && version.MimeType != NotecardMime)) return null;
+        if (version is null || (version.MimeType is not (ScriptMime or NotecardMime or JsonMime))) return null;
         await using var stream = await storage.OpenReadAsync(version.StorageKey, ct); if (stream is null) return null;
         using var reader = new StreamReader(stream, Encoding.UTF8); return await reader.ReadToEndAsync(ct);
     }
@@ -83,7 +157,7 @@ public static class TextItems
     {
         var items = tracking ? db.InventoryItems : db.InventoryItems.AsNoTracking();
         var item = await items.SingleOrDefaultAsync(i => i.Id == itemId && i.OwnerUserId == user && i.DeletedAt == null && i.Status == "active", ct); if (item is null) return (null, null);
-        var asset = await db.Assets.AsNoTracking().SingleOrDefaultAsync(a => a.Id == item.AssetId && a.DeletedAt == null && (a.Category == "scripts" || a.Category == "notecards"), ct);
+        var asset = await db.Assets.AsNoTracking().SingleOrDefaultAsync(a => a.Id == item.AssetId && a.DeletedAt == null && (a.Category == "scripts" || a.Category == "notecards" || a.Category == "gestures" || a.Category == "landmarks" || a.Category == "bodyparts"), ct);
         return (item, asset);
     }
 
@@ -103,6 +177,7 @@ public static class TextItems
         if (!ItemRights.Has(item.OwnerRights, Right.Modify)) return InventoryOutcome.Fail("no_modify");
         if (CleanName(request.Name ?? item.DisplayName, asset.Category) is not { } name) return InventoryOutcome.Fail("invalid_name");
         var text = request.Text ?? string.Empty; if (CheckText(text) is { } bad) return InventoryOutcome.Fail(bad);
+        if (await CheckContentAsync(db, asset.Category, text, ct) is { } badContent) return InventoryOutcome.Fail(badContent);
         if (!await InventoryStorage.FitsAsync(db, user, Encoding.UTF8.GetByteCount(text), quota, ct)) return InventoryOutcome.Fail("storage_full");
         var saved = await StoreAsync(db, storage, user, asset.CreatorUserId, name, asset.Category, text, now, ct);
         item.AssetId = saved.Id; item.DisplayName = name; item.UpdatedAt = now; item.LastUsedAt = now; item.Revision++;

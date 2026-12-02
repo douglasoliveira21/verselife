@@ -4,6 +4,31 @@ namespace LifeVerse.Api.Data;
 
 public sealed class LifeVerseDbContext(DbContextOptions<LifeVerseDbContext> options) : DbContext(options)
 {
+    /// <summary>Whether new inventory items go into the system folder of their kind (see <c>SystemFolders</c>).</summary>
+    public bool RoutesIntoSystemFolders { get; } = options.FindExtension<LifeVerse.Api.Modules.Inventory.SystemFoldersOptionsExtension>() is not null;
+
+    public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+    {
+        if (RoutesIntoSystemFolders) await RouteIntoSystemFoldersAsync(cancellationToken);
+        return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+    }
+
+    /// <summary>An item that is added (or put "outside every folder") goes into the system folder of its kind, which is made when it is missing.</summary>
+    private async Task RouteIntoSystemFoldersAsync(CancellationToken ct)
+    {
+        var loose = ChangeTracker.Entries<InventoryItem>().Where(e => e.State is EntityState.Added or EntityState.Modified && e.Entity.FolderId == null && e.Entity.DeletedAt == null).Select(e => e.Entity).ToList();
+        if (loose.Count == 0) return;
+        var categories = ChangeTracker.Entries<Asset>().Where(e => e.State != EntityState.Deleted).ToDictionary(e => e.Entity.Id, e => e.Entity.Category);
+        var unknown = loose.Select(i => i.AssetId).Where(id => !categories.ContainsKey(id)).Distinct().ToList();
+        if (unknown.Count > 0) foreach (var row in await Assets.AsNoTracking().Where(a => unknown.Contains(a.Id)).Select(a => new { a.Id, a.Category }).ToListAsync(ct)) categories[row.Id] = row.Category;
+        var now = DateTimeOffset.UtcNow; var cache = new Dictionary<Guid, Dictionary<string, InventoryFolder>>();
+        foreach (var item in loose)
+        {
+            if (!cache.TryGetValue(item.OwnerUserId, out var folders)) cache[item.OwnerUserId] = folders = await LifeVerse.Api.Modules.Inventory.SystemFolders.EnsureAsync(this, item.OwnerUserId, now, ct);
+            item.FolderId = folders[LifeVerse.Api.Modules.Inventory.SystemFolders.KeyOf(categories.GetValueOrDefault(item.AssetId))].Id;
+        }
+    }
+
     public DbSet<User> Users => Set<User>();
     public DbSet<Session> Sessions => Set<Session>();
     public DbSet<Avatar> Avatars => Set<Avatar>();
@@ -293,7 +318,7 @@ public sealed class LifeVerseDbContext(DbContextOptions<LifeVerseDbContext> opti
         });
         modelBuilder.Entity<Asset>(b => { b.ToTable("assets", "inventory"); b.HasKey(x => x.Id); b.Property(x => x.Name).HasMaxLength(160); b.Property(x => x.Category).HasMaxLength(32); b.Property(x => x.Description).HasMaxLength(4000); b.Property(x => x.LicenseJson).HasColumnType("jsonb"); b.Property(x => x.Status).HasMaxLength(24); b.HasIndex(x => new { x.OwnerUserId, x.DeletedAt }); b.HasIndex(x => x.CreatorUserId); b.HasOne<User>().WithMany().HasForeignKey(x => x.OwnerUserId).OnDelete(DeleteBehavior.Restrict); b.HasOne<User>().WithMany().HasForeignKey(x => x.CreatorUserId).OnDelete(DeleteBehavior.Restrict); });
         modelBuilder.Entity<AssetVersion>(b => { b.ToTable("asset_versions", "inventory"); b.HasKey(x => x.Id); b.Property(x => x.ContentHash).HasMaxLength(128); b.Property(x => x.StorageKey).HasMaxLength(512); b.Property(x => x.ThumbnailKey).HasMaxLength(512); b.Property(x => x.MimeType).HasMaxLength(128); b.Property(x => x.Notes).HasMaxLength(400); b.Property(x => x.ValidationJson).HasColumnType("jsonb"); b.HasIndex(x => new { x.AssetId, x.Version }).IsUnique(); b.HasIndex(x => x.ContentHash); b.HasOne(x => x.Asset).WithMany().HasForeignKey(x => x.AssetId).OnDelete(DeleteBehavior.Cascade); });
-        modelBuilder.Entity<InventoryFolder>(b => { b.ToTable("folders", "inventory"); b.HasKey(x => x.Id); b.Property(x => x.Name).HasMaxLength(120); b.HasIndex(x => new { x.OwnerUserId, x.ParentId, x.Name }).IsUnique().HasFilter("deleted_at IS NULL"); b.HasOne<User>().WithMany().HasForeignKey(x => x.OwnerUserId).OnDelete(DeleteBehavior.Cascade); });
+        modelBuilder.Entity<InventoryFolder>(b => { b.ToTable("folders", "inventory"); b.HasKey(x => x.Id); b.Property(x => x.SystemType).HasMaxLength(24); b.HasIndex(x => new { x.OwnerUserId, x.SystemType }).IsUnique().HasFilter("system_type IS NOT NULL"); b.Property(x => x.Name).HasMaxLength(120); b.HasIndex(x => new { x.OwnerUserId, x.ParentId, x.Name }).IsUnique().HasFilter("deleted_at IS NULL"); b.HasOne<User>().WithMany().HasForeignKey(x => x.OwnerUserId).OnDelete(DeleteBehavior.Cascade); });
         modelBuilder.Entity<InventoryItem>(b => { b.ToTable("items", "inventory"); b.HasKey(x => x.Id); b.Property(x => x.DisplayName).HasMaxLength(160); b.Property(x => x.Status).HasMaxLength(16).HasDefaultValue("active"); b.Property(x => x.OwnerRights).HasDefaultValue(15).HasSentinel(-1); b.Property(x => x.NextOwnerRights).HasDefaultValue(15).HasSentinel(-1); b.Property(x => x.Revision).IsConcurrencyToken(); b.HasIndex(x => x.AssetId); b.HasIndex(x => x.GroupId); b.HasIndex(x => new { x.OwnerUserId, x.FolderId, x.DeletedAt }); b.HasIndex(x => new { x.OwnerUserId, x.IsFavorite, x.CreatedAt }); b.HasOne<Asset>().WithMany().HasForeignKey(x => x.AssetId).OnDelete(DeleteBehavior.Restrict); b.HasOne<User>().WithMany().HasForeignKey(x => x.OwnerUserId).OnDelete(DeleteBehavior.Cascade); });
         modelBuilder.Entity<ItemOffer>(b => { b.ToTable("item_offers", "inventory"); b.HasKey(x => x.Id); b.Property(x => x.Kind).HasMaxLength(12); b.Property(x => x.Status).HasMaxLength(12); b.Property(x => x.Message).HasMaxLength(200); b.Property(x => x.IdempotencyKey).HasMaxLength(128); b.Property(x => x.Revision).IsConcurrencyToken(); b.HasIndex(x => new { x.FromUserId, x.IdempotencyKey }).IsUnique(); b.HasIndex(x => x.ItemId).IsUnique().HasFilter("status = 'pending' AND keep_copy = false"); b.HasIndex(x => new { x.ToUserId, x.Status }); b.HasIndex(x => new { x.FromUserId, x.Status }); b.HasIndex(x => x.ExpiresAt); });
         modelBuilder.Entity<ItemOwnerRecord>(b => { b.ToTable("item_owners", "inventory"); b.HasKey(x => x.Id); b.Property(x => x.Reason).HasMaxLength(16); b.HasIndex(x => new { x.ItemId, x.At }); b.HasIndex(x => new { x.UserId, x.At }); });
