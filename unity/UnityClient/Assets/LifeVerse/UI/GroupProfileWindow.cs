@@ -49,11 +49,14 @@ namespace LifeVerse.Unity.UI
         {
             if (S(card, "imageUrl").StartsWith("asset://", StringComparison.OrdinalIgnoreCase)) ShowPicture(_page, P + "/image", 120f);
             Title(S(card, "name")); if (S(card, "description").Length > 0) Line(S(card, "description"));
+            if (S(view, "founderName").Length > 0 && S(view, "founderName") != S(view, "leaderName")) Line("Fundado por " + S(view, "founderName") + " (o líder agora é " + S(view, "leaderName") + ")", "lv-small", "lv-muted");
             Line("Líder: " + S(view, "leaderName") + " · criado em " + When(Date(view, "createdAt")) + " · " + GroupsHubWindow.CategoryWords(S(card, "category")) + " · " + (S(card, "privacy") == "private" ? "privado" : "público") + " · " + GroupsHubWindow.PolicyWords(S(card, "joinPolicy")).ToLowerInvariant() + (I(card, "joinFee") > 0 ? " · taxa " + Coins(I(card, "joinFee")) : ""), "lv-small", "lv-muted");
+            if (S(view, "rules").Length > 0) { Title("Regras do grupo"); var rules = UiKit.Text(S(view, "rules"), "lv-small"); rules.style.whiteSpace = WhiteSpace.Normal; rules.selection.isSelectable = true; _page.Add(rules); }
             Line(I(card, "members") + " de " + I(card, "memberLimit") + " membros" + (S(card, "title").Length > 0 ? " · seu título: " + S(card, "title") : ""), "lv-small");
             if (IsMember)
             {
                 Line("Seu cargo: " + S(view, "myRole") + (Date(view, "mutedUntil") is { } m && m > DateTimeOffset.UtcNow ? " · silenciado até " + When(m) : ""), "lv-small");
+                Buttons(Btn(Flag(card, "isFavorite") ? "Tirar dos favoritos" : "Pôr nos favoritos", () => Change("PUT", P + "/favorite", new { favorite = !Flag(card, "isFavorite") }, Flag(card, "isFavorite") ? "Tirado dos favoritos." : S(card, "name") + " entrou nos favoritos.", "geral")));
                 Buttons(Flag(card, "isActive") ? Btn("Deixar de usar como ativo", () => Change("DELETE", "/api/v1/groups/active", null, "Nenhum grupo ativo agora.", "geral")) : Btn("Usar como grupo ativo", () => Change("POST", P + "/activate", "{}", S(card, "name") + " é o seu grupo ativo.", "geral"), "lv-btn-primary"),
                     Sure("Sair do grupo", () => "Sair de " + S(card, "name") + "?", () => Change("POST", P + "/leave", "{}", "Você saiu do grupo.", "geral")));
             }
@@ -63,9 +66,16 @@ namespace LifeVerse.Unity.UI
 
         // ---- Membros ----
 
-        private void Members() => Get(P + "/members", members =>
+        /// <summary>The search text and the page of the member list (25 a page).</summary>
+        private string _memberQuery = ""; private int _memberPage;
+        public const int MemberPageSize = 25;
+        public static string MembersPath(string group, string query, int page) => group + "/members?pageSize=" + MemberPageSize + "&page=" + Math.Max(0, page) + (string.IsNullOrWhiteSpace(query) ? "" : "&q=" + Uri.EscapeDataString(query.Trim()));
+
+        private void Members() => Get(MembersPath(P, _memberQuery, _memberPage), members =>
         {
-            var list = Items(members); Title(list.Count + " membro(s)");
+            var list = Items(members); Title(list.Count == 0 ? "Nenhum membro encontrado" : (_memberPage * MemberPageSize + 1) + " a " + (_memberPage * MemberPageSize + list.Count));
+            { var find = Field("Buscar membro pelo nome", _memberQuery, 32); find.RegisterCallback<KeyDownEvent>(e => { if (e.keyCode == KeyCode.Return || e.keyCode == KeyCode.KeypadEnter) { _memberQuery = find.value.Trim(); _memberPage = 0; Show("membros"); } }, TrickleDown.TrickleDown);
+              Buttons(Btn("Buscar", () => { _memberQuery = find.value.Trim(); _memberPage = 0; Show("membros"); }), Btn("Limpar", () => { _memberQuery = ""; _memberPage = 0; Show("membros"); }), Btn("Anterior", () => { if (_memberPage > 0) { _memberPage--; Show("membros"); } }), Btn("Próxima", () => { if (list.Count == MemberPageSize) { _memberPage++; Show("membros"); } })); }
             if (Can(GroupPermissions.Invite)) { var who = Field("Convidar pelo nome", "", 32); Buttons(Btn("Convidar", () => { if (who.value.Trim().Length == 0) { Say("Digite o nome da pessoa.", true); return; } Change("POST", P + "/invites", new { username = who.value.Trim(), message = "", roleId = (Guid?)null }, "Convite enviado a " + who.value.Trim() + ".", "membros"); }, "lv-btn-primary")); }
             var roles = new List<(string Id, string Text)>();
             foreach (var m in list)
@@ -341,13 +351,13 @@ namespace LifeVerse.Unity.UI
                 };
                 if (has) choose.Add(Btn("Tirar a imagem", () => SetImage(null)));
                 Buttons(choose.ToArray());
-                Title("Perfil do grupo"); var name = Field("Nome", S(card, "name"), 40); var about = Field("Descrição", S(card, "description"), 1000); var tag = Field("Etiqueta", S(card, "tag"), 5);
+                Title("Perfil do grupo"); var name = Field("Nome", S(card, "name"), 40); var about = Field("Descrição", S(card, "description"), 1000); var rulesField = Field("Regras do grupo", S(view, "rules"), 2000); rulesField.multiline = true; rulesField.style.minHeight = 110; var tag = Field("Etiqueta", S(card, "tag"), 5);
                 var policy = Choice("Como se entra", GroupsHubWindow.Policies.ToList(), S(card, "joinPolicy")); var category = Choice("Categoria", GroupsHubWindow.Categories.ToList(), S(card, "category")); var limit = Field("Limite de membros", I(card, "memberLimit").ToString(), 5); var color = Field("Cor (#RRGGBB)", S(card, "accentColor"), 7);
                 Buttons(Btn("Salvar o perfil", () =>
                 {
                     if (!GroupRules.ValidName(name.value, out var clean)) { Say("O nome precisa ter de 3 a 40 letras.", true); return; } if (!GroupRules.ValidTag(tag.value.Trim().ToUpperInvariant())) { Say("A etiqueta tem de 2 a 5 letras ou números.", true); return; } if (!GroupRules.ValidColour(color.value.Trim())) { Say("A cor é #RRGGBB.", true); return; }
                     if (!int.TryParse(limit.value, out var l) || l < 2 || l > GroupRules.MaxMemberLimit) { Say("Limite de 2 a " + GroupRules.MaxMemberLimit + ".", true); return; }
-                    Change("PUT", P, new { name = clean, description = about.value, imageUrl = S(card, "imageUrl"), privacy = S(card, "privacy"), joinPolicy = IdOf(policy), accentColor = color.value.Trim(), emblem = S(card, "emblem"), tag = tag.value.Trim().ToUpperInvariant(), memberLimit = l, category = IdOf(category), language = S(card, "language"), contentRating = S(card, "contentRating"), coverUrl = S(card, "coverUrl"), joinFee = I(card, "joinFee") }, "Perfil do grupo salvo.", "configuracoes");
+                    Change("PUT", P, new { name = clean, description = about.value, rules = rulesField.value, imageUrl = S(card, "imageUrl"), privacy = S(card, "privacy"), joinPolicy = IdOf(policy), accentColor = color.value.Trim(), emblem = S(card, "emblem"), tag = tag.value.Trim().ToUpperInvariant(), memberLimit = l, category = IdOf(category), language = S(card, "language"), contentRating = S(card, "contentRating"), coverUrl = S(card, "coverUrl"), joinFee = I(card, "joinFee") }, "Perfil do grupo salvo.", "configuracoes");
                 }, "lv-btn-primary"));
             }
             if (Can(GroupPermissions.Ban)) Get(P + "/bans", bans =>

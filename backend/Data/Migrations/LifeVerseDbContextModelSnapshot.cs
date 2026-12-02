@@ -1713,6 +1713,10 @@ namespace LifeVerse.Api.Data.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("is_active");
 
+                    b.Property<bool>("IsFavorite")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_favorite");
+
                     b.Property<DateTimeOffset>("JoinedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("joined_at");
@@ -5667,6 +5671,10 @@ namespace LifeVerse.Api.Data.Migrations
                         .HasDefaultValue("people")
                         .HasColumnName("emblem");
 
+                    b.Property<Guid?>("FounderUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("founder_user_id");
+
                     b.Property<Guid?>("HeadquartersIslandId")
                         .HasColumnType("uuid")
                         .HasColumnName("headquarters_island_id");
@@ -5727,6 +5735,11 @@ namespace LifeVerse.Api.Data.Migrations
                         .HasColumnType("character varying(8)")
                         .HasDefaultValue("private")
                         .HasColumnName("privacy");
+
+                    b.Property<string>("Rules")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("rules");
 
                     b.Property<string>("Tag")
                         .HasMaxLength(8)

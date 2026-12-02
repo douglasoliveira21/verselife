@@ -46,7 +46,7 @@ public static class GroupEndpoints
         });
 
         // members and moderation
-        g.MapGet("/{groupId:guid}/members", async (Guid groupId, HttpContext c, LifeVerseDbContext db, TimeProvider t, CancellationToken ct) => !Who(c, out var me) ? Results.Unauthorized() : Answer(await GroupService.MembersAsync(db, me, groupId, t.GetUtcNow(), ct)));
+        g.MapGet("/{groupId:guid}/members", async (Guid groupId, string? q, Guid? roleId, int? page, int? pageSize, HttpContext c, LifeVerseDbContext db, TimeProvider t, CancellationToken ct) => !Who(c, out var me) ? Results.Unauthorized() : Answer(await GroupService.MembersAsync(db, me, groupId, t.GetUtcNow(), ct, q, roleId, page ?? 0, pageSize ?? 0)));
         g.MapPost("/{groupId:guid}/members/{userId:guid}/kick", async (Guid groupId, Guid userId, ReasonRequest r, HttpContext c, LifeVerseDbContext db, TimeProvider t, NotificationHub hub, CancellationToken ct) => !Who(c, out var me) ? Results.Unauthorized() : Answer(await GroupService.KickAsync(db, me, groupId, userId, r.Reason, t.GetUtcNow(), Push(hub, ct), ct)));
         g.MapPost("/{groupId:guid}/members/{userId:guid}/ban", async (Guid groupId, Guid userId, BanRequest r, HttpContext c, LifeVerseDbContext db, TimeProvider t, NotificationHub hub, CancellationToken ct) => !Who(c, out var me) ? Results.Unauthorized() : Answer(await GroupService.BanAsync(db, me, groupId, userId, r.Reason, r.Days, t.GetUtcNow(), Push(hub, ct), ct)));
         g.MapPost("/{groupId:guid}/members/{userId:guid}/mute", async (Guid groupId, Guid userId, MuteRequest r, HttpContext c, LifeVerseDbContext db, TimeProvider t, CancellationToken ct) => !Who(c, out var me) ? Results.Unauthorized() : Answer(await GroupService.MuteAsync(db, me, groupId, userId, r.Minutes, r.Reason, t.GetUtcNow(), ct)));
@@ -121,6 +121,7 @@ public static class GroupEndpoints
         // notifications
         g.MapGet("/notifications", async (bool? unread, int? take, HttpContext c, LifeVerseDbContext db, TimeProvider t, CancellationToken ct) => !Who(c, out var me) ? Results.Unauthorized() : Answer(await GroupService.NotificationsAsync(db, me, unread == true, take ?? 50, t.GetUtcNow(), ct)));
         g.MapPost("/notifications/read", async (ReadRequest r, HttpContext c, LifeVerseDbContext db, TimeProvider t, CancellationToken ct) => !Who(c, out var me) ? Results.Unauthorized() : Answer(await GroupService.MarkNotificationsReadAsync(db, me, r.Ids, r.GroupId, t.GetUtcNow(), ct)));
+        g.MapPut("/{groupId:guid}/favorite", async (Guid groupId, FavoriteRequest r, HttpContext c, LifeVerseDbContext db, TimeProvider t, CancellationToken ct) => !Who(c, out var me) ? Results.Unauthorized() : Answer(await GroupService.SetFavoriteAsync(db, me, groupId, r.Favorite, t.GetUtcNow(), ct)));
         g.MapPut("/{groupId:guid}/notification-settings", async (Guid groupId, MutedRequest r, HttpContext c, LifeVerseDbContext db, TimeProvider t, CancellationToken ct) => !Who(c, out var me) ? Results.Unauthorized() : Answer(await GroupService.SetNotificationsMutedAsync(db, me, groupId, r.Muted, t.GetUtcNow(), ct)));
         return endpoints;
     }

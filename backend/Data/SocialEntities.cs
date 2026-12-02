@@ -98,6 +98,10 @@ public sealed class SocialGroup
     public Guid? HeadquartersIslandId { get; set; }
     /// <summary>Coins a person pays to join an open group (0: free).</summary>
     public long JoinFee { get; set; }
+    /// <summary>The rules of the group, in words (what members agree to follow). Empty: none written.</summary>
+    public string Rules { get; set; } = string.Empty;
+    /// <summary>Who made the group. It never changes, even when the leadership is handed over (null for groups made before this was kept: the leader then).</summary>
+    public Guid? FounderUserId { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
     public DateTimeOffset? DeletedAt { get; set; }
@@ -119,6 +123,8 @@ public sealed class GroupMember
     public bool ShowInProfile { get; set; } = true;
     /// <summary>The group the person wears now: its tag and the title of their cargo show beside their name. At most one group per person is active.</summary>
     public bool IsActive { get; set; }
+    /// <summary>A group the member marked as a favourite: it comes first in their list.</summary>
+    public bool IsFavorite { get; set; }
     public DateTimeOffset JoinedAt { get; set; }
 }
 

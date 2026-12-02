@@ -48,6 +48,13 @@ public static partial class GroupService
         return await SaveAsync(db, ct, new { groupId, groupName = ctx.Group.Name, tag = ctx.Group.Tag, title = role is null ? ctx.Member.Role : TitleOf(role) });
     }
 
+    /// <summary>Marks a group of the member as a favourite, or takes the mark off (the favourites come first in the list).</summary>
+    public static async Task<GroupResult> SetFavoriteAsync(LifeVerseDbContext db, Guid me, Guid groupId, bool favorite, DateTimeOffset now, CancellationToken ct)
+    {
+        var (ctx, error) = await MemberAsync(db, me, groupId, now, ct); if (error is not null) return error;
+        ctx!.Member!.IsFavorite = favorite; return await SaveAsync(db, ct, new { groupId, favorite });
+    }
+
     /// <summary>Stops wearing any group.</summary>
     public static async Task<GroupResult> DeactivateAsync(LifeVerseDbContext db, Guid me, CancellationToken ct)
     {

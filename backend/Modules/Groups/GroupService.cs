@@ -14,7 +14,7 @@ public sealed record GroupResult(bool Ok, string? Error = null, object? Data = n
 /// <summary>Something to tell a person right away (a push to the clients that are connected); the service does not care how.</summary>
 public delegate Task GroupNotifier(Guid userId, string type, object data);
 
-public sealed record GroupProfileRequest(string? Name, string? Description, string? ImageUrl, string? Privacy, string? JoinPolicy, string? AccentColor, string? Emblem, string? Tag, int? MemberLimit, string? Category = null, string? Language = null, string? ContentRating = null, string? CoverUrl = null, Guid? HeadquartersIslandId = null, long? JoinFee = null);
+public sealed record GroupProfileRequest(string? Name, string? Description, string? ImageUrl, string? Privacy, string? JoinPolicy, string? AccentColor, string? Emblem, string? Tag, int? MemberLimit, string? Category = null, string? Language = null, string? ContentRating = null, string? CoverUrl = null, Guid? HeadquartersIslandId = null, long? JoinFee = null, string? Rules = null);
 public sealed record RoleRequest(string? Name, int? Rank, string[]? Permissions, string? Color);
 public sealed record RoleTitleRequest(string? Title);
 
@@ -143,12 +143,22 @@ public static partial class GroupService
         if (await db.SocialGroups.AnyAsync(g => g.NameKey == key && g.DeletedAt == null, ct)) return GroupResult.Fail("name_taken");
         var tag = string.IsNullOrEmpty(request.Tag) ? null : request.Tag.ToUpperInvariant();
         if (tag is not null && await db.SocialGroups.AnyAsync(g => g.Tag == tag && g.DeletedAt == null, ct)) return GroupResult.Fail("tag_taken");
-        var group = new SocialGroup { Id = Guid.NewGuid(), OwnerUserId = me, Name = name, NameKey = key, Description = description, ImageUrl = string.IsNullOrEmpty(request.ImageUrl) ? null : request.ImageUrl, Tag = tag, Privacy = privacy, JoinPolicy = policy, AccentColor = accent.ToUpperInvariant(), Emblem = emblem, MemberLimit = limit, Category = extras.Category, Language = extras.Language, ContentRating = extras.Rating, CoverUrl = extras.Cover, HeadquartersIslandId = extras.Headquarters, JoinFee = extras.Fee, CreatedAt = now, UpdatedAt = now };
+        var rules = CleanRules(request.Rules); if (rules is null) return GroupResult.Fail("bad_rules");
+        var group = new SocialGroup { Id = Guid.NewGuid(), OwnerUserId = me, Name = name, NameKey = key, Description = description, ImageUrl = string.IsNullOrEmpty(request.ImageUrl) ? null : request.ImageUrl, Tag = tag, Privacy = privacy, JoinPolicy = policy, AccentColor = accent.ToUpperInvariant(), Emblem = emblem, MemberLimit = limit, Category = extras.Category, Language = extras.Language, ContentRating = extras.Rating, CoverUrl = extras.Cover, HeadquartersIslandId = extras.Headquarters, JoinFee = extras.Fee, Rules = rules, FounderUserId = me, CreatedAt = now, UpdatedAt = now };
         db.SocialGroups.Add(group);
         var roles = await RolesOfAsync(db, group, now, ct);
         db.GroupMembers.Add(new GroupMember { Id = Guid.NewGuid(), GroupId = group.Id, UserId = me, Role = "owner", RoleId = roles.Values.First(r => r.SystemKey == "owner").Id, JoinedAt = now });
         Log(db, group.Id, me, "group_created", null, new { name }, now);
         var saved = await SaveAsync(db, ct, new { id = group.Id }); return saved;
+    }
+
+    public const int MaxRules = 2000;
+
+    /// <summary>The rules text cleaned (line breaks kept, other control characters out), or null when too long.</summary>
+    public static string? CleanRules(string? rules)
+    {
+        var text = new string((rules ?? string.Empty).Replace("\r\n", "\n").Where(c => !char.IsControl(c) || c == (char)10).ToArray()).Trim();
+        return text.Length > MaxRules ? null : text;
     }
 
     public static async Task<GroupResult> UpdateProfileAsync(LifeVerseDbContext db, Guid me, Guid groupId, GroupProfileRequest r, DateTimeOffset now, CancellationToken ct)
@@ -185,6 +195,7 @@ public static partial class GroupService
         var (extras, extrasError) = await ExtrasAsync(db, me, r, g, g.JoinPolicy, ct); if (extras is null) return GroupResult.Fail(extrasError!);
         if (extras.Category != g.Category) { g.Category = extras.Category; changed.Add("category"); } if (extras.Language != g.Language) { g.Language = extras.Language; changed.Add("language"); } if (extras.Rating != g.ContentRating) { g.ContentRating = extras.Rating; changed.Add("content_rating"); }
         if (extras.Cover != g.CoverUrl) { g.CoverUrl = extras.Cover; changed.Add("cover"); } if (extras.Headquarters != g.HeadquartersIslandId) { g.HeadquartersIslandId = extras.Headquarters; changed.Add("headquarters"); } if (extras.Fee != g.JoinFee) { g.JoinFee = extras.Fee; changed.Add("join_fee"); }
+        if (r.Rules is not null) { var rules = CleanRules(r.Rules); if (rules is null) return GroupResult.Fail("bad_rules"); if (rules != g.Rules) { g.Rules = rules; changed.Add("rules"); } }
         if (changed.Count == 0) return GroupResult.Done();
         g.UpdatedAt = now; Log(db, g.Id, me, "profile_updated", null, new { fields = changed }, now);
         return await SaveAsync(db, ct);
@@ -192,7 +203,7 @@ public static partial class GroupService
 
     // ---- looking ----------------------------------------------------------------------------------------------------------------------------
 
-    public sealed record GroupCard(Guid Id, string Name, string? Tag, string Description, string? ImageUrl, string AccentColor, string Emblem, string Privacy, string JoinPolicy, int Members, int MemberLimit, bool IsMember, bool RequestPending, bool Invited, bool Banned, bool IsActive = false, string Title = "", string Category = "social", string Language = "pt-BR", string ContentRating = "livre", long JoinFee = 0, string CoverUrl = "", Guid? HeadquartersIslandId = null);
+    public sealed record GroupCard(Guid Id, string Name, string? Tag, string Description, string? ImageUrl, string AccentColor, string Emblem, string Privacy, string JoinPolicy, int Members, int MemberLimit, bool IsMember, bool RequestPending, bool Invited, bool Banned, bool IsActive = false, string Title = "", string Category = "social", string Language = "pt-BR", string ContentRating = "livre", long JoinFee = 0, string CoverUrl = "", Guid? HeadquartersIslandId = null, bool IsFavorite = false);
 
     private static async Task<List<GroupCard>> CardsAsync(LifeVerseDbContext db, IReadOnlyList<SocialGroup> groups, Guid me, DateTimeOffset now, CancellationToken ct)
     {
@@ -204,7 +215,7 @@ public static partial class GroupService
         var requests = (await db.GroupJoinRequests.AsNoTracking().Where(r => r.UserId == me && r.Status == "pending" && ids.Contains(r.GroupId)).Select(r => r.GroupId).ToListAsync(ct)).ToHashSet();
         var invites = (await db.GroupInvites.AsNoTracking().Where(i => i.InvitedUserId == me && i.Status == "pending" && ids.Contains(i.GroupId)).Select(i => i.GroupId).ToListAsync(ct)).ToHashSet();
         var bans = (await db.GroupBans.AsNoTracking().Where(b => b.UserId == me && b.RevokedAt == null && (b.ExpiresAt == null || b.ExpiresAt > now) && ids.Contains(b.GroupId)).Select(b => b.GroupId).ToListAsync(ct)).ToHashSet();
-        return [.. groups.Select(g => new GroupCard(g.Id, g.Name, g.Tag, g.Description, g.ImageUrl, g.AccentColor, g.Emblem, g.Privacy, g.JoinPolicy, counts.GetValueOrDefault(g.Id), g.MemberLimit, mine.Contains(g.Id), requests.Contains(g.Id), invites.Contains(g.Id), bans.Contains(g.Id), myRows.Any(m => m.GroupId == g.Id && m.IsActive), TitleIn(g.Id), g.Category, g.Language, g.ContentRating, g.JoinFee, g.CoverUrl, g.HeadquartersIslandId))];
+        return [.. groups.Select(g => new GroupCard(g.Id, g.Name, g.Tag, g.Description, g.ImageUrl, g.AccentColor, g.Emblem, g.Privacy, g.JoinPolicy, counts.GetValueOrDefault(g.Id), g.MemberLimit, mine.Contains(g.Id), requests.Contains(g.Id), invites.Contains(g.Id), bans.Contains(g.Id), myRows.Any(m => m.GroupId == g.Id && m.IsActive), TitleIn(g.Id), g.Category, g.Language, g.ContentRating, g.JoinFee, g.CoverUrl, g.HeadquartersIslandId, myRows.Any(m => m.GroupId == g.Id && m.IsFavorite)))];
     }
 
     /// <summary>The groups anybody can find: public ones, by name, tag or description. Private groups never show up.</summary>
@@ -225,10 +236,11 @@ public static partial class GroupService
     {
         var ids = await db.GroupMembers.AsNoTracking().Where(m => m.UserId == me).Select(m => m.GroupId).ToListAsync(ct);
         var list = await db.SocialGroups.AsNoTracking().Where(g => ids.Contains(g.Id) && g.DeletedAt == null).OrderBy(g => g.NameKey).ToListAsync(ct);
-        return await CardsAsync(db, list, me, now, ct);
+        var cards = await CardsAsync(db, list, me, now, ct);
+        return [.. cards.OrderByDescending(c => c.IsFavorite).ThenBy(c => c.Name, StringComparer.CurrentCultureIgnoreCase)]; // the favourites first, each part by name
     }
 
-    public sealed record GroupView(GroupCard Card, string? MyRole, int MyRank, string[] MyPermissions, bool IsLeader, DateTimeOffset CreatedAt, string LeaderName, DateTimeOffset? MutedUntil, bool NotificationsMuted = false);
+    public sealed record GroupView(GroupCard Card, string? MyRole, int MyRank, string[] MyPermissions, bool IsLeader, DateTimeOffset CreatedAt, string LeaderName, DateTimeOffset? MutedUntil, bool NotificationsMuted = false, string Rules = "", string FounderName = "");
 
     /// <summary>A group as one person sees it. Members see everything about themselves; others see the public profile of a public group, and of a private group only when invited.</summary>
     public static async Task<GroupResult> ViewAsync(LifeVerseDbContext db, Guid me, Guid groupId, DateTimeOffset now, CancellationToken ct)
@@ -238,8 +250,9 @@ public static partial class GroupService
         if (ctx.Member is null && ctx.Group.Privacy == "private" && !invited) return GroupResult.Fail("not_found");
         var card = (await CardsAsync(db, [ctx.Group], me, now, ct))[0];
         var leader = await db.Users.AsNoTracking().Where(u => u.Id == ctx.Group.OwnerUserId).Select(u => u.Username).SingleOrDefaultAsync(ct) ?? "?";
+        var founderId = ctx.Group.FounderUserId ?? ctx.Group.OwnerUserId; var founder = founderId == ctx.Group.OwnerUserId ? leader : await db.Users.AsNoTracking().Where(u => u.Id == founderId).Select(u => u.Username).SingleOrDefaultAsync(ct) ?? "?";
         var role = ctx.Member is null ? null : RoleOf(ctx.Member, ctx.Roles);
-        return GroupResult.Done(new GroupView(card, role?.Name, role?.Rank ?? -1, ctx.Actor is null ? [] : ctx.Actor.IsLeader ? [.. GroupPermissions.Known] : [.. ctx.Actor.Permissions], ctx.Actor?.IsLeader == true, ctx.Group.CreatedAt, leader, ctx.Member?.MutedUntil, ctx.Member?.NotificationsMuted == true));
+        return GroupResult.Done(new GroupView(card, role?.Name, role?.Rank ?? -1, ctx.Actor is null ? [] : ctx.Actor.IsLeader ? [.. GroupPermissions.Known] : [.. ctx.Actor.Permissions], ctx.Actor?.IsLeader == true, ctx.Group.CreatedAt, leader, ctx.Member?.MutedUntil, ctx.Member?.NotificationsMuted == true, ctx.Group.Rules, founder));
     }
 
     // ---- coming in ------------------------------------------------------------------------------------------------------------------------------
@@ -381,12 +394,17 @@ public static partial class GroupService
 
     public sealed record MemberItem(Guid UserId, string Username, Guid RoleId, string RoleName, int Rank, DateTimeOffset JoinedAt, DateTimeOffset? MutedUntil);
 
-    public static async Task<GroupResult> MembersAsync(LifeVerseDbContext db, Guid me, Guid groupId, DateTimeOffset now, CancellationToken ct)
+    /// <summary>The members, leaders first. <paramref name="query"/> keeps those whose name has the text; <paramref name="roleId"/> those with that cargo; with a <paramref name="pageSize"/> the list comes in pages (0-based, at most 100 each), else all.</summary>
+    public static async Task<GroupResult> MembersAsync(LifeVerseDbContext db, Guid me, Guid groupId, DateTimeOffset now, CancellationToken ct, string? query = null, Guid? roleId = null, int page = 0, int pageSize = 0)
     {
         var ctx = await LoadAsync(db, groupId, me, now, ct); if (ctx?.Member is null) return GroupResult.Fail(ctx is null ? "not_found" : "forbidden");
         var members = await db.GroupMembers.AsNoTracking().Where(m => m.GroupId == groupId).ToListAsync(ct);
         var ids = members.Select(m => m.UserId).ToList(); var names = await db.Users.AsNoTracking().Where(u => ids.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.Username, ct);
-        return GroupResult.Done(members.Select(m => { var role = RoleOf(m, ctx.Roles); return new MemberItem(m.UserId, names.GetValueOrDefault(m.UserId, "?"), role.Id, role.Name, role.Rank, m.JoinedAt, m.MutedUntil > now ? m.MutedUntil : null); }).OrderByDescending(m => m.Rank).ThenBy(m => m.Username).ToList());
+        var items = members.Select(m => { var role = RoleOf(m, ctx.Roles); return new MemberItem(m.UserId, names.GetValueOrDefault(m.UserId, "?"), role.Id, role.Name, role.Rank, m.JoinedAt, m.MutedUntil > now ? m.MutedUntil : null); });
+        var text = (query ?? string.Empty).Trim(); if (text.Length > 0) items = items.Where(m => m.Username.Contains(text, StringComparison.CurrentCultureIgnoreCase));
+        if (roleId is { } wanted) items = items.Where(m => m.RoleId == wanted);
+        var ordered = items.OrderByDescending(m => m.Rank).ThenBy(m => m.Username, StringComparer.CurrentCultureIgnoreCase);
+        return GroupResult.Done((pageSize > 0 ? ordered.Skip(Math.Max(0, page) * Math.Min(pageSize, 100)).Take(Math.Min(pageSize, 100)) : ordered).ToList());
     }
 
     /// <summary>Loads the actor and the target and checks the hierarchy: the target must be a member who ranks strictly below the actor.</summary>

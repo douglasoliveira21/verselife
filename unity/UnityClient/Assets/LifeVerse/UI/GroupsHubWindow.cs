@@ -28,7 +28,7 @@ namespace LifeVerse.Unity.UI
         /// <summary>The id of the group just created (for the tests).</summary>
         public Guid Created { get; private set; }
 
-        public sealed class Draft { public string Name = "", Tag = "", Description = "", Category = "social", Language = "pt-BR", Privacy = "public", Policy = "request", Rating = "livre", Cover = ""; public long Fee; public int Limit = GroupRules.DefaultMemberLimit; }
+        public sealed class Draft { public string Name = "", Tag = "", Description = "", Rules = "", Category = "social", Language = "pt-BR", Privacy = "public", Policy = "request", Rating = "livre", Cover = ""; public long Fee; public int Limit = GroupRules.DefaultMemberLimit; }
 
         public GroupsHubWindow(ApiContext context) : base(context, "groups-hub", "Grupos", Sections, 780f, 540f, new Vector2(260, 70), 170f) { Show("meus"); }
 
@@ -56,7 +56,7 @@ namespace LifeVerse.Unity.UI
             return code switch
             {
                 "already_member" => "Você já está nesse grupo.", "banned" => "Você foi banido desse grupo.", "blocked" => "Não dá: há um bloqueio entre vocês.", "invite_only" => "Esse grupo só aceita por convite.", "name_taken" => "Já existe um grupo com esse nome.",
-                "tag_taken" => "Essa etiqueta já é de outro grupo.", "bad_name" => "O nome precisa ter de 3 a 40 letras.", "bad_tag" => "A etiqueta tem de 2 a 5 letras ou números.", "bad_description" => "A descrição é longa demais.", "forbidden" => "Seu cargo não permite isso.",
+                "tag_taken" => "Essa etiqueta já é de outro grupo.", "bad_name" => "O nome precisa ter de 3 a 40 letras.", "bad_rules" => "As regras passam de 2000 letras.", "bad_tag" => "A etiqueta tem de 2 a 5 letras ou números.", "bad_description" => "A descrição é longa demais.", "forbidden" => "Seu cargo não permite isso.",
                 "invites_closed" => "Essa pessoa não aceita convites de grupo de você (privacidade).", "outranked" => "Você não pode agir sobre alguém de cargo igual ou maior.", "leader_cannot_leave" => "O líder não pode sair: passe a liderança antes (Configurações).", "confirmation_needed" => "Digite o nome do grupo exatamente para confirmar.",
                 "fee_required" => "Esse grupo cobra uma taxa de entrada: confirme o valor.", "insufficient_balance" or "insufficient_funds" => "Saldo insuficiente.", "wallet_blocked" => "A carteira está bloqueada.", "frozen" => "O baú do grupo está congelado.",
                 "too_many_groups_created" => "Você já criou o máximo de grupos.", "too_many_memberships" => "Você já está no máximo de grupos.", "too_many_requests" => "Pedidos demais esperando resposta.", "too_many_roles" => "O grupo já tem o máximo de cargos.",
@@ -76,7 +76,7 @@ namespace LifeVerse.Unity.UI
                 case 0:
                     if (!GroupRules.ValidName(d.Name, out _)) return "O nome precisa ter de 3 a 40 letras.";
                     if (!GroupRules.ValidTag(d.Tag.ToUpperInvariant())) return "A etiqueta tem de 2 a 5 letras ou números (ou fica vazia).";
-                    if ((d.Description ?? "").Length > 1000) return "A descrição passa de 1000 letras."; return null;
+                    if ((d.Description ?? "").Length > 1000) return "A descrição passa de 1000 letras."; if ((d.Rules ?? "").Length > 2000) return "As regras passam de 2000 letras."; return null;
                 case 1:
                     if (d.Privacy == "private" && d.Policy != "invite") return "Grupo privado só entra por convite.";
                     if (d.Fee < 0 || d.Fee > GroupRules.MaxJoinFee || d.Policy != "open" && d.Fee > 0) return "A taxa de entrada só vale na entrada livre (até " + GroupRules.MaxJoinFee.ToString("N0") + " VC)."; return null;
@@ -86,6 +86,9 @@ namespace LifeVerse.Unity.UI
             }
         }
 
+        /// <summary>Marks a group as a favourite (it comes first in "Meus grupos") or takes the mark off.</summary>
+        public void Favorite(Guid id, string name, bool on) => Send("PUT", G + "/" + id + "/favorite", new { favorite = on }, on ? name + " entrou nos favoritos." : name + " saiu dos favoritos.", () => Show(Section), Words);
+
         // ---- cards ----
 
         private void Card(JsonElement card, bool mine)
@@ -93,6 +96,7 @@ namespace LifeVerse.Unity.UI
             var id = G(card, "id"); var name = S(card, "name");
             var line = (S(card, "tag").Length > 0 ? "[" + S(card, "tag") + "] " : "") + CategoryWords(S(card, "category")) + " · " + I(card, "members") + "/" + I(card, "memberLimit") + " membros · " + (S(card, "privacy") == "private" ? "privado" : "público") + " · " + PolicyWords(S(card, "joinPolicy")).ToLowerInvariant() + (I(card, "joinFee") > 0 ? " · taxa " + Coins(I(card, "joinFee")) : "");
             var cells = new List<VisualElement> { UiKit.Text((Flag(card, "isActive") ? "★ " : "") + name, "lv-bold"), UiKit.Text(line, "lv-small", "lv-muted"), UiKit.Spacer(), Btn("Abrir " + name, () => new GroupProfileWindow(_c, id).Open()) };
+            if (mine) cells.Insert(0, Btn(Flag(card, "isFavorite") ? "★" : "☆", () => Favorite(id, name, !Flag(card, "isFavorite")), "lv-btn-flat"));
             if (mine) cells.Add(Flag(card, "isActive") ? Btn("Deixar de usar", () => Send("DELETE", G + "/active", null, "Nenhum grupo ativo agora.", () => Show(Section), Words)) : Btn("Usar como ativo: " + name, () => Send("POST", G + "/" + id + "/activate", "{}", name + " é o seu grupo ativo.", () => Show(Section), Words)));
             else if (Flag(card, "isMember")) cells.Add(UiKit.Text("membro", "lv-small", "lv-accent"));
             else if (Flag(card, "requestPending")) cells.Add(Btn("Cancelar pedido", () => Send("DELETE", G + "/" + id + "/join", null, "Pedido cancelado.", () => Show(Section), Words)));
@@ -161,7 +165,7 @@ namespace LifeVerse.Unity.UI
             var d = Creating; Buttons(Steps.Select((s, i) => (VisualElement)UiKit.Text((i == Step ? "● " : i < Step ? "✓ " : "○ ") + s, i == Step ? "lv-bold" : "lv-small")).ToArray());
             switch (Step)
             {
-                case 0: { var name = Field("Nome do grupo", d.Name, 40); var tag = Field("Etiqueta (2 a 5 letras, opcional)", d.Tag, 5); var about = Field("Descrição", d.Description, 1000); Next(() => { d.Name = name.value.Trim(); d.Tag = tag.value.Trim().ToUpperInvariant(); d.Description = about.value; }); break; }
+                case 0: { var name = Field("Nome do grupo", d.Name, 40); var tag = Field("Etiqueta (2 a 5 letras, opcional)", d.Tag, 5); var about = Field("Descrição", d.Description, 1000); var rules = Field("Regras do grupo (opcional)", d.Rules, 2000); rules.multiline = true; rules.style.minHeight = 90; Next(() => { d.Name = name.value.Trim(); d.Tag = tag.value.Trim().ToUpperInvariant(); d.Description = about.value; d.Rules = rules.value; }); break; }
                 case 1:
                 {
                     var privacy = Choice("Quem vê o grupo", new List<(string, string)> { ("public", "Público: aparece na busca"), ("private", "Privado: só por convite") }, d.Privacy); var policy = Choice("Como se entra", Policies.ToList(), d.Policy); var fee = Field("Taxa de entrada (VC, só na entrada livre)", d.Fee.ToString(), 9);
@@ -192,11 +196,11 @@ namespace LifeVerse.Unity.UI
         public void CreateNow()
         {
             var d = Creating; for (var i = 0; i < 3; i++) if (StepProblem(i, d) is { } problem) { Step = i; Show("criar"); Say(problem, true); return; }
-            this.Then(_c.Api.ApiAsync("POST", G, JsonSerializer.Serialize(new { name = d.Name.Trim(), description = d.Description.Trim(), tag = d.Tag.Length == 0 ? null : d.Tag, category = d.Category, language = d.Language, privacy = d.Privacy, joinPolicy = d.Policy, joinFee = d.Policy == "open" ? d.Fee : 0, memberLimit = d.Limit, contentRating = d.Rating, coverUrl = d.Cover.Length == 0 ? null : d.Cover }, Options)), r =>
+            this.Then(_c.Api.ApiAsync("POST", G, JsonSerializer.Serialize(new { name = d.Name.Trim(), description = d.Description.Trim(), rules = d.Rules.Trim(), tag = d.Tag.Length == 0 ? null : d.Tag, category = d.Category, language = d.Language, privacy = d.Privacy, joinPolicy = d.Policy, joinFee = d.Policy == "open" ? d.Fee : 0, memberLimit = d.Limit, contentRating = d.Rating, coverUrl = d.Cover.Length == 0 ? null : d.Cover }, Options)), r =>
             {
                 if (r.Status < 200 || r.Status >= 300) { Say(Words(r.Status, r.Body), true); return; }
                 try { using var doc = JsonDocument.Parse(r.Body); var root = doc.RootElement; Created = G(root, "id") != Guid.Empty ? G(root, "id") : G(Obj(root, "card"), "id"); } catch (JsonException) { }
-                _c.Notices.Show("Grupo " + d.Name + " criado.", NoticeKind.Good); var name = d.Name; Step = 0; Creating.Name = Creating.Tag = Creating.Description = Creating.Cover = ""; Creating.Fee = 0;
+                _c.Notices.Show("Grupo " + d.Name + " criado.", NoticeKind.Good); var name = d.Name; Step = 0; Creating.Name = Creating.Tag = Creating.Description = Creating.Rules = Creating.Cover = ""; Creating.Fee = 0;
                 Show("meus"); Say("Grupo " + name + " criado.", false); if (Created != Guid.Empty) new GroupProfileWindow(_c, Created).Open();
             });
         }

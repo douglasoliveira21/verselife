@@ -9,6 +9,7 @@ public sealed record GroupEventRequest(string? Name, string? Description, Guid? 
 public sealed record ChatRequest(string? Content, string? ClientMessageId);
 public sealed record ReadRequest(Guid[]? Ids, Guid? GroupId);
 public sealed record MutedRequest(bool Muted);
+public sealed record FavoriteRequest(bool Favorite);
 
 /// <summary>
 /// Groups 2.0, communication: the chat of the group (muted people cannot speak, leaders can clean it), announcements, events only members can see and
