@@ -49,7 +49,7 @@ namespace LifeVerse.Unity.Tests.EditMode
         public void EventsAreSortedIntoTheCategoriesOfTheNotices()
         {
             Assert.AreEqual("convites", LiveEvents.CategoryOfType("group_invite")); Assert.AreEqual("convites", LiveEvents.CategoryOfType("teleport_invite")); Assert.AreEqual("grupos", LiveEvents.CategoryOfType("group_message"));
-            Assert.AreEqual("sistema", LiveEvents.CategoryOfType("friend_request")); Assert.AreEqual("sistema", LiveEvents.CategoryOfType("message")); Assert.AreEqual("sistema", LiveEvents.CategoryOfType(null));
+            Assert.AreEqual("convites", LiveEvents.CategoryOfType("friend_request")); Assert.AreEqual("mensagens", LiveEvents.CategoryOfType("message")); Assert.AreEqual("amigos", LiveEvents.CategoryOfType("friend_accepted")); Assert.AreEqual("amigos", LiveEvents.CategoryOfType("friend_declined")); Assert.AreEqual("sistema", LiveEvents.CategoryOfType(null));
         }
 
         [Test]

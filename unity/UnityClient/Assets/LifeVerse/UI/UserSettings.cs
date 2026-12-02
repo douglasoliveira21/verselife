@@ -73,6 +73,10 @@ namespace LifeVerse.Unity.UI
         public bool ToastGroups { get; set; } = true;
         public bool ToastInvites { get; set; } = true;
         public bool ToastSystem { get; set; } = true;
+        /// <summary>A friend accepted or declined a request.</summary>
+        public bool ToastFriends { get; set; } = true;
+        /// <summary>A private message arrived.</summary>
+        public bool ToastMessages { get; set; } = true;
         public bool SyncAccount { get; set; }
         public int SyncRevision { get; set; }
         public string SyncUser { get; set; } = "";

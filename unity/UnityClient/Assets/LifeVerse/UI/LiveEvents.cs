@@ -29,9 +29,9 @@ namespace LifeVerse.Unity.UI
         public LiveEvents(ApiContext context, UserSettings settings) { _c = context; _settings = settings; }
 
         /// <summary>The category of a live event, from its type (as the Godot client sorts its toasts).</summary>
-        public static string CategoryOfType(string type) => type == "group_invite" || type == "teleport_invite" ? "convites" : type != null && type.StartsWith("group_", StringComparison.Ordinal) ? "grupos" : "sistema";
+        public static string CategoryOfType(string type) => type == "group_invite" || type == "teleport_invite" || type == "friend_request" ? "convites" : type == "friend_accepted" || type == "friend_declined" ? "amigos" : type == "message" || type == "message_edited" ? "mensagens" : type != null && type.StartsWith("group_", StringComparison.Ordinal) ? "grupos" : "sistema";
 
-        public bool ToastsOn(string category) => category == "grupos" ? _settings.ToastGroups : category == "convites" ? _settings.ToastInvites : _settings.ToastSystem;
+        public bool ToastsOn(string category) => category == "grupos" ? _settings.ToastGroups : category == "convites" ? _settings.ToastInvites : category == "amigos" ? _settings.ToastFriends : category == "mensagens" ? _settings.ToastMessages : _settings.ToastSystem;
 
         public void Handle(string json)
         {

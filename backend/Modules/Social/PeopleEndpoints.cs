@@ -120,7 +120,7 @@ public static class PeopleQueries
 public static class PeopleEndpoints
 {
     /// <summary>The one who asked is told the request was declined (the answer itself is an empty success).</summary>
-    private static async Task<IResult> DeclinedAsync(NotificationHub hub, Guid userId, Guid me, CancellationToken ct) { await hub.NotifyAsync(userId, "friend_declined", new { by = me }, ct); return Results.NoContent(); }
+    private static async Task<IResult> DeclinedAsync(NotificationHub hub, LifeVerseDbContext db, TimeProvider clock, Guid userId, Guid me, CancellationToken ct) { await SocialNotices.AddAsync(db, userId, "friend_declined", "Pedido de amizade recusado", $"{await db.Users.AsNoTracking().Where(u => u.Id == me).Select(u => u.Username).SingleOrDefaultAsync(ct) ?? "Alguém"} recusou seu pedido.", me, clock.GetUtcNow(), ct); await db.SaveChangesAsync(ct); await hub.NotifyAsync(userId, "friend_declined", new { by = me }, ct); return Results.NoContent(); }
 
     public static IEndpointRouteBuilder MapPeopleEndpoints(this IEndpointRouteBuilder endpoints)
     {
@@ -137,8 +137,8 @@ public static class PeopleEndpoints
             User(context, out var me) ? Results.Ok(await PeopleQueries.SummaryAsync(db, me, ct)) : Results.Unauthorized());
         social.MapGet("/friends/requests", async (HttpContext context, LifeVerseDbContext db, CancellationToken ct) =>
             User(context, out var me) ? Results.Ok(await PeopleQueries.FriendRequestsAsync(db, me, ct)) : Results.Unauthorized());
-        social.MapPost("/friends/{userId:guid}/decline", async (Guid userId, HttpContext context, LifeVerseDbContext db, NotificationHub hub, CancellationToken ct) =>
-            !User(context, out var me) ? Results.Unauthorized() : await PeopleQueries.DeclineFriendAsync(db, me, userId, ct) ? await DeclinedAsync(hub, userId, me, ct) : Results.NotFound());
+        social.MapPost("/friends/{userId:guid}/decline", async (Guid userId, HttpContext context, LifeVerseDbContext db, NotificationHub hub, TimeProvider clock, CancellationToken ct) =>
+            !User(context, out var me) ? Results.Unauthorized() : await PeopleQueries.DeclineFriendAsync(db, me, userId, ct) ? await DeclinedAsync(hub, db, clock, userId, me, ct) : Results.NotFound());
         social.MapGet("/groups", async (HttpContext context, LifeVerseDbContext db, CancellationToken ct) =>
             User(context, out var me) ? Results.Ok(await PeopleQueries.MyGroupsAsync(db, me, ct)) : Results.Unauthorized());
         social.MapGet("/groups/invites", async (HttpContext context, LifeVerseDbContext db, CancellationToken ct) =>

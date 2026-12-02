@@ -13,14 +13,18 @@ namespace LifeVerse.Unity.UI
     {
         public string Source = "", Category = "", Kind = "", Title = "", Body = "", GroupName = ""; public Guid Id; public Guid? GroupId; public DateTimeOffset At; public bool Read; public List<string> Actions = new List<string>();
         public bool IsInvite => Source == "invite";
-        public bool CanAnswer => IsInvite && Actions.Contains("accept") && Actions.Contains("decline");
+        public bool IsFriendRequest => Source == "friend";
+        public bool CanAnswer => (IsInvite || IsFriendRequest) && Actions.Contains("accept") && Actions.Contains("decline");
+        /// <summary>What the server keeps for the person and lets them delete (the rest leaves by being answered or read).</summary>
+        public bool CanDelete => Source == "group" || Source == "property" || Source == "notice";
+        public bool IsConversation => Source == "conversation";
     }
 
     /// <summary>A page of the center with the counters that sit on the bell.</summary>
     public sealed class CenterPage
     {
-        public int Unread, Grupos, Convites, Sistema, Skip; public bool HasMore; public List<CenterEntry> Items = new List<CenterEntry>();
-        public int UnreadOf(string category) => category == "grupos" ? Grupos : category == "convites" ? Convites : category == "sistema" ? Sistema : Unread;
+        public int Unread, Grupos, Convites, Amigos, Mensagens, Sistema, Skip; public bool HasMore; public List<CenterEntry> Items = new List<CenterEntry>();
+        public int UnreadOf(string category) => category == "grupos" ? Grupos : category == "convites" ? Convites : category == "amigos" ? Amigos : category == "mensagens" ? Mensagens : category == "sistema" ? Sistema : Unread;
 
         public static CenterPage Parse(string json)
         {
@@ -38,7 +42,7 @@ namespace LifeVerse.Unity.UI
                     page.Items.Add(entry);
                 }
                 var by = root.TryGetProperty("unreadByCategory", out var c) && c.ValueKind == JsonValueKind.Object ? c : default;
-                page.Unread = I(root, "unread"); page.Grupos = I(by, "grupos"); page.Convites = I(by, "convites"); page.Sistema = I(by, "sistema"); page.HasMore = root.TryGetProperty("hasMore", out var more) && more.ValueKind == JsonValueKind.True; page.Skip = I(root, "skip");
+                page.Unread = I(root, "unread"); page.Grupos = I(by, "grupos"); page.Convites = I(by, "convites"); page.Amigos = I(by, "amigos"); page.Mensagens = I(by, "mensagens"); page.Sistema = I(by, "sistema"); page.HasMore = root.TryGetProperty("hasMore", out var more) && more.ValueKind == JsonValueKind.True; page.Skip = I(root, "skip");
                 return page;
             }
             catch (JsonException) { return null; }
@@ -66,14 +70,15 @@ namespace LifeVerse.Unity.UI
     }
 
     /// <summary>
-    /// The notification center: everything the platform told the person, in four tabs (Todas, Grupos, Convites, Sistema) with the unread count of each, a search, "só não lidas", pages of 20, marking one or all as read,
+    /// The notification center: everything the platform told the person, in six tabs (Todas, Grupos, Convites, Amigos, Mensagens, Sistema) with the unread count of each, a search, "só não lidas", pages of 20, marking one or all as read,
     /// and answering group invites right there. It reads from the server every time it opens and when a live event arrives, so it is the full history the toasts only hint at.
     /// </summary>
     public sealed class NotificationCenterWindow : FloatingWindow
     {
-        public static readonly (string Id, string Text)[] Tabs = { ("todas", "Todas"), ("grupos", "Grupos"), ("convites", "Convites"), ("sistema", "Sistema") };
+        public static readonly (string Id, string Text)[] Tabs = { ("todas", "Todas"), ("grupos", "Grupos"), ("convites", "Convites"), ("amigos", "Amigos"), ("mensagens", "Mensagens"), ("sistema", "Sistema") };
         public const int PageSize = 20;
         private readonly ApiContext _c; private readonly Action<int> _unreadChanged; private readonly ScrollView _list = new ScrollView(); private readonly Label _status; private readonly TextField _search; private readonly Toggle _unreadOnly; private readonly Dictionary<string, Button> _tabButtons = new Dictionary<string, Button>(); private readonly Button _more;
+        private Button _deleteAll; private bool _confirmAll;
         public string Tab { get; private set; } = "todas";
         public CenterPage Page { get; private set; } = new CenterPage();
         public List<CenterEntry> Shown { get; } = new List<CenterEntry>();
@@ -89,12 +94,12 @@ namespace LifeVerse.Unity.UI
             var bar = new VisualElement(); bar.AddToClassList("lv-tabs"); foreach (var (id, text) in Tabs) { var tab = id; var b = UiKit.Button(text, () => Show(tab)); _tabButtons[id] = b; bar.Add(b); } Body.Add(bar);
             _search = UiKit.Field("Buscar nas notificações", false, 60); _search.style.flexGrow = 1; _search.RegisterCallback<KeyDownEvent>(e => { if (e.keyCode == KeyCode.Return || e.keyCode == KeyCode.KeypadEnter) Reload(); }, TrickleDown.TrickleDown);
             _unreadOnly = new Toggle("Só não lidas"); _unreadOnly.RegisterValueChangedCallback(_ => Reload());
-            Body.Add(UiKit.Row(_search, UiKit.Button("Buscar", Reload))); Body.Add(UiKit.Row(_unreadOnly, UiKit.Spacer(), UiKit.Button("Marcar tudo como lido", MarkAllRead, "lv-btn-primary"))); Body.Add(_status);
+            Body.Add(UiKit.Row(_search, UiKit.Button("Buscar", Reload))); Body.Add(UiKit.Row(_unreadOnly, UiKit.Spacer(), (_deleteAll = UiKit.Button("Excluir todas", DeleteAll, "lv-btn-flat")), UiKit.Button("Marcar tudo como lido", MarkAllRead, "lv-btn-primary"))); Body.Add(_status);
             _list.style.flexGrow = 1; _list.style.minHeight = 260; Body.Add(_list); _more = UiKit.Button("Mais antigas", () => Load(Shown.Count, true)); _more.style.display = DisplayStyle.None; Body.Add(_more);
             Show("todas");
         }
 
-        public void Show(string tab) { Tab = tab; foreach (var pair in _tabButtons) pair.Value.EnableInClassList("lv-btn-selected", pair.Key == tab); Reload(); }
+        public void Show(string tab) { Tab = tab; _confirmAll = false; if (_deleteAll != null) _deleteAll.text = "Excluir todas"; foreach (var pair in _tabButtons) pair.Value.EnableInClassList("lv-btn-selected", pair.Key == tab); Reload(); }
 
         public void Reload() => Load(0, false);
 
@@ -117,15 +122,34 @@ namespace LifeVerse.Unity.UI
             if (entry.Body.Length > 0 || entry.GroupName.Length > 0) { var text = UiKit.Text((entry.GroupName.Length > 0 ? entry.GroupName + " — " : "") + entry.Body, "lv-small", "lv-muted"); text.style.whiteSpace = WhiteSpace.Normal; box.Add(text); }
             var buttons = new VisualElement(); buttons.style.flexDirection = FlexDirection.Row;
             if (entry.CanAnswer) { buttons.Add(UiKit.Button("Aceitar", () => Answer(entry, true), "lv-btn-primary")); buttons.Add(UiKit.Button("Recusar", () => Answer(entry, false))); }
+            if (entry.IsConversation) buttons.Add(UiKit.Button("Abrir a conversa", () => OpenConversation(entry), "lv-btn-primary"));
             if (!entry.Read) buttons.Add(UiKit.Button("Marcar como lida", () => MarkRead(entry)));
+            if (entry.CanDelete) buttons.Add(UiKit.Button("Excluir", () => Delete(entry), "lv-btn-flat"));
             if (buttons.childCount > 0) box.Add(buttons); return box;
         }
 
         public void MarkRead(CenterEntry entry) => Post("/api/v1/notifications/center/read", CenterPage.ReadBody(new[] { entry }, false, Tab), null);
         public void MarkAllRead() => Post("/api/v1/notifications/center/read", CenterPage.ReadBody(null, true, Tab), "Tudo marcado como lido.");
 
-        /// <summary>Accepts or declines a group invite from the list; the invite then leaves it.</summary>
-        public void Answer(CenterEntry entry, bool accept) => Post("/api/v1/social/groups/invites/" + entry.Id + "/" + (accept ? "accept" : "decline"), "{}", accept ? "Convite aceito: você entrou no grupo." : "Convite recusado.");
+        /// <summary>Accepts or declines a group invite or a friend request from the list; it then leaves it.</summary>
+        public void Answer(CenterEntry entry, bool accept)
+        {
+            if (entry.IsFriendRequest) Post("/api/v1/social/friends/" + entry.Id + "/" + (accept ? "accept" : "decline"), "{}", accept ? "Vocês agora são amigos." : "Pedido de amizade recusado.");
+            else Post("/api/v1/social/groups/invites/" + entry.Id + "/" + (accept ? "accept" : "decline"), "{}", accept ? "Convite aceito: você entrou no grupo." : "Convite recusado.");
+        }
+
+        /// <summary>Opens the conversation a "mensagens" line is about (and it is read there).</summary>
+        public void OpenConversation(CenterEntry entry) { _c.OpenConversation?.Invoke(entry.Id, entry.Title.Replace("Mensagem de ", ""), false); }
+
+        /// <summary>Deletes one notification of the person's own.</summary>
+        public void Delete(CenterEntry entry) => Post("/api/v1/notifications/center/delete", CenterPage.ReadBody(new[] { entry }, false, Tab), "Notificação excluída.");
+
+        /// <summary>Deletes everything of the tab that can be deleted (groups, friends and system; not invitations nor messages).</summary>
+        public void DeleteAll()
+        {
+            if (!_confirmAll) { _confirmAll = true; _deleteAll.text = "Confirmar exclusão"; _status.text = "Isso apaga todas as notificações desta aba que podem ser apagadas, lidas ou não. Toque de novo para confirmar."; return; }
+            _confirmAll = false; _deleteAll.text = "Excluir todas"; Post("/api/v1/notifications/center/delete", CenterPage.ReadBody(null, true, Tab), "Notificações excluídas.");
+        }
 
         private void Post(string path, string json, string done) => this.Then(_c.Api.ApiAsync("POST", path, json), r =>
         {

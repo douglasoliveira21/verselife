@@ -183,7 +183,25 @@ public sealed class SocialReport
     public Guid? IslandId { get; set; }
     public required string Reason { get; set; }
     public required string Status { get; set; }
+    /// <summary>What kind of problem it is (see SocialReports.Categories).</summary>
+    public string Category { get; set; } = "other";
+    /// <summary>The words of the reported message as they were when it was reported, so the review does not depend on it still being there.</summary>
+    public string MessageSnapshot { get; set; } = string.Empty;
     public DateTimeOffset CreatedAt { get; set; }
+}
+
+/// <summary>A social notice kept for a person (a friend accepted or declined a request…): the things the live channel only said once and an offline person would otherwise never learn.</summary>
+public sealed class SocialNotice
+{
+    public Guid Id { get; set; }
+    public Guid UserId { get; set; }
+    public required string Type { get; set; }
+    public string Title { get; set; } = string.Empty;
+    public string Body { get; set; } = string.Empty;
+    /// <summary>Who caused it (null: the system).</summary>
+    public Guid? FromUserId { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset? ReadAt { get; set; }
 }
 
 public sealed class RadioStation

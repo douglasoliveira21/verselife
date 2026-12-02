@@ -22,6 +22,27 @@ public static class Conversations
 
     private static IQueryable<SocialMessage> Visible(LifeVerseDbContext db, IQueryable<SocialMessage> q, Guid me) => q.Where(x => !db.MessageHides.Any(h => h.UserId == me && h.MessageId == x.Id));
 
+    public sealed record UnreadConversation(Guid UserId, string Name, int Unread, DateTimeOffset LastAt, string Preview);
+
+    /// <summary>The conversations with something unread, for the notification center: not archived, not silenced and not with someone blocked either way.</summary>
+    public static async Task<List<UnreadConversation>> UnreadSummaryAsync(LifeVerseDbContext db, Guid me, CancellationToken ct)
+    {
+        var rows = await Visible(db, db.SocialMessages.AsNoTracking().Where(x => x.Channel == "private" && x.DeletedAt == null && x.RecipientUserId == me && x.ReadAt == null), me)
+            .GroupBy(x => x.SenderUserId).Select(g => new { Other = g.Key, Unread = g.Count(), Last = g.Max(x => x.CreatedAt) }).OrderByDescending(x => x.Last).Take(ListLimit).ToListAsync(ct);
+        var others = rows.Select(r => r.Other).ToList();
+        var quiet = await db.ConversationSettings.AsNoTracking().Where(s => s.OwnerUserId == me && others.Contains(s.OtherUserId) && (s.Archived || s.Muted)).Select(s => s.OtherUserId).ToListAsync(ct);
+        var apart = await db.UserBlocks.AsNoTracking().Where(b => (b.UserId == me && others.Contains(b.BlockedUserId)) || (b.BlockedUserId == me && others.Contains(b.UserId))).Select(b => b.UserId == me ? b.BlockedUserId : b.UserId).ToListAsync(ct);
+        var people = await db.Users.AsNoTracking().Where(u => others.Contains(u.Id) && u.DeletedAt == null).Select(u => new { u.Id, u.Username, DisplayName = u.Avatar == null ? null : u.Avatar.DisplayName }).ToDictionaryAsync(u => u.Id, ct);
+        var result = new List<UnreadConversation>();
+        foreach (var row in rows)
+        {
+            if (quiet.Contains(row.Other) || apart.Contains(row.Other) || !people.TryGetValue(row.Other, out var person)) continue;
+            var last = await Visible(db, Between(db, me, row.Other).AsNoTracking().Where(x => x.RecipientUserId == me && x.ReadAt == null), me).OrderByDescending(x => x.CreatedAt).Select(x => x.Content).FirstAsync(ct);
+            result.Add(new UnreadConversation(row.Other, person.DisplayName ?? person.Username, row.Unread, row.Last, last.Length > 80 ? last[..80] + "…" : last));
+        }
+        return result;
+    }
+
     /// <summary>The conversations of a person: pinned first, then the most recent. Archived ones only when asked for.</summary>
     public static async Task<List<object>> ListAsync(LifeVerseDbContext db, Guid me, bool archived, CancellationToken ct)
     {

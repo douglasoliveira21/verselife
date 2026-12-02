@@ -227,6 +227,7 @@ public static class ProfileService
         if (me == target) return (null, new("self", "Você não pode casar consigo mesmo."));
         if (message is { Length: > 300 }) return (null, new("too_long", "A mensagem aceita até 300 letras."));
         if (!await db.Users.AnyAsync(x => x.Id == target && x.DeletedAt == null && x.Status == "active", ct)) return (null, new("not_found", "Essa pessoa não existe."));
+        if (await db.UserBlocks.AnyAsync(b => (b.UserId == me && b.BlockedUserId == target) || (b.UserId == target && b.BlockedUserId == me), ct)) return (null, new("blocked", "Não dá para pedir em casamento quem bloqueou você ou foi bloqueado por você."));
         if (await IsMarriedAsync(db, me, ct)) return (null, new("already_married", "Você já é casado. Divorcie-se antes de pedir outra pessoa em casamento."));
         if (await IsMarriedAsync(db, target, ct)) return (null, new("target_married", "Essa pessoa já é casada."));
         if (await db.Marriages.AnyAsync(x => x.Status == "proposed" && ((x.ProposerUserId == me && x.TargetUserId == target) || (x.ProposerUserId == target && x.TargetUserId == me)), ct)) return (null, new("already_proposed", "Já existe um pedido em aberto entre vocês."));
