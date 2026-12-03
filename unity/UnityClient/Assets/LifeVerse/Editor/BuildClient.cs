@@ -17,6 +17,17 @@ namespace LifeVerse.Unity.EditorTools
         /// <summary>The licenses of what the game ships (they have to travel with every copy of it).</summary>
         public const string Notices = "Assets/LifeVerse/Legal/THIRD-PARTY-NOTICES.txt";
 
+        /// <summary>The picture of the game that Windows shows on the window, the taskbar and the file (instead of the Unity one).</summary>
+        public const string AppIcon = "Assets/LifeVerse/Branding/AppIcon.png";
+
+        /// <summary>Puts the game's icon as the default icon of the player; says so when the picture is missing.</summary>
+        public static void ApplyAppIcon()
+        {
+            var icon = AssetDatabase.LoadAssetAtPath<Texture2D>(AppIcon);
+            if (icon == null) { Debug.LogWarning("[LifeVerse] Ícone do jogo ausente: " + AppIcon); return; }
+            PlayerSettings.SetIcons(UnityEditor.Build.NamedBuildTarget.Unknown, new[] { icon }, IconKind.Application);
+        }
+
         public static void CopyNotices(string folder) => File.Copy(Notices, Path.Combine(folder, Path.GetFileName(Notices)), true);
 
         public static void BuildWindows()
@@ -24,7 +35,7 @@ namespace LifeVerse.Unity.EditorTools
             var scenes = EditorBuildSettings.scenes.Where(scene => scene.enabled).Select(scene => scene.path).ToArray();
             if (scenes.Length == 0) { Debug.LogError("[LifeVerse] Nenhuma cena habilitada nas Build Settings."); EditorApplication.Exit(2); return; }
             PlayerSettings.enableFrameTimingStats = true;   // lets the benchmark tell CPU time from GPU time
-            Directory.CreateDirectory("Builds/Windows");
+            ApplyAppIcon(); Directory.CreateDirectory("Builds/Windows");
             var options = new BuildPlayerOptions { scenes = scenes, locationPathName = "Builds/Windows/LifeVerse.exe", target = BuildTarget.StandaloneWindows64, subtarget = (int)StandaloneBuildSubtarget.Player, options = BuildOptions.None }; // explícito: o último build de servidor deixa o subtarget em Server
             var report = BuildPipeline.BuildPlayer(options);
             var summary = report.summary;
@@ -57,7 +68,7 @@ namespace LifeVerse.Unity.EditorTools
             var target = UnityEditor.Build.NamedBuildTarget.Standalone; var before = PlayerSettings.GetScriptingBackend(target);
             try
             {
-                PlayerSettings.SetScriptingBackend(target, ScriptingImplementation.IL2CPP); PlayerSettings.enableFrameTimingStats = true;
+                PlayerSettings.SetScriptingBackend(target, ScriptingImplementation.IL2CPP); PlayerSettings.enableFrameTimingStats = true; ApplyAppIcon();
                 var scenes = EditorBuildSettings.scenes.Where(scene => scene.enabled).Select(scene => scene.path).ToArray(); Directory.CreateDirectory("Builds/WindowsIl2cpp");
                 var report = BuildPipeline.BuildPlayer(new BuildPlayerOptions { scenes = scenes, locationPathName = "Builds/WindowsIl2cpp/LifeVerse.exe", target = BuildTarget.StandaloneWindows64, subtarget = (int)StandaloneBuildSubtarget.Player, options = BuildOptions.None });
                 Debug.Log($"[LifeVerse] IL2CPP: {report.summary.result}, {report.summary.totalErrors} erros");

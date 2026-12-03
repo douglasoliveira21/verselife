@@ -50,7 +50,7 @@ namespace LifeVerse.Unity.UI
             _stage = new VisualElement { name = "login-stage", pickingMode = PickingMode.Ignore }; _stage.style.flexGrow = 1; _stage.style.flexShrink = 1; _stage.style.minHeight = 0; _stage.style.alignItems = Align.Center; _stage.style.justifyContent = Justify.Center; Add(_stage);
             // the logo of the game (the wordmark), and the name as text when the picture is missing
             Logo = Resources.Load<Texture2D>("LifeVerse/Login/logo");
-            if (Logo != null) { var logo = new Image { image = Logo, scaleMode = ScaleMode.ScaleToFit, name = "logo", pickingMode = PickingMode.Ignore }; logo.AddToClassList("lv-login-logo"); _stage.Add(logo); }
+            if (Logo != null) { var logo = new Image { image = Logo, scaleMode = ScaleMode.ScaleToFit, name = "logo", pickingMode = PickingMode.Ignore }; logo.AddToClassList("lv-login-logo"); logo.style.height = LogoWidth * Logo.height / Logo.width; logo.style.flexShrink = 0; _stage.Add(logo); }
             else _stage.Add(UiKit.Text("LifeVerse", "lv-brand"));
             var slogan = UiKit.Text("Um mundo para viver, criar e se encontrar", "lv-login-slogan"); _stage.Add(slogan);
             // the card to enter, in the middle under the logo
@@ -93,7 +93,7 @@ namespace LifeVerse.Unity.UI
         public readonly Toggle RememberPassword; public readonly LoginLightShow Lights;
         /// <summary>Fills the form with what "Lembrar senha" kept.</summary>
         public void FillSaved(string login, string password) { User.value = login; Password.value = password; Remember.value = true; RememberPassword.value = true; }
-        public readonly Texture2D Background, Logo; public readonly Label ServerState, News; public readonly Button Forgot, Music; public event Action MusicToggled;
+        public readonly Texture2D Background, Logo; public const float LogoWidth = 420f; public readonly Label ServerState, News; public readonly Button Forgot, Music; public event Action MusicToggled;
         public enum Servers { Checking, Online, Offline }
         public Servers ServersNow { get; private set; }
 

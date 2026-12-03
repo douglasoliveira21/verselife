@@ -475,7 +475,7 @@ TextField:focus .unity-base-text-field__input, .unity-base-text-field:focus > .u
 /* ------------------------------------------------ entrada e carregamento ------------------------------------------------ */
 .lv-root .lv-brand { font-size: 66px; color: #FFF8EC; -unity-font: resource("LifeVerse/UI/Fonts/Fraunces-SemiBold"); text-shadow: 0px 3px 10px rgba(20, 10, 4, 0.8); letter-spacing: 1px; }
 .lv-root .lv-slogan { font-size: 16px; color: #FFF8EC; text-shadow: 0px 1px 4px rgba(0, 0, 0, 0.9); -unity-font: resource("LifeVerse/UI/Fonts/Fraunces-MediumItalic"); }
-.lv-login-logo { width: 420px; height: 88px; margin-top: 4px; }
+.lv-login-logo { width: 420px; margin-top: 4px; margin-bottom: 8px; }
 .lv-root .lv-login-slogan { font-size: 17px; color: var(--lv-ink); -unity-font: resource("LifeVerse/UI/Fonts/Fraunces-MediumItalic"); text-shadow: 0px 1px 3px rgba(255, 252, 245, 0.9); margin-bottom: 10px; }
 .lv-login-dock { width: 440px; flex-shrink: 0; padding: 16px 26px 12px 26px; background-color: rgba(255, 252, 245, 0.95); border-width: 1px; border-color: var(--lv-line); border-radius: 18px; }
 .lv-login-fields { flex-direction: column; align-items: stretch; }
