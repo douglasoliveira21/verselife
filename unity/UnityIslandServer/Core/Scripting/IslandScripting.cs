@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Net.Http.Json;
 using System.Text.Json;
 using LifeVerse.Scripting;
@@ -53,7 +53,7 @@ public sealed partial class IslandScripting : IScriptWorld
     }
 
     private void UpdateObstacleCore(CachedObject o) =>
-        Obstacles.Set(o.Id, ObstacleField.Blocks(o.PhysicsJson, o.PrimitiveType) ? ObstacleField.For(o.PrimitiveType, new System.Numerics.Vector3(o.Position.X, o.Position.Y, o.Position.Z), new System.Numerics.Vector3(o.Rotation.X, o.Rotation.Y, o.Rotation.Z), new System.Numerics.Vector3(o.Scale.X, o.Scale.Y, o.Scale.Z)) : null);
+        Obstacles.Set(o.Id, ObstacleField.Blocks(o.PhysicsJson, o.PrimitiveType) ? ObstacleField.For(o.PrimitiveType, o.PhysicsJson, new System.Numerics.Vector3(o.Position.X, o.Position.Y, o.Position.Z), new System.Numerics.Vector3(o.Rotation.X, o.Rotation.Y, o.Rotation.Z), new System.Numerics.Vector3(o.Scale.X, o.Scale.Y, o.Scale.Z)) : null);
     private readonly Dictionary<(Guid Object, Guid Avatar), bool> _inside = [];
     private readonly Dictionary<Guid, Queue<double>> _touches = [];
     private readonly Dictionary<Guid, Queue<double>> _changeTimes = [];

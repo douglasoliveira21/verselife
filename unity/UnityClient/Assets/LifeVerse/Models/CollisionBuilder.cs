@@ -1,4 +1,4 @@
-#nullable enable
+﻿#nullable enable
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -30,7 +30,21 @@ namespace LifeVerse.Unity.Models
             if (choice == "box") parts.Add(BoxOf(pieces.SelectMany(p => p).ToArray()));
             else if (choice == "convex" || pieces.Count == 1) { if (Solid(pieces.SelectMany(p => p).ToArray()) is { } one) parts.Add(one); }
             else parts.AddRange(Compound(pieces));
-            return parts.Count == 0 ? null : new CollisionGeometry(parts);
+            return parts.Count == 0 ? null : new CollisionGeometry(parts, choice == "triangle" ? Hollow(scene, centre, longest) : null);
+        }
+
+        /// <summary>The model's own surface as small cubes (see <see cref="CollisionVoxels"/>): what lets an avatar walk through a door of an imported house. Only for the exact ("triangle") choice; null if there is no surface.</summary>
+        public static CollisionVoxels? Hollow(ModelScene scene, Vector3 centre, float longest)
+        {
+            var triangles = new List<(Numerics.Vector3, Numerics.Vector3, Numerics.Vector3)>();
+            Numerics.Vector3 At(Vector3 v) { var p = (v - centre) / longest; return new Numerics.Vector3(p.x, p.y, p.z); }
+            foreach (var part in scene.Parts)
+                for (var i = 0; i + 2 < part.Indices.Length; i += 3)
+                {
+                    int a = part.Indices[i], b = part.Indices[i + 1], c = part.Indices[i + 2]; if (a >= part.Positions.Length || b >= part.Positions.Length || c >= part.Positions.Length) continue;
+                    triangles.Add((At(part.Positions[a]), At(part.Positions[b]), At(part.Positions[c])));
+                }
+            return CollisionVoxels.Of(triangles);
         }
 
         // the pieces, biggest first; what does not fit in the part limit is folded into the last solid

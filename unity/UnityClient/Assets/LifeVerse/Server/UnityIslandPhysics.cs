@@ -175,9 +175,22 @@ namespace LifeVerse.Unity.Server
         private readonly Dictionary<string, Mesh> _hulls = new Dictionary<string, Mesh>();
 
         /// <summary>The collision shape an imported model came with (worked out when it was sent), as colliders on one body: a solid for each part, scaled by the object's scale. Returns how far it reaches sideways, or 0 when there is none.</summary>
-        private float AddGeometry(GameObject target, CollisionGeometry geometry, Vector3 scale)
+        private const int MaxHollowBoxes = 600;
+
+        private float AddGeometry(GameObject target, CollisionGeometry geometry, Vector3 scale, bool hollow = false)
         {
             var reach = 0f; var flat = Mathf.Max(scale.x, scale.z); var biggest = Mathf.Max(flat, scale.y);
+            // a fixed model that brought its hollow shape: a few boxes where its surface is, so a ball rolls through its door and into its rooms (a body that moves keeps the solid parts)
+            if (hollow && geometry.Voxels?.Boxes(MaxHollowBoxes) is { } boxes && boxes.Count > 0)
+            {
+                foreach (var (centre, half) in boxes)
+                {
+                    var c = new Vector3(centre.X * scale.x, centre.Y * scale.y, centre.Z * scale.z); var box = target.AddComponent<BoxCollider>(); box.center = c;
+                    box.size = new Vector3(Mathf.Max(.01f, half.X * 2f * scale.x), Mathf.Max(.01f, half.Y * 2f * scale.y), Mathf.Max(.01f, half.Z * 2f * scale.z));
+                    reach = Mathf.Max(reach, Mathf.Max(Mathf.Abs(c.x) + box.size.x / 2f, Mathf.Abs(c.z) + box.size.z / 2f));
+                }
+                return reach;
+            }
             foreach (var part in geometry.Parts)
             {
                 var c = new Vector3(part.Center.X * scale.x, part.Center.Y * scale.y, part.Center.Z * scale.z);
@@ -295,7 +308,7 @@ namespace LifeVerse.Unity.Server
             if (_fixed.TryGetValue(def.Id, out var existing) && existing.Signature == signature) return;
             if (existing != null) Kill(existing.Object);
             var obj = new GameObject("Fixed_" + def.Id.ToString("N")); obj.transform.SetParent(_root.transform, false); obj.transform.SetPositionAndRotation(position, rotation);
-            if (GeometryOf(def) is not { } shape || AddGeometry(obj, shape, scale) <= 0f) AddShape(obj, def.PrimitiveType, settings.CollisionShape, scale, false);
+            if (GeometryOf(def) is not { } shape || AddGeometry(obj, shape, scale, true) <= 0f) AddShape(obj, def.PrimitiveType, settings.CollisionShape, scale, false);
             foreach (var collider in obj.GetComponents<Collider>()) collider.sharedMaterial = StillMaterial();
             var tag = obj.AddComponent<BodyTag>(); tag.Id = def.Id; tag.Owner = this;
             _fixed[def.Id] = new Fixed { Object = obj, Signature = signature };

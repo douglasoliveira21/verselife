@@ -1,4 +1,4 @@
-using System.IdentityModel.Tokens.Jwt;
+﻿using System.IdentityModel.Tokens.Jwt;
 using System.Text.Json;
 using LifeVerse.Api.Data;
 using LifeVerse.Api.Modules.Assets;
@@ -35,7 +35,7 @@ public static class BuildEndpoints
     internal static async Task<IResult> ListAsync(Guid islandId, HttpContext context, LifeVerseDbContext db, TimeProvider clock, CancellationToken ct)
     {
         if (!TryUser(context, out var userId)) return Results.Unauthorized(); var island = await db.Islands.AsNoTracking().SingleOrDefaultAsync(x => x.Id == islandId && x.DeletedAt == null, ct); if (island is null) return Results.NotFound(); if (!await IslandAccess.AllowsAsync(db, island, userId, clock.GetUtcNow(), ct)) return Results.Forbid();
-        return Results.Ok(await db.BuildObjects.AsNoTracking().Where(x => x.IslandId == islandId && x.DeletedAt == null).Select(x => ToResponse(x)).ToListAsync(ct));
+        return Results.Ok(await Assets.AssetCollision.WithShapesAsync(db, await db.BuildObjects.AsNoTracking().Where(x => x.IslandId == islandId && x.DeletedAt == null).Select(x => ToResponse(x)).ToListAsync(ct), ct));
     }
 
     private static async Task<IResult> CreateAsync(Guid islandId, BuildObjectRequest request, HttpContext context, LifeVerseDbContext db, TimeProvider clock, CancellationToken ct)

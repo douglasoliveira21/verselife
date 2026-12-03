@@ -1,12 +1,13 @@
-using System.Numerics;
+﻿using System.Numerics;
 using System.Text.Json;
+using LifeVerse.Shared.Building;
 
 namespace LifeVerse.Shared.Networking;
 
-public enum ObstacleShape { Box, Cylinder, Sphere }
+public enum ObstacleShape { Box, Cylinder, Sphere, Voxels }
 
 /// <summary>A solid thing in the world as the movement simulation sees it: a box, an upright cylinder or a sphere, placed and turned.</summary>
-public readonly record struct Obstacle(ObstacleShape Shape, Vector3 Center, Quaternion Rotation, Vector3 Half, float Radius)
+public readonly record struct Obstacle(ObstacleShape Shape, Vector3 Center, Quaternion Rotation, Vector3 Half, float Radius, CollisionVoxels? Voxels = null)
 {
     public float Reach => Shape == ObstacleShape.Sphere ? Radius : MathF.Sqrt(Half.X * Half.X + Half.Y * Half.Y + Half.Z * Half.Z);
 }
@@ -38,13 +39,38 @@ public sealed class ObstacleField
         {
             using var document = JsonDocument.Parse(physicsJson);
             if (document.RootElement.ValueKind != JsonValueKind.Object) return !mesh;
+            var hollow = mesh && VoxelsOf(document.RootElement) != null;   // a model that brought its hollow shape is a wall, a floor and a door where it really is
             if (document.RootElement.TryGetProperty("collision", out var collision) && collision.ValueKind == JsonValueKind.False) return false;
             if (document.RootElement.TryGetProperty("trigger", out var trigger) && trigger.ValueKind == JsonValueKind.True) return false;
-            if (document.RootElement.TryGetProperty("shape", out var shape) && shape.ValueKind == JsonValueKind.String && shape.GetString() is "none" or "triangle") return false;
-            if (mesh && !(document.RootElement.TryGetProperty("shape", out var chosen) && chosen.ValueKind == JsonValueKind.String && chosen.GetString() is "box" or "convex")) return false;
+            if (document.RootElement.TryGetProperty("shape", out var shape) && shape.ValueKind == JsonValueKind.String && (shape.GetString() == "none" || shape.GetString() == "triangle" && !hollow)) return false;
+            if (mesh && !(document.RootElement.TryGetProperty("shape", out var chosen) && chosen.ValueKind == JsonValueKind.String && chosen.GetString() is "box" or "convex") && !hollow) return false;
         }
         catch (JsonException) { }
         return true;
+    }
+
+    /// <summary>The hollow shape an imported model brought (its voxels), when it stays where it is put: a body that moves is a simple solid instead.</summary>
+    public static CollisionVoxels? VoxelsOf(JsonElement physics)
+    {
+        if (physics.ValueKind != JsonValueKind.Object || !physics.TryGetProperty("geometry", out var geometry) || geometry.ValueKind != JsonValueKind.Object || !geometry.TryGetProperty("voxels", out var cubes) || cubes.ValueKind != JsonValueKind.Object) return null;
+        if (physics.TryGetProperty("mode", out var mode) && mode.ValueKind == JsonValueKind.String && mode.GetString() is "physical" or "kinematic") return null;
+        return cubes.TryGetProperty("n", out var n) && n.TryGetInt32(out var size) && cubes.TryGetProperty("d", out var data) && data.ValueKind == JsonValueKind.String ? CollisionVoxels.Cached(size, data.GetString()) : null;
+    }
+
+    /// <summary>The shape standing in for an object: its hollow voxels when it is an imported model that brought them and stays put, else the simple shape of its kind.</summary>
+    public static Obstacle? For(string primitiveType, string? physicsJson, Vector3 position, Vector3 degrees, Vector3 scale)
+    {
+        if (string.Equals(primitiveType, "mesh", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrEmpty(physicsJson) && physicsJson.Contains("\"voxels\"", StringComparison.Ordinal))
+        {
+            try
+            {
+                using var document = JsonDocument.Parse(physicsJson);
+                if (VoxelsOf(document.RootElement) is { } voxels)
+                    return new Obstacle(ObstacleShape.Voxels, position, Quaternion.CreateFromYawPitchRoll(degrees.Y * MathF.PI / 180f, degrees.X * MathF.PI / 180f, degrees.Z * MathF.PI / 180f), new Vector3(MathF.Abs(scale.X), MathF.Abs(scale.Y), MathF.Abs(scale.Z)) * .5f, 0f, voxels);
+            }
+            catch (JsonException) { }
+        }
+        return For(primitiveType, position, degrees, scale);
     }
 
     /// <summary>The simple shape standing in for an object (position and Euler angles in degrees, scale as in the world).</summary>
@@ -139,6 +165,43 @@ public sealed class ObstacleField
                 depth = o.Radius + radius - length;
                 break;
             }
+            case ObstacleShape.Voxels:
+            {
+                var voxels = o.Voxels!; var n = voxels.Size; var cell = o.Half * 2f / n;
+                var low = local - new Vector3(radius) + o.Half; var high = local + new Vector3(radius) + o.Half;
+                int x0 = Math.Max(0, (int)MathF.Floor(low.X / cell.X)), y0 = Math.Max(0, (int)MathF.Floor(low.Y / cell.Y)), z0 = Math.Max(0, (int)MathF.Floor(low.Z / cell.Z));
+                int x1 = Math.Min(n - 1, (int)MathF.Floor(high.X / cell.X)), y1 = Math.Min(n - 1, (int)MathF.Floor(high.Y / cell.Y)), z1 = Math.Min(n - 1, (int)MathF.Floor(high.Z / cell.Z));
+                var deepest = 0f; closest = Vector3.Zero; away = Vector3.UnitY;
+                for (var x = x0; x <= x1; x++)
+                    for (var z = z0; z <= z1; z++)
+                        for (var y = y0; y <= y1; y++)
+                        {
+                            if (!voxels[x, y, z]) continue;
+                            var lo = new Vector3(x * cell.X, y * cell.Y, z * cell.Z) - o.Half; var hi = lo + cell;
+                            var near = Vector3.Clamp(local, lo, hi); var delta = local - near; var distance = delta.Length();
+                            if (distance >= radius) continue;
+                            Vector3 direction, point = near; float pen;
+                            if (distance > 1e-5f) { direction = delta / distance; pen = radius - distance; }
+                            else
+                            {
+                                // the centre is inside the cube: out through the nearest face that does not lead into another cube
+                                var faces = new (Vector3 Dir, float Gap, bool Open)[]
+                                {
+                                    (new Vector3(-1, 0, 0), local.X - lo.X, !voxels[x - 1, y, z]), (new Vector3(1, 0, 0), hi.X - local.X, !voxels[x + 1, y, z]),
+                                    (new Vector3(0, -1, 0), local.Y - lo.Y, !voxels[x, y - 1, z]), (new Vector3(0, 1, 0), hi.Y - local.Y, !voxels[x, y + 1, z]),
+                                    (new Vector3(0, 0, -1), local.Z - lo.Z, !voxels[x, y, z - 1]), (new Vector3(0, 0, 1), hi.Z - local.Z, !voxels[x, y, z + 1]),
+                                };
+                                var pick = faces[0]; var chosen = false;
+                                foreach (var face in faces) if (face.Open && (!chosen || face.Gap < pick.Gap)) { pick = face; chosen = true; }
+                                if (!chosen) foreach (var face in faces) if (face.Gap < pick.Gap) pick = face;
+                                direction = pick.Dir; pen = pick.Gap + radius; point = local + direction * pick.Gap;
+                            }
+                            if (pen > deepest) { deepest = pen; away = direction; closest = point; }
+                        }
+                if (deepest <= 0f) return false;
+                depth = deepest;
+                break;
+            }
             case ObstacleShape.Cylinder:
             {
                 var radial = MathF.Sqrt(local.X * local.X + local.Z * local.Z);
@@ -194,6 +257,18 @@ public sealed class ObstacleField
             var up = Vector3.Transform(Vector3.UnitY, o.Rotation);
             if (up.Y < .7f) continue;
             var local = Vector3.Transform(new Vector3(x, o.Center.Y, z) - o.Center, Quaternion.Inverse(o.Rotation));
+            if (o.Shape == ObstacleShape.Voxels)
+            {
+                var voxels = o.Voxels!; var n = voxels.Size; var cell = o.Half * 2f / n;
+                int gx = (int)MathF.Floor((local.X + o.Half.X) / cell.X), gz = (int)MathF.Floor((local.Z + o.Half.Z) / cell.Z); if ((uint)gx >= (uint)n || (uint)gz >= (uint)n) continue;
+                for (var gy = n - 1; gy >= 0; gy--)
+                {
+                    if (!voxels[gx, gy, gz]) continue;
+                    var cubeTop = o.Center.Y + Vector3.Transform(new Vector3(local.X, -o.Half.Y + (gy + 1) * cell.Y, local.Z), o.Rotation).Y;
+                    if (cubeTop <= feetY + StepUp) { if (cubeTop > best) best = cubeTop; break; }
+                }
+                continue;
+            }
             bool inside = o.Shape == ObstacleShape.Cylinder ? local.X * local.X + local.Z * local.Z <= o.Radius * o.Radius : MathF.Abs(local.X) <= o.Half.X && MathF.Abs(local.Z) <= o.Half.Z;
             if (!inside) continue;
             // the top face at this spot, where the rotated box really is

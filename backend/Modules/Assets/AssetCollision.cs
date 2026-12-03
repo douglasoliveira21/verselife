@@ -47,6 +47,16 @@ public static class AssetCollision
         return enforced == o.PhysicsJson ? o : o with { PhysicsJson = enforced };
     }
 
+    /// <summary>The objects as the players should see them: each model's collision shape (its hollow voxels too) merged in, so the game predicts the same walls the island enforces.</summary>
+    public static async Task<List<LifeVerse.Api.Modules.Worlds.BuildObjectResponse>> WithShapesAsync(LifeVerseDbContext db, List<LifeVerse.Api.Modules.Worlds.BuildObjectResponse> objects, CancellationToken ct)
+    {
+        var ids = objects.Select(o => AssetOf(o.PrimitiveType, o.GeometryJson)).Where(id => id.HasValue).Select(id => id!.Value).Distinct().ToList();
+        if (ids.Count == 0) return objects;
+        var shapes = await db.Assets.AsNoTracking().Where(a => ids.Contains(a.Id) && a.CollisionJson != null).ToDictionaryAsync(a => a.Id, a => a.CollisionJson, ct);
+        if (shapes.Count == 0) return objects;
+        return objects.Select(o => AssetOf(o.PrimitiveType, o.GeometryJson) is { } id && shapes.TryGetValue(id, out var shape) ? o with { PhysicsJson = Merge(o.PhysicsJson, shape) } : o).ToList();
+    }
+
     /// <summary>The settings without a collision shape (and with their text left alone when there was none to take out).</summary>
     public static string? Without(string? physicsJson)
     {

@@ -152,7 +152,7 @@ namespace LifeVerse.Unity.World
         private void UpdateObstacle(WorldObjectState s)
         {
             Obstacles.Set(s.Id, LifeVerse.Shared.Networking.ObstacleField.Blocks(s.PhysicsJson, s.PrimitiveType)
-                ? LifeVerse.Shared.Networking.ObstacleField.For(s.PrimitiveType, new System.Numerics.Vector3(s.PositionX, s.PositionY, s.PositionZ), new System.Numerics.Vector3(s.RotationX, s.RotationY, s.RotationZ), new System.Numerics.Vector3(s.ScaleX, s.ScaleY, s.ScaleZ)) : null);
+                ? LifeVerse.Shared.Networking.ObstacleField.For(s.PrimitiveType, s.PhysicsJson, new System.Numerics.Vector3(s.PositionX, s.PositionY, s.PositionZ), new System.Numerics.Vector3(s.RotationX, s.RotationY, s.RotationZ), new System.Numerics.Vector3(s.ScaleX, s.ScaleY, s.ScaleZ)) : null);
         }
 
         public void Remove(Guid id) { _glides.Remove(id); Obstacles.Remove(id); if (_objects.TryGetValue(id, out var entry)) { DropMedia(entry); DropResources(entry); Destroy(entry.Object); _objects.Remove(id); } }

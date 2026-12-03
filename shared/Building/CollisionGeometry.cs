@@ -1,4 +1,4 @@
-using System.Numerics;
+﻿using System.Numerics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -18,7 +18,7 @@ public sealed record CollisionPart(string Type, Vector3 Center, Vector3 Half, fl
 /// The collision shape of an imported model, worked out when the model is sent (the island server does not load models): one or more solids that together stand for it. It travels with the asset
 /// and is copied into the physics settings of every object made from it (<c>"geometry"</c> inside <c>PhysicsJson</c>). The API keeps the same limits (a test compares both).
 /// </summary>
-public sealed record CollisionGeometry(IReadOnlyList<CollisionPart> Parts)
+public sealed record CollisionGeometry(IReadOnlyList<CollisionPart> Parts, CollisionVoxels? Voxels = null)
 {
     public const int Version = 1, MaxParts = 16, MaxHullPoints = 64, MaxBytes = 24 * 1024;
     /// <summary>The model is one metre on its longest side and centred, so nothing legitimate lies further than this from the origin.</summary>
@@ -31,7 +31,7 @@ public sealed record CollisionGeometry(IReadOnlyList<CollisionPart> Parts)
     public static string? Validate(string? json)
     {
         if (string.IsNullOrWhiteSpace(json)) return null;
-        if (json.Length > MaxBytes) return "Collision geometry is too big.";
+        if (json.Length > MaxBytes + CollisionVoxels.MaxData + 1024) return "Collision geometry is too big.";
         JsonNode? node; try { node = JsonNode.Parse(json); } catch (JsonException) { return "Collision geometry must be valid JSON."; }
         return ValidateNode(node);
     }
@@ -41,6 +41,7 @@ public sealed record CollisionGeometry(IReadOnlyList<CollisionPart> Parts)
         if (node is not JsonObject o) return "Collision geometry must be an object.";
         if (o["v"] is { } v && !(v is JsonValue vv && vv.TryGetValue<int>(out var version) && version == Version)) return "Collision geometry has an unknown version.";
         if (o["parts"] is not JsonArray parts || parts.Count is < 1 or > MaxParts) return $"Collision geometry needs between 1 and {MaxParts} parts.";
+        if (o["voxels"] is { } cubes && !(cubes is JsonObject cube && cube["n"] is JsonValue size && size.TryGetValue<int>(out var n) && cube["d"] is JsonValue data && data.TryGetValue<string>(out var text) && CollisionVoxels.Decode(n, text) is not null)) return "The collision voxels are not valid.";
         foreach (var item in parts)
         {
             if (item is not JsonObject part || part["t"] is not JsonValue t || !t.TryGetValue<string>(out var type)) return "Each collision part needs a type.";
@@ -98,7 +99,9 @@ public sealed record CollisionGeometry(IReadOnlyList<CollisionPart> Parts)
                 default: parts.Add(CollisionPart.Hull(part["p"]!.AsArray().Select(p => Vector(p)!.Value).ToArray())); break;
             }
         }
-        return new CollisionGeometry(parts);
+        CollisionVoxels? voxels = null;
+        if (node["voxels"] is JsonObject cube && cube["n"] is JsonValue size && size.TryGetValue<int>(out var n) && cube["d"] is JsonValue data && data.TryGetValue<string>(out var text)) voxels = CollisionVoxels.Cached(n, text);
+        return new CollisionGeometry(parts, voxels);
     }
 
     private static JsonArray Array3(Vector3 v) => [Math.Round(v.X, 4), Math.Round(v.Y, 4), Math.Round(v.Z, 4)];
@@ -121,7 +124,9 @@ public sealed record CollisionGeometry(IReadOnlyList<CollisionPart> Parts)
             }
             parts.Add(o);
         }
-        return new JsonObject { ["v"] = Version, ["parts"] = parts };
+        var result = new JsonObject { ["v"] = Version, ["parts"] = parts };
+        if (Voxels is { } voxels) result["voxels"] = new JsonObject { ["n"] = voxels.Size, ["d"] = voxels.Encode() };
+        return result;
     }
 
     /// <summary>The physics settings with this geometry written into them (the other keys are kept).</summary>

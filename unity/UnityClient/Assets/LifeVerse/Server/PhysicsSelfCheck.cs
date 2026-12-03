@@ -260,6 +260,23 @@ namespace LifeVerse.Unity.Server
             Expect(Math.Abs(gap - gapAfter) < .02f, $"teste 3: as peças não se separam (distância {gap:0.000} -> {gapAfter:0.000})"); checks++;
             physics.Sync(Array.Empty<PhysicsBodyDefinition>());
 
+            // 15. modelo oco e fixo (uma casa de 10 m que trouxe seus voxels): a bola solta lá dentro fica dentro, em cima do piso, e não em cima do telhado como ficaria num bloco
+            {
+                var room = new List<(System.Numerics.Vector3, System.Numerics.Vector3, System.Numerics.Vector3)>(); const float w = .45f;
+                void Quad(System.Numerics.Vector3 a, System.Numerics.Vector3 b, System.Numerics.Vector3 c, System.Numerics.Vector3 d) { room.Add((a, b, c)); room.Add((a, c, d)); }
+                System.Numerics.Vector3 P(float x, float y, float z) => new System.Numerics.Vector3(x, y, z);
+                Quad(P(-w, -.5f, -w), P(w, -.5f, -w), P(w, -.5f, w), P(-w, -.5f, w)); Quad(P(-w, w, -w), P(w, w, -w), P(w, w, w), P(-w, w, w));
+                Quad(P(w, -.5f, -w), P(w, w, -w), P(w, w, w), P(w, -.5f, w)); Quad(P(-w, -.5f, -w), P(-w, w, -w), P(-w, w, w), P(-w, -.5f, w));
+                Quad(P(-w, -.5f, w), P(-w, w, w), P(w, w, w), P(w, -.5f, w)); Quad(P(-w, -.5f, -w), P(-w, w, -w), P(w, w, -w), P(w, -.5f, -w));
+                var shell = CollisionVoxels.Of(room); Expect(shell != null, "a casa vira voxels");
+                var house = Guid.NewGuid(); var inside = Guid.NewGuid(); var g15 = terrain.SampleHeight(fx, fz);
+                var houseJson = new CollisionGeometry(new[] { CollisionPart.Box(System.Numerics.Vector3.Zero, new System.Numerics.Vector3(.5f)) }, shell).WriteInto("{\"collision\":true,\"shape\":\"triangle\"}");
+                physics.Sync(new[] { Def(house, "mesh", fx, g15 + 5f, fz, 10, houseJson), Def(inside, "sphere", fx, g15 + 3f, fz, 1, Json("physical")) }); Run(physics, 4);
+                var rest15 = physics.Poses().Single(p => p.Id == inside);
+                Expect(rest15.Y < g15 + 5f, $"a bola fica dentro da casa oca (y {rest15.Y}, o telhado está em {g15 + 9.5f})"); checks++;
+            }
+            physics.Sync(Array.Empty<PhysicsBodyDefinition>());
+
             // 7. um objeto removido da lista some da simulação
             physics.Sync(Array.Empty<PhysicsBodyDefinition>());
             Expect(physics.BodyCount == 0 && physics.FixedCount == 0, "tudo removido"); checks++;
