@@ -25,6 +25,40 @@ public sealed class WearableTests
         Assert.True(report.FitDeviation < .01f);
     }
 
+    [Theory]
+    [InlineData(BoneNaming.Blender)] [InlineData(BoneNaming.Standard)]
+    public void AGarmentWhoseSkeletonHasARootBoneIsMeasuredWithoutIt(BoneNaming naming)
+    {
+        // Unreal and Quaternius skeletons put a "root" on the floor above the hips; the check used to crash on it (it has no reference place)
+        var report = Check(Shirt(new TemplateOptions { Naming = naming, RootBone = true }));
+        Assert.True(report.Ok, string.Join("; ", report.Errors.Select(e => e.Message)));
+        Assert.Equal(18, report.Joints); Assert.True(report.FitDeviation < .01f);
+        Assert.True(Check(WearableTemplate.Clothing("bottom", WearableTemplate.TrouserBones, WearableTemplate.Extras("bottom"), new TemplateOptions { RootBone = true })).Ok);
+    }
+
+    [Fact]
+    public void BonesTheGameDoesNotAnimateFollowTheStandardBoneAboveThem()
+    {
+        // real rigs (Unreal, Quaternius, Mixamo) weight a shirt to the clavicles, gloves to the fingers and shoes to the toes
+        var extra = new TemplateOptions { ExtraBones = true, RootBone = true };
+        var shirt = Check(WearableTemplate.Clothing("top", [.. WearableTemplate.ShirtBones, "clavicle_l", "clavicle_r"], null, extra));
+        Assert.True(shirt.Ok, string.Join("; ", shirt.Errors.Select(e => e.Message)));
+        Assert.Contains(shirt.Warnings, w => w.Code == "extra_bones" && w.Message.Contains("clavicle_l")); Assert.Contains("chest", shirt.Bones); Assert.DoesNotContain("clavicle_l", shirt.Bones);
+        var gloves = Check(WearableTemplate.Clothing("gloves", ["hand_l", "hand_r", "index_01_l", "index_01_r"], null, extra));
+        Assert.True(gloves.Ok, string.Join("; ", gloves.Errors.Select(e => e.Message))); Assert.Equal(new[] { "hand_l", "hand_r" }, gloves.Bones.OrderBy(b => b));
+        var shoes = Check(WearableTemplate.Clothing("shoes", ["foot_l", "foot_r", "ball_l", "ball_r"], null, extra));
+        Assert.True(shoes.Ok, string.Join("; ", shoes.Errors.Select(e => e.Message)));
+        Assert.Contains("wrong_region", Codes(Check(WearableTemplate.Clothing("shoes", ["index_01_l"], null, extra))));   // a finger still belongs to the hand
+    }
+
+    [Fact]
+    public void UpToEightBonesPerVertexAreAccepted()
+    {
+        var report = Check(Shirt(new TemplateOptions { EightInfluences = true }));
+        Assert.True(report.Ok, string.Join("; ", report.Errors.Select(e => e.Message))); Assert.Contains(report.Warnings, w => w.Code == "extra_influences");
+        Assert.DoesNotContain(Check(Shirt()).Warnings, w => w.Code == "extra_influences");
+    }
+
     [Fact]
     public void TrousersAreForTheLegs() { var report = Check(Trousers()); Assert.True(report.Ok, string.Join("; ", report.Errors.Select(e => e.Message))); Assert.Equal("bottom", report.Slot); }
 

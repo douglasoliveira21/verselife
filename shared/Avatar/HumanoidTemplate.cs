@@ -40,6 +40,12 @@ public sealed record TemplateOptions
     public bool RigidMesh { get; init; }
     /// <summary>Puts the left hand under the right arm (a broken hierarchy).</summary>
     public bool BrokenArm { get; init; }
+    /// <summary>Puts a "root" bone on the floor above the hips, as Unreal and Quaternius skeletons have.</summary>
+    public bool RootBone { get; init; }
+    /// <summary>Adds bones the game does not animate, as real rigs have: clavicles between the chest and the arms, a finger under each hand and a toe under each foot (with their own boxes).</summary>
+    public bool ExtraBones { get; init; }
+    /// <summary>Splits every vertex weight between JOINTS_0/WEIGHTS_0 and a second set (JOINTS_1/WEIGHTS_1), as exporters do for up to 8 bones per vertex.</summary>
+    public bool EightInfluences { get; init; }
 }
 
 /// <summary>
@@ -67,11 +73,16 @@ public static class HumanoidTemplate
         ["upper_arm_l"] = (.32f, 1.37f, 0, .14f, .05f, .05f), ["lower_arm_l"] = (.585f, 1.37f, 0, .125f, .04f, .04f), ["hand_l"] = (.78f, 1.37f, 0, .07f, .04f, .04f),
         ["upper_arm_r"] = (-.32f, 1.37f, 0, .14f, .05f, .05f), ["lower_arm_r"] = (-.585f, 1.37f, 0, .125f, .04f, .04f), ["hand_r"] = (-.78f, 1.37f, 0, .07f, .04f, .04f),
         ["upper_leg_l"] = (.09f, .69f, 0, .07f, .21f, .07f), ["lower_leg_l"] = (.09f, .27f, 0, .06f, .21f, .06f), ["foot_l"] = (.09f, .03f, .05f, .05f, .03f, .12f),
-        ["upper_leg_r"] = (-.09f, .69f, 0, .07f, .21f, .07f), ["lower_leg_r"] = (-.09f, .27f, 0, .06f, .21f, .06f), ["foot_r"] = (-.09f, .03f, .05f, .05f, .03f, .12f)
+        ["upper_leg_r"] = (-.09f, .69f, 0, .07f, .21f, .07f), ["lower_leg_r"] = (-.09f, .27f, 0, .06f, .21f, .06f), ["foot_r"] = (-.09f, .03f, .05f, .05f, .03f, .12f),
+        // the bones of ExtraBones (only in the mesh when the skeleton has them)
+        ["clavicle_l"] = (.12f, 1.42f, 0, .06f, .04f, .05f), ["clavicle_r"] = (-.12f, 1.42f, 0, .06f, .04f, .05f), ["index_01_l"] = (.86f, 1.37f, 0, .03f, .015f, .015f), ["index_01_r"] = (-.86f, 1.37f, 0, .03f, .015f, .015f),
+        ["ball_l"] = (.09f, .015f, .17f, .05f, .015f, .04f), ["ball_r"] = (-.09f, .015f, .17f, .05f, .015f, .04f)
     };
+    private static readonly HashSet<string> ExtraBoxes = ["clavicle_l", "clavicle_r", "index_01_l", "index_01_r", "ball_l", "ball_r"];
 
     public static string NameOf(string standard, BoneNaming naming) => naming switch
     {
+        _ when standard == "root" || ExtraBoxes.Contains(standard) => standard,
         BoneNaming.Standard => standard,
         BoneNaming.Mixamo => "mixamorig:" + standard switch
         {
@@ -92,6 +103,13 @@ public static class HumanoidTemplate
         options ??= new TemplateOptions();
         var scale = options.Scale; var flip = options.UpsideDown ? -1f : 1f;
         var bones = Bones.Where(b => b.Standard != options.OmitBone).ToList();
+        if (options.RootBone) bones = [new Bone("root", null, 0, 0, 0), .. bones.Select(b => b.Standard == "hips" ? b with { Parent = "root" } : b)];
+        if (options.ExtraBones)
+        {
+            bones = [.. bones.Select(b => b.Standard switch { "upper_arm_l" => b with { Parent = "clavicle_l", X = .13f }, "upper_arm_r" => b with { Parent = "clavicle_r", X = -.13f }, _ => b })];
+            bones.InsertRange(bones.FindIndex(b => b.Standard == "chest") + 1, [new Bone("clavicle_l", "chest", .05f, .1f, 0), new Bone("clavicle_r", "chest", -.05f, .1f, 0)]);
+            bones.AddRange([new Bone("index_01_l", "hand_l", .08f, 0, 0), new Bone("index_01_r", "hand_r", -.08f, 0, 0), new Bone("ball_l", "foot_l", 0, -.03f, .1f), new Bone("ball_r", "foot_r", 0, -.03f, .1f)]);
+        }
         var indexOf = bones.Select((b, i) => (b.Standard, i)).ToDictionary(x => x.Standard, x => x.i);
         // node 0 is the armature, then one node per bone (so joint i is node i + 1), then the mesh nodes
         var world = new Dictionary<string, (float X, float Y, float Z)>();
@@ -103,10 +121,10 @@ public static class HumanoidTemplate
         }
 
         // ---- geometry: a box per bone, weighted to the bone (or to the parent when the bone was left out)
-        var positions = new List<float>(); var joints = new List<byte>(); var weights = new List<float>(); var indices = new List<ushort>();
+        var positions = new List<float>(); var joints = new List<byte>(); var weights = new List<float>(); var indices = new List<ushort>(); var joints1 = new List<byte>(); var weights1 = new List<float>();
         string Owner(string standard) { var s = standard; while (!indexOf.ContainsKey(s)) s = Bones.First(b => b.Standard == s).Parent!; return s; }
         for (var copy = 0; copy < Math.Max(1, options.Copies); copy++)
-            foreach (var (standard, box) in Boxes.Where(b => options.BoxBones is null || options.BoxBones.Contains(b.Key)))
+            foreach (var (standard, box) in Boxes.Where(b => (options.BoxBones is null || options.BoxBones.Contains(b.Key)) && (!ExtraBoxes.Contains(b.Key) || indexOf.ContainsKey(b.Key))))
             {
                 var owner = Owner(standard); var j = (byte)indexOf[owner]; var baseIndex = positions.Count / 3;
                 var stretchX = standard is "lower_arm_l" or "hand_l" or "lower_arm_r" or "hand_r" ? options.ArmStretch : 1f;
@@ -117,6 +135,7 @@ public static class HumanoidTemplate
                     positions.Add((cx + sx * box.Hx) * scale); positions.Add((box.Cy + sy * box.Hy) * scale * flip); positions.Add((box.Cz + sz * box.Hz) * scale);
                     var weight = options.Fault == SkinningFault.BadSum ? .5f : 1f;
                     if (options.Fault == SkinningFault.NoWeights) { joints.AddRange([0, 0, 0, 0]); weights.AddRange([0f, 0f, 0f, 0f]); }
+                    else if (options.EightInfluences) { joints.AddRange([j, 0, 0, 0]); weights.AddRange([weight / 2, 0f, 0f, 0f]); joints1.AddRange([j, 0, 0, 0]); weights1.AddRange([weight / 2, 0f, 0f, 0f]); }
                     else { joints.AddRange([options.Fault == SkinningFault.BadIndex ? (byte)200 : j, 0, 0, 0]); weights.AddRange([weight, 0f, 0f, 0f]); }
                 }
                 foreach (var face in new[] { 0, 1, 3, 0, 3, 2, 4, 6, 7, 4, 7, 5, 0, 4, 5, 0, 5, 1, 2, 3, 7, 2, 7, 6, 0, 2, 6, 0, 6, 4, 1, 5, 7, 1, 7, 3 }) indices.Add((ushort)(baseIndex + face));
@@ -135,6 +154,8 @@ public static class HumanoidTemplate
         var accessorPosition = AddAccessor(AddView(Bytes(positions), 34962), 5126, vertexCount, "VEC3", [Min(0)[0], Min(1)[0], Min(2)[0]], [Max(0)[0], Max(1)[0], Max(2)[0]]);
         var accessorJoints = AddAccessor(AddView([.. joints], 34962), 5121, vertexCount, "VEC4");
         var accessorWeights = AddAccessor(AddView(Bytes(weights), 34962), 5126, vertexCount, "VEC4");
+        var attributes = new Dictionary<string, int> { ["POSITION"] = accessorPosition, ["JOINTS_0"] = accessorJoints, ["WEIGHTS_0"] = accessorWeights };
+        if (options.EightInfluences) { attributes["JOINTS_1"] = AddAccessor(AddView([.. joints1], 34962), 5121, vertexCount, "VEC4"); attributes["WEIGHTS_1"] = AddAccessor(AddView(Bytes(weights1), 34962), 5126, vertexCount, "VEC4"); }
         var accessorIndices = AddAccessor(AddView([.. indices.SelectMany(BitConverter.GetBytes)], 34963), 5123, indices.Count, "SCALAR");
         var inverse = new List<float>();
         foreach (var bone in bones) { var w = world[bone.Standard]; inverse.AddRange([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -w.X, -w.Y, -w.Z, 1]); }
@@ -191,7 +212,7 @@ public static class HumanoidTemplate
         if (options.RigidMesh) { rootChildren.Add(nodes.Count); nodes.Add(new { name = "Prop", mesh = 1 }); }
         nodes[0] = new { name = "Armature", children = rootChildren.ToArray() };
 
-        var meshes = new List<object> { new { name = "Body", primitives = new[] { new { attributes = new Dictionary<string, int> { ["POSITION"] = accessorPosition, ["JOINTS_0"] = accessorJoints, ["WEIGHTS_0"] = accessorWeights }, indices = accessorIndices, material = 0 } } } };
+        var meshes = new List<object> { new { name = "Body", primitives = new[] { new { attributes, indices = accessorIndices, material = 0 } } } };
         if (options.RigidMesh) meshes.Add(new { name = "Prop", primitives = new[] { new { attributes = new Dictionary<string, int> { ["POSITION"] = accessorRigid }, indices = accessorRigidIndices, material = 0 } } });
         if (options.Fault == SkinningFault.NoWeights) { /* the attributes stay, but all weights are zero: the check catches the sums */ }
 

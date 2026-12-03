@@ -48,6 +48,9 @@ namespace LifeVerse.Unity.Avatar
         public int BoneCount => _bones.Count;
         public bool HasBone(string standard) => _byName.ContainsKey(standard);
         public Transform BoneOf(string standard) => _byName.TryGetValue(standard, out var bone) ? bone.T : null;
+        private readonly Dictionary<string, (Transform T, Matrix4x4 Pose)> _extra = new Dictionary<string, (Transform, Matrix4x4)>();
+        /// <summary>A bone of the body that is not one of the standard ones (a clavicle, a finger), by its exact name in the model; null when the body has none of that name.</summary>
+        public Transform ExtraBone(string name) => name != null && _extra.TryGetValue(name, out var bone) ? bone.T : null;
         public string ClipName => Soaring ? DefaultClips.For(_prone > .5f ? "FlyMove" : "FlyIdle")?.Name ?? "" : OnChair ? DefaultClips.For("SitIdle")?.Name ?? "" : GettingUp ? DefaultClips.For("SitExit")?.Name ?? "" : InAir ? AirClipName : Walking ? GaitClipName : _current?.Name ?? "";
         public bool UsingClip => Soaring || OnChair || GettingUp || InAir || Walking || _current != null;
         public float Scale => _unit;
@@ -106,6 +109,8 @@ namespace LifeVerse.Unity.Avatar
             bounds = _renderers[0].bounds; foreach (var renderer in _renderers) bounds.Encapsulate(renderer.bounds);
             _content.position += transform.position - new Vector3(bounds.center.x, bounds.min.y, bounds.center.z);   // feet on the origin, centred
             foreach (var bone in _bones) { bone.RestLocal = bone.T.localPosition; bone.RestInContent = _content.worldToLocalMatrix * bone.T.localToWorldMatrix; }
+            // the other bones of the rig (clavicles, fingers, toes…) by their own names, so a garment made on the same rig follows them
+            foreach (var t in content.GetComponentsInChildren<Transform>(true)) if (t != content && !_byName.ContainsKey(BoneMapper.Map(t.name) ?? "") && t.GetComponent<Renderer>() == null && !_extra.ContainsKey(t.name)) _extra[t.name] = (t, _content.worldToLocalMatrix * t.localToWorldMatrix);
             _fingers.Prepare(content.GetComponentsInChildren<Transform>(true), side => _byName.TryGetValue("hand_" + side, out var hand) ? hand.T : null);
             bounds = _renderers[0].bounds; foreach (var renderer in _renderers) bounds.Encapsulate(renderer.bounds); RenderBounds = bounds;
             foreach (var renderer in _renderers) { if (renderer is SkinnedMeshRenderer skinned) { skinned.updateWhenOffscreen = true; if (skinned.sharedMesh != null) for (var sub = 0; sub < skinned.sharedMesh.subMeshCount; sub++) Triangles += (int)(skinned.sharedMesh.GetIndexCount(sub) / 3); } else if (renderer.TryGetComponent<MeshFilter>(out var filter) && filter.sharedMesh != null) for (var sub = 0; sub < filter.sharedMesh.subMeshCount; sub++) Triangles += (int)(filter.sharedMesh.GetIndexCount(sub) / 3); }
@@ -116,6 +121,7 @@ namespace LifeVerse.Unity.Avatar
         public bool RestOf(Transform bone, out Matrix4x4 inContent)
         {
             foreach (var known in _bones) if (known.T == bone) { inContent = known.RestInContent; return true; }
+            foreach (var extra in _extra.Values) if (extra.T == bone) { inContent = extra.Pose; return true; }
             inContent = Matrix4x4.identity; return false;
         }
 

@@ -196,6 +196,9 @@ public static class WearableValidator
         ["upper_leg_r"] = new(-.09f, .9f, 0), ["lower_leg_r"] = new(-.09f, .48f, 0), ["foot_r"] = new(-.09f, .06f, 0)
     };
 
+    // each standard bone and the one it hangs from
+    private static readonly (string Child, string Above)[] Chain = [("spine", "hips"), ("chest", "spine"), ("neck", "chest"), ("head", "neck"), ("lower_arm_l", "upper_arm_l"), ("hand_l", "lower_arm_l"), ("lower_arm_r", "upper_arm_r"), ("hand_r", "lower_arm_r"), ("lower_leg_l", "upper_leg_l"), ("foot_l", "lower_leg_l"), ("lower_leg_r", "upper_leg_r"), ("foot_r", "lower_leg_r")];
+
     private static WearableReport Clothing(GltfReader gltf, WearableReport report, int[] parents, Matrix4x4[] world)
     {
         var skinned = gltf.Items("nodes").Select((n, i) => (n, i)).Where(x => x.n.TryGetProperty("skin", out _) && x.n.TryGetProperty("mesh", out _)).ToList();
@@ -209,10 +212,18 @@ public static class WearableValidator
         if (joints.Any(j => j < 0 || j >= parents.Length)) { report.Error("bad_hierarchy", "A bone points to a node that does not exist."); return report; }
         string NameOf(int node) => gltf.At("nodes", node)!.Value.TryGetProperty("name", out var n) ? n.GetString() ?? $"node{node}" : $"node{node}";
         var standardOf = joints.Select(j => BoneMapper.Map(NameOf(j))).ToArray();
+        // a bone the game does not animate (clavicle, finger, toe, twist, spine_03…) moves with the nearest standard bone above it: the client ties it to the body's bone of the same name, or to that one
+        string? Carrier(int node) { for (var p = parents[node]; p >= 0; p = parents[p]) if (BoneMapper.Map(NameOf(p)) is { } above) return above; return null; }
+        var movedBy = joints.Select((j, i) => standardOf[i] ?? Carrier(j)).ToArray();
+        // …unless it stands in for a standard bone the garment lacks (an arm bone with an unknown name, the forearm below it): that one was made for another skeleton
+        var has = standardOf.Where(b => b is not null).ToHashSet();
+        foreach (var (child, above) in Chain) if (above != "chest" && has.Contains(child) && !has.Contains(above))   // "chest" is optional: the spine stands in
+            for (var i = 0; i < joints.Length; i++) if (standardOf[i] == child)
+                for (var p = parents[joints[i]]; p >= 0 && BoneMapper.Map(NameOf(p)) is null; p = parents[p]) { var k = Array.IndexOf(joints, p); if (k >= 0) movedBy[k] = null; }
 
         // ---- weights: which bones really move the cloth
         var used = new double[joints.Length]; long weightedVertices = 0; var meshes = skinned.Select(x => x.n.GetProperty("mesh").GetInt32()).Distinct().ToHashSet(); var meshNumber = 0;
-        long triangles = 0, vertices = 0;
+        long triangles = 0, vertices = 0; var extraInfluences = false;
         foreach (var mesh in gltf.Items("meshes"))
         {
             var isSkinned = meshes.Contains(meshNumber++);
@@ -224,18 +235,21 @@ public static class WearableValidator
                 if (!isSkinned) { report.Warn("rigid_mesh", "A part of the garment is not bound to the skeleton; it will not bend with the body."); continue; }
                 if (!attributes.TryGetProperty("JOINTS_0", out var jointsIndex) || !attributes.TryGetProperty("WEIGHTS_0", out var weightsIndex)) { report.Error("unskinned_mesh", "A garment mesh has no bone weights (JOINTS_0 and WEIGHTS_0)."); continue; }
                 if (info.Count > MaxVertices) continue;
-                var jv = gltf.ReadFloats(jointsIndex.GetInt32()); var wv = gltf.ReadFloats(weightsIndex.GetInt32());
-                if (jv is null || wv is null || jv.Length != info.Count * 4 || wv.Length != info.Count * 4) { report.Error("bad_skinning", "The bone indices or weights cannot be read."); continue; }
+                // up to 8 bones per vertex (JOINTS_1 and WEIGHTS_1): the game draws the first 4, made to add up to 1
+                var sets = new List<(float[]? J, float[]? W)> { (gltf.ReadFloats(jointsIndex.GetInt32()), gltf.ReadFloats(weightsIndex.GetInt32())) };
+                if (attributes.TryGetProperty("JOINTS_1", out var joints1) && attributes.TryGetProperty("WEIGHTS_1", out var weights1)) { sets.Add((gltf.ReadFloats(joints1.GetInt32()), gltf.ReadFloats(weights1.GetInt32()))); extraInfluences = true; }
+                if (sets.Any(s => s.J is null || s.W is null || s.J.Length != info.Count * 4 || s.W.Length != info.Count * 4)) { report.Error("bad_skinning", "The bone indices or weights cannot be read."); continue; }
                 var badSum = 0; var badIndex = 0;
                 for (var v = 0; v < info.Count; v++)
                 {
                     float sum = 0;
-                    for (var k = 0; k < 4; k++)
-                    {
-                        var w = wv[v * 4 + k]; sum += w; if (w <= 0) continue;
-                        var j = (int)jv[v * 4 + k]; if (j < 0 || j >= joints.Length) { badIndex++; continue; }
-                        used[j] += w;
-                    }
+                    foreach (var (jv, wv) in sets)
+                        for (var k = 0; k < 4; k++)
+                        {
+                            var w = wv![v * 4 + k]; sum += w; if (w <= 0) continue;
+                            var j = (int)jv![v * 4 + k]; if (j < 0 || j >= joints.Length) { badIndex++; continue; }
+                            used[j] += w;
+                        }
                     if (Math.Abs(sum - 1f) > .03f) badSum++;
                     weightedVertices++;
                 }
@@ -245,23 +259,27 @@ public static class WearableValidator
         }
         report.Triangles = (int)Math.Min(triangles, int.MaxValue); report.Vertices = (int)Math.Min(vertices, int.MaxValue);
         Budgets(report);
+        if (extraInfluences) report.Warn("extra_influences", "Some vertices follow more than 4 bones; the game uses the first 4 of each vertex (the strongest, as exporters write them).");
         if (report.Triangles == 0) report.Error("no_triangles", "The garment has nothing to show.");
         if (!report.Ok) return report;
 
         var total = used.Sum(); if (total <= 0) { report.Error("bad_weights", "The garment has no bone weights at all."); return report; }
-        var unknown = Enumerable.Range(0, joints.Length).Where(i => standardOf[i] is null && used[i] > total * .001).Select(i => NameOf(joints[i])).ToList();
-        if (unknown.Count > 0) report.Error("incompatible_bones", $"The garment is weighted to bones that are not in the game's skeleton: {string.Join(", ", unknown.Take(8))}{(unknown.Count > 8 ? "…" : string.Empty)}. Weight it to the standard humanoid bones only.");
+        var unknown = Enumerable.Range(0, joints.Length).Where(i => movedBy[i] is null && used[i] > total * .001).Select(i => NameOf(joints[i])).ToList();
+        if (unknown.Count > 0) report.Error("incompatible_bones", $"The garment is weighted to bones that are not under any bone of the game's skeleton: {string.Join(", ", unknown.Take(8))}{(unknown.Count > 8 ? "…" : string.Empty)}. Put them under the standard humanoid bones (hips, spine, arms, legs…).");
+        var extra = Enumerable.Range(0, joints.Length).Where(i => standardOf[i] is null && movedBy[i] is not null && used[i] > total * .001).Select(i => NameOf(joints[i])).ToList();
+        if (extra.Count > 0) report.Warn("extra_bones", $"Some bones are not standard ({string.Join(", ", extra.Take(6))}{(extra.Count > 6 ? "…" : string.Empty)}); they follow the body's bone of the same name, or the standard bone above them.");
         var outside = 0d; var region = new HashSet<string>(Region(report.Slot)); foreach (var covered in report.Covers) region.UnionWith(Region(covered)); // a dress that covers the legs is weighted to them
         for (var i = 0; i < joints.Length; i++)
         {
-            if (standardOf[i] is not { } standard) continue;
+            if (movedBy[i] is not { } standard) continue;
             if (used[i] > 0 && !report.Bones.Contains(standard)) report.Bones.Add(standard);
             if (!region.Contains(standard)) outside += used[i];
         }
         if (outside > total * .05) report.Error("wrong_region", $"{outside / total:P0} of the weight is on bones outside the area of a “{report.Slot}” ({string.Join(", ", report.Bones.Where(b => !region.Contains(b)))}). The garment looks made for another part of the body.");
 
         // ---- is the skeleton of the garment laid out like ours?
-        var present = Enumerable.Range(0, joints.Length).Where(i => standardOf[i] is not null).GroupBy(i => standardOf[i]!).Select(g => (Bone: g.Key, Node: joints[g.First()])).ToList();
+        // "root" (Unreal, Quaternius…) is a standard bone with no fixed place: it sits on the floor or anywhere, so it is not measured
+        var present = Enumerable.Range(0, joints.Length).Where(i => standardOf[i] is { } bone && Reference.ContainsKey(bone)).GroupBy(i => standardOf[i]!).Select(g => (Bone: g.Key, Node: joints[g.First()])).ToList();
         if (present.Count >= 2)
         {
             var factors = new List<float>();
@@ -281,7 +299,7 @@ public static class WearableValidator
         // the chain of the bones that exist must be a humanoid chain
         bool Under(int node, int ancestor) { for (var p = parents[node]; p >= 0; p = parents[p]) if (p == ancestor) return true; return false; }
         var nodeOf = present.ToDictionary(p => p.Bone, p => p.Node);
-        foreach (var (child, above) in new[] { ("spine", "hips"), ("chest", "spine"), ("neck", "chest"), ("head", "neck"), ("lower_arm_l", "upper_arm_l"), ("hand_l", "lower_arm_l"), ("lower_arm_r", "upper_arm_r"), ("hand_r", "lower_arm_r"), ("lower_leg_l", "upper_leg_l"), ("foot_l", "lower_leg_l"), ("lower_leg_r", "upper_leg_r"), ("foot_r", "lower_leg_r") })
+        foreach (var (child, above) in Chain)
             if (nodeOf.TryGetValue(child, out var c) && nodeOf.TryGetValue(above, out var a) && !Under(c, a)) report.Error("bad_hierarchy", $"The bone “{NameOf(c)}” ({child}) should be under “{NameOf(a)}” ({above}).");
         if (gltf.Count("animations") > 0) report.Warn("animations_ignored", "The animations inside the file are ignored.");
         return report;

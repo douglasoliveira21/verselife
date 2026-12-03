@@ -50,7 +50,7 @@ namespace LifeVerse.Unity.Avatar
         {
             if (body == null || appearance == null) return;
             if (body != _body) { _body = body; _dressed = ""; } var key = "|" + appearance.CustomWearablesJson + "|" + string.Join(",", appearance.AnimationOverrides.Select(p => p.Key + "=" + p.Value)); if (key == _dressed) return; _dressed = key;
-            var generation = ++_generation; Clear(); body.Overrides.Clear(); Clips = 0; Skinned = 0; if (Files == null) return;
+            var generation = ++_generation; Clear(); body.ShowSkin(); body.Overrides.Clear(); Clips = 0; Skinned = 0; if (Files == null) return;
             try
             {
                 foreach (var pair in appearance.AnimationOverrides)
@@ -59,6 +59,7 @@ namespace LifeVerse.Unity.Avatar
                     var bytes = await Fetch("animations", file); if (generation != _generation || body == null) return;
                     if (bytes != null && SkeletonClip.Read(bytes, name) is { } clip) { body.Overrides[pair.Key] = clip; Clips++; }
                 }
+                var covering = new List<SkinnedMeshRenderer>();
                 foreach (var item in ReadItems(appearance.CustomWearablesJson))
                 {
                     var bytes = await Fetch("wearables", item.Id); if (generation != _generation || body == null) return; if (bytes == null) continue;
@@ -66,7 +67,7 @@ namespace LifeVerse.Unity.Avatar
                     var holder = new GameObject("Wearable " + item.Slot); if (!await import.InstantiateMainSceneAsync(holder.transform)) { Destroy(holder); continue; }
                     foreach (var collider in holder.GetComponentsInChildren<Collider>()) Destroy(collider);
                     var skins = holder.GetComponentsInChildren<SkinnedMeshRenderer>();
-                    if (skins.Length > 0 && Bind(skins, body, holder.transform)) { holder.transform.SetParent(body.Content, false); Skinned++; }
+                    if (skins.Length > 0 && Bind(skins, body, holder.transform)) { holder.transform.SetParent(body.Content, false); Skinned++; covering.AddRange(skins); }
                     else
                     {
                         var bone = body.BoneOf(BoneMapper.Map(item.AttachBone) ?? DefaultBone(item.Slot)) ?? body.Content; holder.transform.SetParent(bone, false);
@@ -75,6 +76,7 @@ namespace LifeVerse.Unity.Avatar
                     }
                     _items.Add(holder);
                 }
+                if (covering.Count > 0) body.HideUnder(covering);   // the skin under the clothes does not show through them
             }
             catch (Exception exception) when (!(exception is OutOfMemoryException)) { Debug.LogWarning("[LifeVerse] roupa ou animação própria: " + exception.Message); }
         }
@@ -96,10 +98,11 @@ namespace LifeVerse.Unity.Avatar
                 var mapped = new Transform[bones.Length]; var toModel = Matrix4x4.identity; var measured = false;
                 for (var i = 0; i < bones.Length; i++)
                 {
-                    total++; var standard = bones[i] != null ? BoneMapper.Map(bones[i].name) : null; var target = standard != null ? body.BoneOf(standard) : null; mapped[i] = target != null ? target : body.BoneOf("hips"); if (target != null) bound++;
+                    total++; var standard = bones[i] != null ? BoneMapper.Map(bones[i].name) : null; var target = Target(bones[i], standard, body); mapped[i] = target != null ? target : body.BoneOf("hips"); if (target != null) bound++;
                     // from the space of the mesh to the space of the garment's model (the same for every bone of a well made file; it carries a change of units)
                     if (!measured && standard != null && i < own.Length) { toModel = garment.worldToLocalMatrix * bones[i].localToWorldMatrix * own[i]; measured = true; }
                 }
+                Normalize(skin.sharedMesh);
                 var poses = new Matrix4x4[mapped.Length];
                 for (var i = 0; i < mapped.Length; i++) { if (mapped[i] == null || !body.RestOf(mapped[i], out var rest)) return false; poses[i] = rest.inverse * toModel; }
                 plans.Add((skin, mapped, poses));
@@ -111,6 +114,31 @@ namespace LifeVerse.Unity.Avatar
                 skin.bones = mapped; skin.rootBone = body.BoneOf("hips"); skin.updateWhenOffscreen = true;
             }
             return true;
+        }
+
+        /// <summary>
+        /// The body's bone a bone of the garment follows: the standard bone of its name; else a bone of the body with the very same name (a garment made on the same rig: its clavicles and fingers move
+        /// with the body's); else the standard bone above it in the garment (a toe goes with the foot, a twist bone with its arm). Null when nothing above it is standard.
+        /// </summary>
+        public static Transform Target(Transform bone, string standard, SkeletalBody body)
+        {
+            if (bone == null) return null;
+            if (standard != null) return body.BoneOf(standard);
+            if (body.ExtraBone(bone.name) is { } same) return same;
+            for (var up = bone.parent; up != null; up = up.parent) if (BoneMapper.Map(up.name) is { } above) return body.BoneOf(above);
+            return null;
+        }
+
+        /// <summary>The loader reads the first 4 bones of a vertex; a file made for 8 then has weights that add up to less than 1, which would pull the vertex to the origin. They are scaled back to 1.</summary>
+        public static bool Normalize(Mesh mesh)
+        {
+            if (mesh == null) return false; var weights = mesh.boneWeights; if (weights.Length == 0) return false; var changed = false;
+            for (var v = 0; v < weights.Length; v++)
+            {
+                var w = weights[v]; var sum = w.weight0 + w.weight1 + w.weight2 + w.weight3; if (sum <= 1e-5f || Mathf.Abs(sum - 1f) < .001f) continue;
+                w.weight0 /= sum; w.weight1 /= sum; w.weight2 /= sum; w.weight3 /= sum; weights[v] = w; changed = true;
+            }
+            if (changed) mesh.boneWeights = weights; return changed;
         }
 
         private static Task<byte[]> Fetch(string kind, Guid id)
