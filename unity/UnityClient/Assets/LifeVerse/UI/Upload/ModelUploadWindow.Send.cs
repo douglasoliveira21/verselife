@@ -7,6 +7,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using LifeVerse.Shared.Building;
+using LifeVerse.Unity.Models;
 using LifeVerse.Unity.World;
 using UnityEngine;
 using UnityEngine.UIElements;
@@ -154,12 +155,13 @@ namespace LifeVerse.Unity.UI
 
         private async Task Send(UploadJob job)
         {
-            var shown = job.Quote?.Price ?? 0; var cancel = _cancel!; _sending = true; Lock(true); Status("Preparando o envio…", false); Refresh();
+            var shown = job.Quote?.Price ?? 0; var cancel = _cancel!; var sceneSent = Levels[0].Scene; var shapeSent = CollisionShape; _sending = true; Lock(true); Status("Preparando o envio…", false); Refresh();
             var progress = schedule.Execute(() => { if (_sending) Status(StageWords(job), false); }).Every(100);
             bool done;
             try { done = await job.SendAsync(Platform?.Invoke() ?? UploadJob.Through(_c.Api), (quote, _) => Task.FromResult(quote.Price <= shown), cancel.Token); }
             catch (Exception exception) when (!(exception is OutOfMemoryException)) { Debug.LogWarning("[LifeVerse] envio: " + exception.Message); done = false; }
             progress.Pause();
+            if (done && job.Path == "asset" && job.AssetId != Guid.Empty) Collision = StoreCollision(job.AssetId, sceneSent, shapeSent);
             if (_closed)
             {
                 _c.Notices?.Show(done ? "«" + job.Name + "» foi enviado." : "O envio de «" + job.Name + "» não terminou. " + job.Problem, done ? NoticeKind.Good : NoticeKind.Bad, 8f); return;
@@ -184,6 +186,21 @@ namespace LifeVerse.Unity.UI
             Refresh();
         }
 
+        /// <summary>The collision shape sent after the model (the island server does not load models, so it needs the shape with the asset). Failing leaves the model with a box, as before.</summary>
+        public Task Collision { get; private set; } = Task.CompletedTask;
+
+        private async Task StoreCollision(Guid asset, ModelScene? scene, string shape)
+        {
+            try
+            {
+                var geometry = scene == null ? null : CollisionBuilder.Build(scene, shape); if (geometry == null || _c.Api == null) return;
+                var body = "{\"geometry\":" + geometry.ToJson() + "}";
+                var (status, _) = await _c.Api.ApiAsync("PUT", "/api/v1/assets/" + asset.ToString().ToLowerInvariant() + "/collision", body);
+                if (status < 200 || status >= 300) Debug.LogWarning("[LifeVerse] forma de colisão não guardada (" + status + ")");
+            }
+            catch (Exception exception) when (!(exception is OutOfMemoryException)) { Debug.LogWarning("[LifeVerse] forma de colisão: " + exception.Message); }
+        }
+
         private void Lock(bool locked) { _page.SetEnabled(!locked); _canvas.Enable("description_form", !locked); _canvas.Enable("reset_btn", !locked); _tools.SetEnabled(!locked); }
 
         /// <summary>Places the model that was sent in front of the person, with the collision and the size chosen.</summary>
@@ -192,7 +209,7 @@ namespace LifeVerse.Unity.UI
             if (_done == null || _done.Path != "asset" || _done.AssetId == Guid.Empty || _editor == null || Levels[0].Scene == null) return false;
             var size = FinalSize; var longest = Mathf.Clamp(Mathf.Max(size.x, Mathf.Max(size.y, size.z)), .1f, 64f);
             var state = BuildCommands.NewState("mesh", _editor.PlacePoint(0f)); state.Name = _done.Name.Length == 0 ? "Modelo" : _done.Name; state.MaterialJson = "{}";
-            state.PhysicsJson = JsonSerializer.Serialize(new { collision = CollisionShape != "none", shape = CollisionShape });
+            state.PhysicsJson = PhysicsRules.ForImport(size.x, size.y, size.z, CollisionShape);
             state.GeometryJson = JsonSerializer.Serialize(new { assetId = _done.AssetId.ToString().ToLowerInvariant() }); state.ScaleX = state.ScaleY = state.ScaleZ = longest; state.PositionY += Mathf.Max(.05f, size.y) / 2f;
             var moves = Levels[0].Scene!.Animations > 0; var asset = _done.AssetId; Status("Pedindo à ilha para colocar o modelo…", false);
             var asked = _editor.CreateState(state, made => { if (_closed) return; PlacedAsset = asset; Status("«" + made.Name + "» colocado." + (moves ? " Para animar: aba Recursos, com o objeto selecionado." : ""), false); });

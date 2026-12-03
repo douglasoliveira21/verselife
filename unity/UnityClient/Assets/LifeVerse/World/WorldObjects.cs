@@ -121,14 +121,18 @@ namespace LifeVerse.Unity.World
         }
 
         /// <summary>One message of the island server (BuildOperationApplied). Returns false when the message was not about objects or could not be read.</summary>
-        public bool ApplyOperation(string json)
+        public bool ApplyOperation(string json) => ApplyOperation(json, Time.time);
+
+        /// <param name="now">The time (seconds) the poses of a "physics" message are taken to arrive at; tests set it, the game passes the clock.</param>
+        public bool ApplyOperation(string json, float now)
         {
             Prepare();
             try
             {
                 using var document = JsonDocument.Parse(json); var root = document.RootElement; var any = false;
                 var operation = root.TryGetProperty("operation", out var op) && op.ValueKind == JsonValueKind.String ? op.GetString() : "";
-                if (operation == "physics" && root.TryGetProperty("bodies", out var bodies) && bodies.ValueKind == JsonValueKind.Array) { ApplyPoses(bodies); return true; }
+                if (operation == "physics" && root.TryGetProperty("bodies", out var bodies) && bodies.ValueKind == JsonValueKind.Array) { ApplyPoses(bodies, now); return true; }
+                if (operation == "rest") return ApplyRest(root);
                 if (operation == "lock" || operation == "unlock" || operation == "live" || operation == "text" || operation == "sound" || operation == "sound_stop" || operation == "effect" || operation == "media") return false;
                 if (root.TryGetProperty("objectState", out var state) && state.ValueKind == JsonValueKind.Object) { Upsert(WorldObjectState.Parse(state)); any = true; }
                 else if (operation == "delete" || (operation != "bought" && root.TryGetProperty("objectId", out _) && !root.TryGetProperty("objects", out _)))
@@ -151,7 +155,7 @@ namespace LifeVerse.Unity.World
                 ? LifeVerse.Shared.Networking.ObstacleField.For(s.PrimitiveType, new System.Numerics.Vector3(s.PositionX, s.PositionY, s.PositionZ), new System.Numerics.Vector3(s.RotationX, s.RotationY, s.RotationZ), new System.Numerics.Vector3(s.ScaleX, s.ScaleY, s.ScaleZ)) : null);
         }
 
-        public void Remove(Guid id) { Obstacles.Remove(id); if (_objects.TryGetValue(id, out var entry)) { DropMedia(entry); DropResources(entry); Destroy(entry.Object); _objects.Remove(id); } }
+        public void Remove(Guid id) { _glides.Remove(id); Obstacles.Remove(id); if (_objects.TryGetValue(id, out var entry)) { DropMedia(entry); DropResources(entry); Destroy(entry.Object); _objects.Remove(id); } }
 
         /// <summary>The ids of the faces of an object that has them (a box has 6, a round one fewer); empty for a model or a plant.</summary>
         public int[] FacesOf(Guid id) => _objects.TryGetValue(id, out var entry) && entry.State != null && entry.Object.GetComponent<MeshFilter>()?.sharedMesh is { } mesh && mesh.subMeshCount > 1 ? FaceIdsOf(entry.State) : Array.Empty<int>();
@@ -218,17 +222,64 @@ namespace LifeVerse.Unity.World
         /// <summary>Draws an object again from the state the island last confirmed (a preview was refused).</summary>
         public void Refresh(Guid id) { if (_objects.TryGetValue(id, out var entry) && entry.State != null) Upsert(entry.State); }
 
-        public void Clear() { foreach (var entry in _objects.Values) Destroy(entry.Object); _objects.Clear(); }
+        public void Clear() { _glides.Clear(); foreach (var entry in _objects.Values) Destroy(entry.Object); _objects.Clear(); }
 
-        private void ApplyPoses(JsonElement bodies)
+        /// <summary>How often the island sends the poses of the bodies that move (seconds); an object glides from where it is drawn to each new pose in about this time.</summary>
+        public const float PoseInterval = .1f;
+        /// <summary>A pose farther than this (metres) from where the object is drawn is a jump (a body put back, a script moving it): the object goes there at once instead of gliding across the island.</summary>
+        public const float SnapDistance = 6f;
+
+        private sealed class Glide { public Entry Entry; public Vector3 FromPosition, ToPosition; public Quaternion FromRotation, ToRotation; public float Start, Duration; public float LastPose = float.NegativeInfinity; }
+        private readonly Dictionary<Guid, Glide> _glides = new Dictionary<Guid, Glide>();
+        public int GlidingCount => _glides.Count;
+
+        /// <summary>The island's poses (position and rotation of the bodies that move, about ten times a second). Each object glides from where it is drawn to the new pose, so a rolling ball is smooth and a late or early message does not make it jump.</summary>
+        private void ApplyPoses(JsonElement bodies, float now)
         {
             foreach (var body in bodies.EnumerateArray())
             {
                 if (!Guid.TryParse(body.GetProperty("id").GetString(), out var id) || !_objects.TryGetValue(id, out var entry)) continue;
                 var p = body.GetProperty("p"); var q = body.GetProperty("q");
-                entry.Object.transform.position = GameSpace.ToUnity(p[0].GetSingle(), p[1].GetSingle(), p[2].GetSingle());
-                entry.Object.transform.rotation = GameSpace.QuaternionToUnity(new Quaternion(q[0].GetSingle(), q[1].GetSingle(), q[2].GetSingle(), q[3].GetSingle()));
+                SetPose(id, entry, GameSpace.ToUnity(p[0].GetSingle(), p[1].GetSingle(), p[2].GetSingle()), GameSpace.QuaternionToUnity(new Quaternion(q[0].GetSingle(), q[1].GetSingle(), q[2].GetSingle(), q[3].GetSingle())), now);
             }
+        }
+
+        private void SetPose(Guid id, Entry entry, Vector3 position, Quaternion rotation, float now)
+        {
+            var view = entry.Object.transform;
+            if (!_glides.TryGetValue(id, out var glide)) _glides[id] = glide = new Glide { Entry = entry };
+            var since = now - glide.LastPose; glide.LastPose = now;
+            if ((position - view.position).sqrMagnitude > SnapDistance * SnapDistance) { view.SetPositionAndRotation(position, rotation); _glides.Remove(id); return; } // a jump, not a roll
+            glide.FromPosition = view.position; glide.FromRotation = view.rotation; glide.ToPosition = position; glide.ToRotation = rotation; glide.Start = now;
+            glide.Duration = since > .04f && since < .3f ? since : PoseInterval; // the time the last message really took, when it is believable
+        }
+
+        /// <summary>Moves what glides to where it is meant to be at <paramref name="now"/>; an object that arrived stops gliding.</summary>
+        public void Interpolate(float now)
+        {
+            if (_glides.Count == 0) return;
+            List<Guid> arrived = null;
+            foreach (var pair in _glides)
+            {
+                var glide = pair.Value; var view = glide.Entry.Object; if (view == null) { (arrived ??= new List<Guid>()).Add(pair.Key); continue; }
+                var u = glide.Duration > 0f ? Mathf.Clamp01((now - glide.Start) / glide.Duration) : 1f;
+                view.transform.SetPositionAndRotation(Vector3.Lerp(glide.FromPosition, glide.ToPosition, u), Quaternion.Slerp(glide.FromRotation, glide.ToRotation, u));
+                if (u >= 1f && now - glide.LastPose > .5f) (arrived ??= new List<Guid>()).Add(pair.Key); // quiet for half a second: it has stopped
+            }
+            if (arrived != null) foreach (var id in arrived) _glides.Remove(id);
+        }
+
+        /// <summary>The island kept objects where bodies came to rest: the objects learn their new revision and position (what they draw is already there, so nothing moves).</summary>
+        private bool ApplyRest(JsonElement root)
+        {
+            if (!root.TryGetProperty("objects", out var list) || list.ValueKind != JsonValueKind.Array) return false; var any = false;
+            foreach (var item in list.EnumerateArray())
+            {
+                if (item.ValueKind != JsonValueKind.Object) continue; var state = WorldObjectState.Parse(item);
+                if (!_objects.TryGetValue(state.Id, out var entry)) continue;
+                entry.State = state; UpdateObstacle(state); any = true;
+            }
+            return any;
         }
 
         // ---- the object ----
@@ -241,7 +292,7 @@ namespace LifeVerse.Unity.World
                 view.AddComponent<MeshFilter>(); view.AddComponent<MeshRenderer>();
                 entry = new Entry { Object = view }; _objects[state.Id] = entry;
             }
-            entry.State = state; UpdateObstacle(state); var go = entry.Object; go.name = state.Name;
+            entry.State = state; UpdateObstacle(state); _glides.Remove(state.Id); var go = entry.Object; go.name = state.Name; // what the island says an object is wins over a glide in progress
             go.transform.position = GameSpace.ToUnity(state.PositionX, state.PositionY, state.PositionZ);
             go.transform.rotation = GameSpace.RotationToUnity(state.RotationX, state.RotationY, state.RotationZ);
             go.transform.localScale = new Vector3(Mathf.Max(state.ScaleX, .001f), Mathf.Max(state.ScaleY, .001f), Mathf.Max(state.ScaleZ, .001f));
@@ -703,6 +754,7 @@ namespace LifeVerse.Unity.World
 
         private void Update()
         {
+            Interpolate(Time.time);
             _cullClock += Time.deltaTime; if (_cullClock < .25f) return; _cullClock = 0f;
             Cull(Camera != null ? Camera : UnityEngine.Camera.main);
         }

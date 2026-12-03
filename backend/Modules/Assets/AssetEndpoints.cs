@@ -22,7 +22,7 @@ public static class AssetEndpoints
         endpoints.MapUploadEndpoints();
         endpoints.MapMeshAssetEndpoints();
         endpoints.MapInventoryOrganizerEndpoints();
-        var assets = endpoints.MapGroup("/api/v1/assets").WithTags("Assets").RequireAuthorization(); assets.MapPost("/upload", UploadAsync).DisableAntiforgery().RequireRateLimiting("upload"); assets.MapGet("/{assetId:guid}/download", DownloadAsync); assets.MapPost("/{assetId:guid}/permissions", GrantPermissionAsync);
+        var assets = endpoints.MapGroup("/api/v1/assets").WithTags("Assets").RequireAuthorization(); assets.MapPost("/upload", UploadAsync).DisableAntiforgery().RequireRateLimiting("upload"); assets.MapGet("/{assetId:guid}/download", DownloadAsync); assets.MapPost("/{assetId:guid}/permissions", GrantPermissionAsync); assets.MapPut("/{assetId:guid}/collision", AssetCollision.SetAsync);
         var inventory = endpoints.MapGroup("/api/v1/inventory").WithTags("Inventory").RequireAuthorization().AddEndpointFilter(InventoryEndpoints.StaleToConflict); inventory.MapPatch("/items/{itemId:guid}", UpdateItemAsync); inventory.MapPost("/items/{itemId:guid}/favorite", FavoriteAsync); inventory.MapDelete("/items/{itemId:guid}/favorite", UnfavoriteAsync); inventory.MapDelete("/items/{itemId:guid}", DeleteItemAsync); inventory.MapPost("/items/{itemId:guid}/restore", RestoreItemAsync); inventory.MapPost("/items/{itemId:guid}/copy", CopyItemAsync); inventory.MapPost("/items/{itemId:guid}/place", PlaceAsync); inventory.MapPost("/items/{itemId:guid}/equip", EquipAsync);
         return endpoints;
     }

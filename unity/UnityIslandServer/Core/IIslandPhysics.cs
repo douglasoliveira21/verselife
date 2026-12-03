@@ -38,6 +38,21 @@ public interface IIslandPhysics : IDisposable
 
     Vec3? VelocityOf(Guid id);
 
+    /// <summary>A hand takes the body (a part of a link set takes the whole set) and carries it toward <paramref name="target"/> until <see cref="Release"/>. False when it is no body, is kinematic or not pushable, or weighs more than <paramref name="maxMass"/>.</summary>
+    bool Hold(Guid id, Vec3 target, float maxMass) => false;
+
+    /// <summary>The hand lets go: the body falls (or flies on with the speed it has).</summary>
+    void Release(Guid id) { }
+
+    /// <summary>The pose of a body was saved as the object's position: that is now "where it was put", so reading the objects again does not count it as a move by the builder.</summary>
+    void Rested(BodyPose pose) { }
+
+    /// <summary>Where the people are (feet), told every pose interval: a body far from all of them is not simulated (see <c>PhysicsLod</c>) until someone comes back. With nobody on the island nothing moves.</summary>
+    void Viewers(IReadOnlyList<(float X, float Y, float Z)> people) { }
+
+    /// <summary>How many bodies are being simulated now (the others are frozen far from everybody).</summary>
+    int ActiveCount => BodyCount;
+
     /// <summary>A body touched (or left) something: the object, what it touched (another object, or null for the ground), whether it started and how fast it was going.</summary>
     Action<Guid, Guid?, bool, float>? Contacted { get; set; }
 }

@@ -723,7 +723,7 @@ namespace LifeVerse.Unity.UI
             if (Current != Phase.Playing || Client == null) return;
             var views = PeopleViews; Hud.SetConnection(Client.Connected, Mathf.Max(0, (views?.Count ?? 1) - 1));
             SampleNetwork(); if (Hud.PerformanceVisible) Hud.Perf.Frame(Time.unscaledDeltaTime);
-            _mapClock += Time.unscaledDeltaTime; TickCaptions(); FollowTick(); SitTick();
+            _mapClock += Time.unscaledDeltaTime; TickCaptions(); FollowTick(); SitTick(); HoldTick();
             if (Hud.Map.Rotate && Follow != null) Hud.Map.Turn(Follow.Yaw);
             if (_mapClock > .25f && Player != null && Client.Terrain != null)
             {
@@ -754,7 +754,7 @@ namespace LifeVerse.Unity.UI
                 if (KeyBindings.Pressed(GameAction.Terrain)) ToggleTerrain();
                 var editing = (Builder != null && Builder.Active) || (TerrainTools != null && TerrainTools.Active);
                 var cameraGesture = Follow != null && (Follow.Gesture != LifeVerse.Shared.Camera.CameraGesture.None || LifeVerse.Shared.Camera.CameraInputRules.IsCameraGesture(keyboard.ctrlKey.isPressed, keyboard.altKey.isPressed, keyboard.shiftKey.isPressed, Follow.FreeOptions));
-                if (!editing && !cameraGesture && Mouse.current is { } mouse && mouse.leftButton.wasPressedThisFrame && UnityEngine.Cursor.lockState != CursorLockMode.Locked && !UiKit.IsOver(Ui.Root, mouse.position.ReadValue())) ClickWorld(mouse.position.ReadValue());
+                if (!editing && !cameraGesture && _holding == Guid.Empty && Time.frameCount != _holdEndFrame && Mouse.current is { } mouse && mouse.leftButton.wasPressedThisFrame && UnityEngine.Cursor.lockState != CursorLockMode.Locked && !UiKit.IsOver(Ui.Root, mouse.position.ReadValue())) ClickWorld(mouse.position.ReadValue());
                 if (Mouse.current is { } right)
                 {
                     // a quick click of the right button (little movement) opens the menu of what is under it; held and dragged, it turns the camera

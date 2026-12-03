@@ -5,7 +5,7 @@ namespace LifeVerse.Shared.Building;
 /// <summary>What the menu of the right button can offer for an object of the world.</summary>
 public enum ObjectAction
 {
-    Touch, Sit, Open, Buy, Pay, Take, TakeCopy, Duplicate, Edit, EditPart, EditLinkset, Rename, Delete, Protect, Unprotect, ReturnToOwner, Properties, Inspect, Scripts, Zoom,
+    Touch, Sit, Open, Buy, Pay, Take, TakeCopy, Duplicate, Edit, EditPart, EditLinkset, Rename, Delete, Protect, Unprotect, ReturnToOwner, Properties, Inspect, Scripts, Zoom, Hold,
 }
 
 /// <summary>
@@ -15,7 +15,7 @@ public enum ObjectAction
 /// </summary>
 public sealed record ObjectFacts(
     Guid Me, Guid Owner, int OwnerRights, bool EditLocked = false, bool AnyoneCopy = false, string SaleType = "none", long SalePrice = 0, long PayPrice = 0,
-    int Carried = 0, int LinksetSize = 1, string? HeldBy = null, bool ManagesLand = false, bool CanBuild = true);
+    int Carried = 0, int LinksetSize = 1, string? HeldBy = null, bool ManagesLand = false, bool CanBuild = true, bool Physical = false);
 
 /// <summary>One line of the menu: shown, perhaps greyed out with the reason, and how early it comes (the first ones fill the quick ring).</summary>
 public sealed record ObjectChoice(ObjectAction Action, string Label, bool Enabled, string Hint, int Order);
@@ -35,7 +35,7 @@ public static class ObjectContextActions
         [ObjectAction.Take] = "Pegar", [ObjectAction.TakeCopy] = "Pegar cópia", [ObjectAction.Duplicate] = "Criar cópia", [ObjectAction.Edit] = "Editar",
         [ObjectAction.EditPart] = "Editar peça", [ObjectAction.EditLinkset] = "Editar conjunto", [ObjectAction.Rename] = "Renomear", [ObjectAction.Delete] = "Excluir",
         [ObjectAction.Protect] = "Bloquear", [ObjectAction.Unprotect] = "Desbloquear", [ObjectAction.ReturnToOwner] = "Devolver ao dono", [ObjectAction.Properties] = "Propriedades",
-        [ObjectAction.Inspect] = "Inspecionar", [ObjectAction.Scripts] = "Scripts", [ObjectAction.Zoom] = "Dar zoom",
+        [ObjectAction.Inspect] = "Inspecionar", [ObjectAction.Scripts] = "Scripts", [ObjectAction.Zoom] = "Dar zoom", [ObjectAction.Hold] = "Segurar",
     };
 
     /// <summary>How many actions the quick ring shows before "Mais…" (the ring holds eight slices; the eighth is "Mais…").</summary>
@@ -62,6 +62,7 @@ public static class ObjectContextActions
         Add(ObjectAction.Touch, mine ? 5 : 0); Add(ObjectAction.Sit, mine ? 6 : 1);
         if (f.SaleType != "none" && !mine) Add(ObjectAction.Buy, 0, true, (f.SalePrice == 0 ? "O dono pôs à venda por VC$ 0 (é uma venda dele, com recibo). " : "") + f.SaleType switch { "copy" => "Você recebe uma cópia.", "contents" => "Você recebe o que ele carrega.", _ => "O objeto passa a ser seu." }, f.SalePrice == 0 ? "Pegar grátis" : $"Comprar por VC$ {f.SalePrice:N0}");   // still the owner's sale, with its receipt: never a transfer nobody decided
         if (f.PayPrice > 0 && !mine) Add(ObjectAction.Pay, 1, true, "Paga ao dono do objeto.", $"Pagar VC$ {f.PayPrice:N0}");
+        if (f.Physical && manager) Add(ObjectAction.Hold, mine ? 5 : 2, !f.EditLocked, f.EditLocked ? protectedWhy : "Pega com a mão e carrega até onde você olha. Botão esquerdo arremessa; G ou Esc solta. Só objetos que obedecem à física e pesam até 100 kg.");
         if (f.Carried > 0) Add(ObjectAction.Open, 3, true, $"Ver o que ele carrega ({f.Carried} itens).", $"Abrir ({f.Carried})");
 
         if (manager)

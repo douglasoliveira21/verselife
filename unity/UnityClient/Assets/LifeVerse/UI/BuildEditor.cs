@@ -130,6 +130,12 @@ namespace LifeVerse.Unity.UI
 
         private WorldObjects Objects => _client()?.Objects;
 
+        private bool _colliders;
+        /// <summary>Draws the physics solid of the selected objects over them (blue fixed, orange physical, violet kinematic, green trigger).</summary>
+        public bool ShowColliders { get => _colliders; set { _colliders = value; SyncColliders(); } }
+        /// <summary>Puts the drawings on the objects selected now (or takes them all off when the option is off or the tool is closed).</summary>
+        public void SyncColliders() => Objects?.ShowColliders(_colliders && Active ? (IEnumerable<Guid>)_selected : Array.Empty<Guid>());
+
         /// <summary>The animation clips of the model of an object, whether the model has arrived, and the clip on screen with the point reached and its length (seconds).</summary>
         public IReadOnlyList<string> ClipsOf(Guid id) => Objects?.ClipsOf(id) ?? Array.Empty<string>();
         public bool ModelLoaded(Guid id) => Objects != null && Objects.ModelLoadedOf(id);

@@ -81,6 +81,10 @@ namespace LifeVerse.Api.Data.Migrations
                         .HasColumnType("character varying(32)")
                         .HasColumnName("category");
 
+                    b.Property<string>("CollisionJson")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("collision_json");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");

@@ -87,6 +87,7 @@ public sealed partial class IslandScripting
     public async Task ShutdownAsync()
     {
         _host.RegionShutdown();
+        try { for (var round = 0; round < 4 && RestPending; round++) await FlushRestAsync(CancellationToken.None); } catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException) { _log("physics_rest_failed", new { error = exception.Message }); }
         try { await FlushStateAsync(CancellationToken.None); } catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException) { _log("script_state_flush_failed", new { error = exception.Message }); }
     }
 

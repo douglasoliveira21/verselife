@@ -629,6 +629,8 @@ public sealed class Asset
     public required string Category { get; set; }
     public string Description { get; set; } = string.Empty;
     public string LicenseJson { get; set; } = "{}";
+    /// <summary>The collision shape of an imported model (see <c>LifeVerse.Shared.Building.CollisionGeometry</c>), worked out when it was sent; null for assets that have none (the island then uses a box).</summary>
+    public string? CollisionJson { get; set; }
     public string Status { get; set; } = "ready";
     public int CurrentVersion { get; set; } = 1;
     public DateTimeOffset CreatedAt { get; set; }

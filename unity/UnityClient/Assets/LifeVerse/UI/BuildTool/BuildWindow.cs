@@ -248,7 +248,7 @@ namespace LifeVerse.Unity.UI
                 foreach (var pair in _tabs) { pair.Value.EnableInClassList("lv-btn-selected", pair.Key == CurrentTab); var usable = pair.Key == "Geral" || pair.Key == "Objeto" || first != null; pair.Value.SetEnabled(usable); }
                 if (first == null && CurrentTab != "Geral" && CurrentTab != "Objeto") { CurrentTab = "Geral"; foreach (var pair in _pages) Display(pair.Value, !land && pair.Key == CurrentTab); foreach (var pair in _tabs) pair.Value.EnableInClassList("lv-btn-selected", pair.Key == CurrentTab); }
                 RefreshGeneral(all, first); RefreshObject(all, first); RefreshFeatures(all, first); RefreshTexture(all, first); RefreshContent(all, first); RefreshLand(); RefreshTutorial();
-                ShowStatus(); AskLimits(false);
+                ShowStatus(); AskLimits(false); _b.SyncColliders();
             }
             catch (Exception exception) when (exception is InvalidOperationException || exception is FormatException) { Debug.LogWarning("[LifeVerse] construção: " + exception.Message); }
             finally { _filling = false; }

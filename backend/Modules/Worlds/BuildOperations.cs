@@ -68,6 +68,7 @@ public static partial class BuildOperations
     {
         if (request.Object is not { } o) return Refuse(400, "invalid_operation");
         if (await ValidateAsync(db, actor, o, null, ct) is { } invalid) return Refuse(400, "invalid_object", invalid);
+        o = await AssetCollision.EnforceAsync(db, o, ct);   // the collision shape of a model comes from its asset, never from the sender
         var parcel = BuildRules.ParcelAt(parcels, o.PositionX, o.PositionZ);
         if (BuildRules.CanBuildAt(parcel, actor, isAdmin, hasBuild) is { } denied) return Refuse(403, denied);
         if (BuildCost.HasScripts(o.ContentJson) && BuildRules.CanPutScripts(parcel, actor, isAdmin) is { } noScripts) return Refuse(403, noScripts);
@@ -96,6 +97,7 @@ public static partial class BuildOperations
         var here = BuildRules.ParcelAt(parcels, item.PositionX, item.PositionZ);
         if (BuildRules.CanEditObject(actor, item.OwnerUserId, isAdmin, here) is { } notOwner && !await SharedAccessAsync(db, item, actor, ObjectRights.ChangesWhatItIs(item, o), ct)) return Refuse(403, notOwner);
         if (await ValidateAsync(db, actor, o, item, ct) is { } invalid) return Refuse(400, "invalid_object", invalid);
+        o = await AssetCollision.EnforceAsync(db, o, ct, item);
         var there = BuildRules.ParcelAt(parcels, o.PositionX, o.PositionZ);
         if (there?.Id != here?.Id && BuildRules.CanBuildAt(there, actor, isAdmin, hasBuild) is { } denied) return Refuse(403, denied);
         if (BuildCost.HasScripts(o.ContentJson) && !BuildCost.HasScripts(item.ContentJson) && BuildRules.CanPutScripts(there, actor, isAdmin) is { } noScripts) return Refuse(403, noScripts); // adding the first script
@@ -200,6 +202,7 @@ public static partial class BuildOperations
         {
             var o = requests[i];
             if (await ValidateAsync(db, actor, o, null, ct) is { } invalid) return Refuse(400, "invalid_object", $"{o.Name}: {invalid}");
+            o = await AssetCollision.EnforceAsync(db, o, ct);
             var parcel = BuildRules.ParcelAt(parcels, o.PositionX, o.PositionZ);
             if (BuildRules.CanBuildAt(parcel, actor, isAdmin, hasBuild) is { } denied) return Refuse(403, denied);
             if (BuildCost.HasScripts(o.ContentJson) && BuildRules.CanPutScripts(parcel, actor, isAdmin) is { } noScripts) return Refuse(403, noScripts);

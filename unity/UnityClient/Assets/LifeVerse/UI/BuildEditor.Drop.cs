@@ -1,5 +1,6 @@
 using System;
 using System.Text.Json;
+using LifeVerse.Shared.Building;
 using LifeVerse.Unity.World;
 using UnityEngine;
 
@@ -39,7 +40,7 @@ namespace LifeVerse.Unity.UI
             }
             if (!SurfaceAt(ray, out var point, out var normal)) { Tell("Solte no chão ou num objeto.", true); return DropAction.None; }
             if (item.Category == "packages") { PlacePackage(item.ItemId, text => Tell(text, text.StartsWith("Não", StringComparison.Ordinal) || text.StartsWith("Construção inválida", StringComparison.Ordinal)), point); return action; }
-            var state = BuildCommands.NewState("mesh", point); state.Name = string.IsNullOrWhiteSpace(item.Name) ? "Modelo" : item.Name; state.MaterialJson = "{}";
+            var state = BuildCommands.NewState("mesh", point); state.Name = string.IsNullOrWhiteSpace(item.Name) ? "Modelo" : item.Name; state.MaterialJson = "{}"; state.PhysicsJson = PhysicsRules.ForImport(1f, 1f, 1f, ModelUploadWindow.CollisionShape);
             state.GeometryJson = JsonSerializer.Serialize(new { assetId = item.AssetId.ToString().ToLowerInvariant() });
             var middle = RestingOn(point, normal, Vector3.one); state.PositionX = middle.x; state.PositionY = middle.y; state.PositionZ = middle.z;
             if (!CreateState(state, made => Tell("«" + made.Name + "» colocado.", false))) { Tell("Entre numa ilha para pôr itens no mundo.", true); return DropAction.None; }

@@ -19,6 +19,14 @@ public sealed class ScriptHandler(FakeApi api) : HttpMessageHandler
         if (path.EndsWith("/island-content") && api.ContentJson is { } content) return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent(content) });
         if (path.EndsWith("/island-content")) return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.InternalServerError));
         if (path.EndsWith("/script-state")) { api.ScriptStateWrites.Enqueue(request.Content!.ReadAsStringAsync(cancellationToken).GetAwaiter().GetResult()); return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.NoContent)); }
+        if (path.EndsWith("/physics-rest"))
+        {
+            var text = request.Content!.ReadAsStringAsync(cancellationToken).GetAwaiter().GetResult(); api.RestWrites.Enqueue(text);
+            if (api.RefuseRest) return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.InternalServerError));
+            using var sent = System.Text.Json.JsonDocument.Parse(text);
+            var objects = sent.RootElement.GetProperty("bodies").EnumerateArray().Select(b => new { id = b.GetProperty("id").GetGuid(), revision = 2, positionX = b.GetProperty("x").GetSingle() }).ToArray();
+            return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent(System.Text.Json.JsonSerializer.Serialize(new { saved = objects.Length, refused = Array.Empty<Guid>(), objects })) });
+        }
         return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.NotFound));
     }
 }
@@ -27,6 +35,9 @@ public sealed class FakeApi : IIslandApi
 {
     public volatile string? ContentJson;
     public readonly ConcurrentQueue<string> ScriptStateWrites = new();
+    /// <summary>What the island sent to /physics-rest (where bodies came to rest), and whether the fake API refuses it.</summary>
+    public readonly ConcurrentQueue<string> RestWrites = new();
+    public volatile bool RefuseRest;
     private System.Net.Http.HttpClient? _http;
     public System.Net.Http.HttpClient Http => _http ??= new System.Net.Http.HttpClient(new ScriptHandler(this)) { BaseAddress = new Uri("http://fake/") };
 
@@ -48,10 +59,10 @@ public sealed class FakeApi : IIslandApi
     public string TerrainJson = "{}";
     public TimeSpan ValidationDelay = TimeSpan.Zero;
 
-    public Admission Issue(string name, float spawnX = 0, float spawnZ = 0, int protocol = 11, Guid? avatar = null, float? resumeX = null, float? resumeZ = null, Guid? transfer = null, bool canEdit = false, string appearance = "{}")
+    public Admission Issue(string name, float spawnX = 0, float spawnZ = 0, int protocol = 11, Guid? avatar = null, float? resumeX = null, float? resumeZ = null, Guid? transfer = null, bool canEdit = false, string appearance = "{}", Guid? user = null)
     {
         var token = Guid.NewGuid().ToString("N");
-        var admission = new Admission(Guid.NewGuid(), avatar ?? Guid.NewGuid(), IslandId, Guid.NewGuid(), Guid.NewGuid(), protocol, DateTimeOffset.UtcNow.AddMinutes(5),
+        var admission = new Admission(user ?? Guid.NewGuid(), avatar ?? Guid.NewGuid(), IslandId, Guid.NewGuid(), Guid.NewGuid(), protocol, DateTimeOffset.UtcNow.AddMinutes(5),
             name, appearance, canEdit, spawnX, spawnZ, 256, resumeX, 0, resumeZ, transfer) { };
         Tickets[token] = admission;
         Tokens[admission.UserId] = token;
@@ -170,9 +181,9 @@ public sealed class IslandHarness : IDisposable
     }
 
     /// <summary>Conecta, manda o bilhete e espera a resposta (AuthResult).</summary>
-    public async Task<TestClient> JoinAsync(string name, float x = 0, float z = 0, Guid? avatar = null, bool canEdit = false, string appearance = "{}")
+    public async Task<TestClient> JoinAsync(string name, float x = 0, float z = 0, Guid? avatar = null, bool canEdit = false, string appearance = "{}", Guid? user = null)
     {
-        var admission = Api.Issue(name, x, z, avatar: avatar, canEdit: canEdit, appearance: appearance);
+        var admission = Api.Issue(name, x, z, avatar: avatar, canEdit: canEdit, appearance: appearance, user: user);
         var client = Connect(); client.Admission = admission;
         await PumpAsync(() => client.Wire.IsConnected);
         client.Wire.Send(new AuthenticateMessage(Api.TokenOf(admission), WireProtocol.Version));
@@ -230,7 +241,17 @@ public sealed class FakePhysics : IIslandPhysics
     public void Step(float seconds) => Interlocked.Increment(ref Steps);
     public IReadOnlyList<BodyPose> Poses() { lock (Current) return Current.ToList(); }
     public void Push(float feetX, float feetY, float feetZ, float velocityX, float velocityZ) => Interlocked.Increment(ref Pushes);
-    public bool Apply(Guid id, string action, LifeVerse.Scripting.Vec3 value) => action == "impulse";
+    public readonly List<(string Action, LifeVerse.Scripting.Vec3 Value)> Applied = new();
+    public bool Apply(Guid id, string action, LifeVerse.Scripting.Vec3 value) { lock (Applied) Applied.Add((action, value)); return action == "impulse" || action == "velocity"; }
+    /// <summary>What the hands asked of the body: the last target of each hold, whether it was let go, and whether the fake takes the hold at all.</summary>
+    public readonly List<(Guid Id, LifeVerse.Scripting.Vec3 Target)> Holds = new(); public readonly List<Guid> Releases = new(); public volatile bool RefuseHold;
+    public bool Hold(Guid id, LifeVerse.Scripting.Vec3 target, float maxMass) { if (RefuseHold) return false; lock (Holds) Holds.Add((id, target)); return true; }
+    public void Release(Guid id) { lock (Releases) Releases.Add(id); }
     public LifeVerse.Scripting.Vec3? VelocityOf(Guid id) => null;
+    public readonly List<BodyPose> RestedPoses = new();
+    public void Rested(BodyPose pose) { lock (RestedPoses) RestedPoses.Add(pose); }
+    /// <summary>Where the people were the last time the island told the physics (it does it every pose interval).</summary>
+    public volatile IReadOnlyList<(float X, float Y, float Z)> People = Array.Empty<(float, float, float)>();
+    public void Viewers(IReadOnlyList<(float X, float Y, float Z)> people) => People = people;
     public void Dispose() { }
 }

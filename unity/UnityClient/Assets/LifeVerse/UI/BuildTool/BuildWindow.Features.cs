@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json.Nodes;
@@ -79,7 +79,17 @@ namespace LifeVerse.Unity.UI
             var bounce = _ui.AreaOf("Physics Restitution");
             _mass = new BuildSpinner("Massa (kg)", _ui.Sheet.Of("Physics Restitution").LabelWidth * BuildLayout.Scale, "Massa") { Min = PhysicsRules.MinMass, Max = PhysicsRules.MaxMass, Step = 1f, Format = "0.##" };
             _ui.Put("build-mass", _mass, new Rect(bounce.x, bounce.y - ScrollTop + 38f, bounce.width, bounce.height), page); _mass.Committed += v => { if (!_filling) EditPhysics(p => p with { Mass = v }); }; _mass.Refused += why => Say(why, true);
+            var below = bounce.y - ScrollTop + 38f;
+            Toggle Switch(string name, string label, string tip, float y, Action<bool> change) { var t = UiKit.Check(label, false, v => { if (!_filling) change(v); }); t.tooltip = tip; _ui.Put(name, t, new Rect(bounce.x, below + y, bounce.width, 22f), page); return t; }
+            _kinematic = Switch("build-kinematic", "Cinemático", "Só quem constrói o move; nada o empurra", 32f, v => EditPhysics(p => p with { Kinematic = v, Physical = v || p.Physical }));
+            _gravity = Switch("build-gravity", "Com gravidade", "Desligado, o objeto flutua onde foi deixado", 54f, v => EditPhysics(p => p with { Gravity = v }));
+            _pushable = Switch("build-pushable", "Empurrável", "Desligado, o avatar não o desloca ao encostar", 76f, v => EditPhysics(p => p with { Pushable = v }));
+            _physicsMore = UiKit.Button("Mais…", OpenPhysics); _physicsMore.AddToClassList("bt-btn"); _physicsMore.tooltip = "Arrasto, centro de massa e o desenho do sólido de colisão"; _ui.Put("build-physics-more", _physicsMore, new Rect(bounce.x + 120f, below + 74f, 80f, 27f), page);
         }
+
+        private Toggle _kinematic, _gravity, _pushable; private Button _physicsMore;
+        public Toggle KinematicToggle => _kinematic; public Toggle GravityToggle => _gravity; public Toggle PushableToggle => _pushable;
+        private void OpenPhysics() => Child("build-physics", () => new BuildPhysicsWindow(_c, _b, change => EditPhysics(change)));
 
         public BuildSpinner MassField => _mass;
 
@@ -146,6 +156,8 @@ namespace LifeVerse.Unity.UI
             Number("Physics Friction", Same(all, s => PhysicsRules.Read(s.PhysicsJson).Friction), has); Number("Physics Restitution", Same(all, s => PhysicsRules.Read(s.PhysicsJson).Bounce), has);
             _ui.Spinner("Physics Gravity")?.Blank(); _ui.Spinner("Physics Density")?.Blank();
             _mass.SetEnabled(has); var mass = Same(all, s => PhysicsRules.Read(s.PhysicsJson).Mass); if (has) _mass.Show(mass); else _mass.Blank();
+            foreach (var t in new[] { _kinematic, _gravity, _pushable }) t.SetEnabled(has); _physicsMore.SetEnabled(has);
+            _kinematic.SetValueWithoutNotify(has && physics.All(p => p.Kinematic)); _gravity.SetValueWithoutNotify(has && physics.All(p => p.Gravity)); _pushable.SetValueWithoutNotify(has && physics.All(p => p.Pushable));
         }
 
         private static Color ColourOf(string hex, Color fallback) => !string.IsNullOrEmpty(hex) && ColorUtility.TryParseHtmlString(hex, out var colour) ? colour : fallback;
@@ -199,3 +211,4 @@ namespace LifeVerse.Unity.UI
         }
     }
 }
+

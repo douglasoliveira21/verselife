@@ -6,8 +6,8 @@ using LifeVerse.Shared.Networking;
 
 namespace LifeVerse.IslandServer.Scripts;
 
-/// <summary>An object as the physics simulation needs it: where it is, how big, and its physics settings.</summary>
-public sealed record PhysicsBodyDefinition(Guid Id, string PrimitiveType, Vec3 Position, Vec3 Rotation, Vec3 Scale, string PhysicsJson, bool Blocks);
+/// <summary>An object as the physics simulation needs it: where it is, how big, and its physics settings. Objects linked together share a <paramref name="GroupId"/>; the one with no <paramref name="ParentId"/> is the root.</summary>
+public sealed record PhysicsBodyDefinition(Guid Id, string PrimitiveType, Vec3 Position, Vec3 Rotation, Vec3 Scale, string PhysicsJson, bool Blocks, Guid? GroupId = null, Guid? ParentId = null);
 
 public sealed record SeatObject(System.Numerics.Vector3 Position, System.Numerics.Vector3 Rotation, System.Numerics.Vector3 Scale, string PhysicsJson);
 
@@ -40,7 +40,7 @@ public sealed partial class IslandScripting : IScriptWorld
     /// <summary>Goes up whenever an object is added, changed or removed; the physics simulation looks at it to know when to read the objects again.</summary>
     public int ObjectsVersion { get; private set; }
 
-    public IEnumerable<PhysicsBodyDefinition> Bodies() => _objects.Values.Select(o => new PhysicsBodyDefinition(o.Id, o.PrimitiveType, o.Position, o.Rotation, o.Scale, o.PhysicsJson, ObstacleField.Blocks(o.PhysicsJson, o.PrimitiveType)));
+    public IEnumerable<PhysicsBodyDefinition> Bodies() => _objects.Values.Select(o => new PhysicsBodyDefinition(o.Id, o.PrimitiveType, o.Position, o.Rotation, o.Scale, o.PhysicsJson, ObstacleField.Blocks(o.PhysicsJson, o.PrimitiveType), o.GroupId, o.ParentObjectId));
 
     private void UpdateObstacle(CachedObject o) { ObjectsVersion++; UpdateObstacleCore(o); }
 
@@ -93,6 +93,7 @@ public sealed partial class IslandScripting : IScriptWorld
             foreach (var element in root.GetProperty("objects").EnumerateArray()) { var cached = Parse(element); fresh[cached.Id] = cached; }
             // Objects with a change in flight keep their newer local view until the server answers.
             foreach (var id in _inFlight) if (_objects.TryGetValue(id, out var local)) fresh[id] = local;
+            KeepPendingRest(fresh);   // a body that came to rest and was not saved yet stays where it rested
             // objects the server removed by itself (a temporary one whose time is up, a return by the land) vanish for everybody on the island
             foreach (var gone in _objects.Keys.Where(id => !fresh.ContainsKey(id)).ToList()) { _texts.Remove(gone); _broadcastApplied(JsonSerializer.Serialize(new { operation = "delete", objectId = gone })); }
             var previousOwners = _objects.ToDictionary(pair => pair.Key, pair => pair.Value.OwnerUserId); var previousContents = _objects.ToDictionary(pair => pair.Key, pair => pair.Value.ContentJson);

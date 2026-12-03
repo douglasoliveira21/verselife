@@ -1,4 +1,5 @@
-using LifeVerse.IslandServer.Core;
+﻿using LifeVerse.IslandServer.Core;
+using LifeVerse.Shared.Building;
 using LifeVerse.Shared.Networking;
 using LifeVerse.Shared.Platform;
 using LifeVerse.Shared.Terrain;
@@ -739,6 +740,170 @@ public class IslandServerTests(Xunit.Abstractions.ITestOutputHelper output)
         var late = await island.JoinAsync("Beto"); // quem chega depois recebe as poses atuais
         Assert.True(await island.PumpAsync(() => late.All<BuildOperationAppliedMessage>().Any(m => m.OperationJson.Contains("\"physics\"") && m.OperationJson.Contains(ball.ToString()))));
     }
+    private static async Task<(FakePhysics Physics, IslandHarness Island, Guid Ball, TestClient Ana)> BallOnAnIsland(Action<FakeApi>? api = null)
+    {
+        var physics = new FakePhysics(); var island = new IslandHarness(physics); var ball = Guid.NewGuid();
+        island.Api.ContentJson = FakeApi.Content(ball, "Bola", 5, 5, "", physics: "{\"mode\":\"physical\",\"mass\":2}"); api?.Invoke(island.Api);
+        await island.StartAsync(); var ana = await island.JoinAsync("Ana", 0, 0);
+        lock (physics.Current) physics.Current.Add(new BodyPose(ball, 5, 3, 5, 0, 0, 0, 1, false)); // it is falling
+        return (physics, island, ball, ana);
+    }
+
+    /// <summary>Shakes the ball every 50 ms for <paramref name="ms"/> and tells how many pose messages that gave.</summary>
+    private static async Task<int> PosesWhileShaking(FakePhysics physics, IslandHarness island, TestClient who, Guid ball, float x, int ms)
+    {
+        var before = who.All<BuildOperationAppliedMessage>().Count(m => m.OperationJson.Contains("\"physics\"")); var flip = false;
+        for (var t = 0; t < ms; t += 50) { flip = !flip; lock (physics.Current) physics.Current[0] = new BodyPose(ball, x + (flip ? .3f : 0f), 3, 5, 0, 0, 0, 1, false); await island.PumpForAsync(50); }
+        return who.All<BuildOperationAppliedMessage>().Count(m => m.OperationJson.Contains("\"physics\"")) - before;
+    }
+
+    [Fact]
+    public async Task ABodyFarFromAPersonIsToldToThemLessOftenThanANearOne()
+    {
+        var (physics, island, ball, ana) = await BallOnAnIsland(); using var _ = island;
+        await island.PumpForAsync(300);
+        var near = await PosesWhileShaking(physics, island, ana, ball, 5, 3000);
+        lock (physics.Current) physics.Current[0] = new BodyPose(ball, 300, 3, 5, 0, 0, 0, 1, false); await island.PumpForAsync(1200); // it goes far away (the first pose there is the one that was late)
+        var far = await PosesWhileShaking(physics, island, ana, ball, 300, 3000);
+        Assert.True(near >= 6 && near >= far * 2, $"near {near}, far {far}"); Assert.InRange(far, 1, 4);
+    }
+
+    [Fact]
+    public async Task EachPersonGetsTheRateOfTheirOwnDistanceAndThePhysicsKnowsWhereEveryoneIs()
+    {
+        var (physics, island, ball, ana) = await BallOnAnIsland(); using var _ = island;
+        var beto = await island.JoinAsync("Beto", 150, 150); await island.PumpForAsync(300);
+        Assert.True(await island.PumpAsync(() => physics.People.Count == 2));
+        var anaBefore = ana.All<BuildOperationAppliedMessage>().Count(m => m.OperationJson.Contains("\"physics\"")); var betoBefore = beto.All<BuildOperationAppliedMessage>().Count(m => m.OperationJson.Contains("\"physics\""));
+        var flip = false; for (var t = 0; t < 3000; t += 50) { flip = !flip; lock (physics.Current) physics.Current[0] = new BodyPose(ball, 5 + (flip ? .3f : 0f), 3, 5, 0, 0, 0, 1, false); await island.PumpForAsync(50); }
+        var anaGot = ana.All<BuildOperationAppliedMessage>().Count(m => m.OperationJson.Contains("\"physics\"")) - anaBefore; var betoGot = beto.All<BuildOperationAppliedMessage>().Count(m => m.OperationJson.Contains("\"physics\"")) - betoBefore;
+        Assert.True(anaGot >= betoGot * 2 && betoGot <= 4, $"ana {anaGot}, beto {betoGot}"); Assert.True(betoGot >= 1);
+    }
+
+    [Fact]
+    public async Task ABodyAsleepGoesToEverybodyAtOnceNoMatterTheDistance()
+    {
+        var (physics, island, ball, ana) = await BallOnAnIsland(); using var _ = island;
+        lock (physics.Current) physics.Current[0] = new BodyPose(ball, 140, 3, 5, 0, 0, 0, 1, false); await island.PumpForAsync(1300);
+        lock (physics.Current) physics.Current[0] = new BodyPose(ball, 140, .5f, 5, 0, 0, 0, 1, true);
+        Assert.True(await island.PumpAsync(() => ana.All<BuildOperationAppliedMessage>().Any(m => m.OperationJson.Contains("\"asleep\":true")), 1000));
+    }
+
+    [Fact]
+    public void ThePhysicsDistancesGetFartherAndFartherAndTheBorderHasAMargin()
+    {
+        Assert.Equal(PhysicsLod.NearEvery, PhysicsLod.IntervalAt(10)); Assert.Equal(PhysicsLod.MiddleEvery, PhysicsLod.IntervalAt(70)); Assert.Equal(PhysicsLod.FarEvery, PhysicsLod.IntervalAt(300));
+        Assert.True(PhysicsLod.Simulated(150, true)); Assert.False(PhysicsLod.Simulated(170, true));
+        Assert.False(PhysicsLod.Simulated(150, false)); Assert.True(PhysicsLod.Simulated(130, false)); // frozen at 160, back only inside 140: no flicker on the border
+    }
+
+    [Fact]
+    public async Task ABodyThatFallsAsleepSomewhereIsSavedThereAndNotSavedAgain()
+    {
+        var (physics, island, ball, ana) = await BallOnAnIsland(); using var _ = island;
+        await island.PumpForAsync(700);
+        Assert.Empty(island.Api.RestWrites); // while it moves nothing is saved
+        lock (physics.Current) physics.Current[0] = new BodyPose(ball, 5, .5f, 5, 0, 0, 0, 1, true);
+        Assert.True(await island.PumpAsync(() => !island.Api.RestWrites.IsEmpty, 10000));
+        Assert.True(island.Api.RestWrites.TryPeek(out var text)); using var sent = System.Text.Json.JsonDocument.Parse(text!);
+        var body = Assert.Single(sent.RootElement.GetProperty("bodies").EnumerateArray()); Assert.Equal(ball, body.GetProperty("id").GetGuid()); Assert.Equal(.5f, body.GetProperty("y").GetSingle(), 3); Assert.Equal(5f, body.GetProperty("x").GetSingle(), 3);
+        Assert.True(await island.PumpAsync(() => ana.All<BuildOperationAppliedMessage>().Any(m => m.OperationJson.Contains("\"rest\"") && m.OperationJson.Contains(ball.ToString())))); // the players learn the new revision
+        lock (physics.RestedPoses) Assert.Contains(physics.RestedPoses, p => p.Id == ball && p.Y == .5f); // and the simulation takes it as where the body was put
+        var writes = island.Api.RestWrites.Count; await island.PumpForAsync(1200);
+        Assert.Equal(writes, island.Api.RestWrites.Count); // it stays where it is: nothing more to say
+    }
+
+    [Fact]
+    public async Task APoseTheApiCouldNotTakeIsSentAgainAndASmallShiftIsNotWorthSaving()
+    {
+        var (physics, island, ball, _) = await BallOnAnIsland(api => api.RefuseRest = true); using var _ = island;
+        lock (physics.Current) physics.Current[0] = new BodyPose(ball, 5, .5f, 5, 0, 0, 0, 1, true);
+        Assert.True(await island.PumpAsync(() => !island.Api.RestWrites.IsEmpty, 10000));
+        island.Api.RefuseRest = false; var failed = island.Api.RestWrites.Count;
+        Assert.True(await island.PumpAsync(() => island.Api.RestWrites.Count > failed, 15000)); // the API was down: it is tried again, with the same pose
+        var after = island.Api.RestWrites.Count; lock (physics.Current) physics.Current[0] = new BodyPose(ball, 5.004f, .5f, 5, 0, 0, 0, 1, true); // four millimetres
+        await island.PumpForAsync(1500); Assert.Equal(after, island.Api.RestWrites.Count);
+    }
+
+    [Fact]
+    public async Task WhenTheIslandClosesEveryBodyIsSavedWhereItIsEvenIfItWasStillMoving()
+    {
+        var (physics, island, ball, _) = await BallOnAnIsland(); using var _ = island;
+        lock (physics.Current) physics.Current[0] = new BodyPose(ball, 7, 1.5f, 5, 0, 0, 0, 1, false); // still rolling
+        await island.PumpForAsync(600);
+        Assert.Empty(island.Api.RestWrites);
+        await island.Server.StopAsync();
+        Assert.True(island.Api.RestWrites.TryPeek(out var text)); using var sent = System.Text.Json.JsonDocument.Parse(text!);
+        Assert.Equal(7f, Assert.Single(sent.RootElement.GetProperty("bodies").EnumerateArray()).GetProperty("x").GetSingle(), 3);
+    }
+
+    private static string Hand(string operation, Guid? id = null, float[]? point = null, float[]? direction = null, float speed = 0) =>
+        System.Text.Json.JsonSerializer.Serialize(new { operation, objectId = id, point, direction, speed, expectedRevision = 0 }, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
+
+    private static async Task<(FakePhysics Physics, IslandHarness Island, Guid Ball, Guid Owner)> BallToGrab(float x = 3, float z = 3)
+    {
+        var physics = new FakePhysics(); var island = new IslandHarness(physics); var ball = Guid.NewGuid(); var owner = Guid.NewGuid();
+        island.Api.ContentJson = FakeApi.Content(ball, "Bola", x, z, "", owner, "{\"mode\":\"physical\",\"mass\":2}");
+        await island.StartAsync();
+        lock (physics.Current) physics.Current.Add(new BodyPose(ball, x, .5f, z, 0, 0, 0, 1, false));
+        return (physics, island, ball, owner);
+    }
+
+    private static string? Refusal(TestClient client) => client.Last<BuildOperationRejectedMessage>()?.Code;
+
+    [Fact]
+    public async Task TheOwnerPicksAnObjectUpCarriesItWhereTheyPointWithinReachAndThrowsItAtALimitedSpeed()
+    {
+        var (physics, island, ball, owner) = await BallToGrab(); using var _ = island;
+        var ana = await island.JoinAsync("Ana", 0, 0, user: owner); await island.PumpForAsync(400);
+        ana.Wire.Send(new SubmitBuildOperationMessage(Hand("grab", ball)));
+        Assert.True(await island.PumpAsync(() => { lock (physics.Holds) return physics.Holds.Count > 0; }));
+        ana.Wire.Send(new SubmitBuildOperationMessage(Hand("hold", ball, [100, 50, 100])));
+        Assert.True(await island.PumpAsync(() => { lock (physics.Holds) return physics.Holds.Count > 1; }));
+        LifeVerse.Scripting.Vec3 target; lock (physics.Holds) target = physics.Holds[^1].Target;
+        Assert.True(Math.Sqrt(target.X * target.X + target.Z * target.Z) <= 6.01, $"the hand cannot carry it farther than 6 m: {target}");
+        ana.Wire.Send(new SubmitBuildOperationMessage(Hand("throw", ball, direction: [1, 0, 0], speed: 99)));
+        Assert.True(await island.PumpAsync(() => { lock (physics.Releases) return physics.Releases.Contains(ball); }));
+        (string Action, LifeVerse.Scripting.Vec3 Value) thrown; lock (physics.Applied) thrown = physics.Applied.Last(a => a.Action == "velocity");
+        Assert.Equal(14f, MathF.Sqrt(thrown.Value.X * thrown.Value.X + thrown.Value.Y * thrown.Value.Y + thrown.Value.Z * thrown.Value.Z), 2); Assert.Equal(14f, thrown.Value.X, 2);
+        int holds; lock (physics.Holds) holds = physics.Holds.Count;
+        ana.Wire.Send(new SubmitBuildOperationMessage(Hand("hold", ball, [1, 1, 1]))); await island.PumpForAsync(300);
+        lock (physics.Holds) Assert.Equal(holds, physics.Holds.Count); // let go: a late "hold" does nothing
+    }
+
+    [Fact]
+    public async Task SomebodyElsesObjectTooFarOrTooHeavyOrNotABodyIsNotPickedUp()
+    {
+        var (physics, island, ball, owner) = await BallToGrab(); using var _ = island;
+        var stranger = await island.JoinAsync("Beto", 0, 0); var far = await island.JoinAsync("Ana", 60, 60, user: owner); var near = await island.JoinAsync("Cris", 0, 0, user: owner); await island.PumpForAsync(400);
+        stranger.Wire.Send(new SubmitBuildOperationMessage(Hand("grab", ball))); Assert.True(await island.PumpAsync(() => Refusal(stranger) == "grab_denied"));
+        far.Wire.Send(new SubmitBuildOperationMessage(Hand("grab", ball))); Assert.True(await island.PumpAsync(() => Refusal(far) == "grab_far"));
+        physics.RefuseHold = true; near.Wire.Send(new SubmitBuildOperationMessage(Hand("grab", ball))); Assert.True(await island.PumpAsync(() => Refusal(near) == "grab_heavy"));
+        near.Wire.Send(new SubmitBuildOperationMessage(Hand("grab", Guid.NewGuid()))); Assert.True(await island.PumpAsync(() => Refusal(near) == "grab_denied")); // an object that does not exist
+        lock (physics.Holds) Assert.Empty(physics.Holds);
+    }
+
+    [Fact]
+    public async Task OneHandPerObjectAnIslandEditorMayPickUpWhatIsNotTheirsAndAHandThatGoesQuietLetsGo()
+    {
+        var (physics, island, ball, owner) = await BallToGrab(); using var _ = island;
+        var editor = await island.JoinAsync("Editora", 0, 0, canEdit: true); var ana = await island.JoinAsync("Ana", 0, 0, user: owner); await island.PumpForAsync(400);
+        editor.Wire.Send(new SubmitBuildOperationMessage(Hand("grab", ball))); Assert.True(await island.PumpAsync(() => { lock (physics.Holds) return physics.Holds.Count == 1; })); // not theirs, but they edit the island
+        ana.Wire.Send(new SubmitBuildOperationMessage(Hand("grab", ball))); Assert.True(await island.PumpAsync(() => Refusal(ana) == "grab_taken"));
+        Assert.False(await island.PumpAsync(() => { lock (physics.Releases) return physics.Releases.Count > 0; }, 2000)); // two seconds of silence: still held
+        Assert.True(await island.PumpAsync(() => { lock (physics.Releases) return physics.Releases.Contains(ball); }, 5000)); // past three seconds the island lets go
+        ana.Wire.Send(new SubmitBuildOperationMessage(Hand("grab", ball))); Assert.True(await island.PumpAsync(() => { lock (physics.Holds) return physics.Holds.Count == 2; })); // and the object is free again
+    }
+
+    [Fact]
+    public async Task APersonWhoLeavesLetsGoOfWhatTheyCarry()
+    {
+        var (physics, island, ball, owner) = await BallToGrab(); using var _ = island;
+        var ana = await island.JoinAsync("Ana", 0, 0, user: owner); await island.PumpForAsync(400);
+        ana.Wire.Send(new SubmitBuildOperationMessage(Hand("grab", ball))); Assert.True(await island.PumpAsync(() => { lock (physics.Holds) return physics.Holds.Count == 1; }));
+        ana.Dispose(); Assert.True(await island.PumpAsync(() => { lock (physics.Releases) return physics.Releases.Contains(ball); }, 6000));
+    }
+
     [Fact]
     public async Task AnIslandNobodyJoinsShutsDownByItselfWhenAskedTo()
     {

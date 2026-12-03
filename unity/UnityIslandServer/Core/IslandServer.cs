@@ -235,7 +235,7 @@ public sealed partial class IslandServer : IDisposable
         SynchronizationContext.SetSynchronizationContext(null);   // stopping must not wait for a step that may never come
         _stopping = true; _stopRequested = true;
         _cts.Cancel();
-        try { if (_scripting is not null) await _scripting.ShutdownAsync().ConfigureAwait(false); }
+        try { NoteAllPosesForClosing(); if (_scripting is not null) await _scripting.ShutdownAsync().ConfigureAwait(false); }
         catch (Exception exception) { _log.Write("script_state_flush_failed", new { error = exception.Message }); }
         try { if (_terrainDirty) await SaveWorldAsync(CancellationToken.None).ConfigureAwait(false); }
         catch (Exception exception) { _log.Write("world_snapshot_save_failed", new { error = exception.Message }); }

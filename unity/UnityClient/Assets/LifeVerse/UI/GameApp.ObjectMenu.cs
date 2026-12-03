@@ -25,7 +25,7 @@ namespace LifeVerse.Unity.UI
             string heldBy = null; if (Builder != null) foreach (var part in linkset) if (Builder.HeldByOther(part, out var who)) { heldBy = who; break; }
             var (saleType, price) = BuildEditor.SaleOf(state);
             var facts = new ObjectFacts(Api.UserId, state.OwnerUserId, rights, linkset.Any(part => objects.StateOf(part)?.EditLocked == true), AnyoneCopy(state.PermissionsJson), saleType, price, BuildEditor.PayPriceOf(state),
-                BuildCarried(state).Count, linkset.Count, heldBy, IslandAdmin, Builder != null);   // an administrator of the island may return or delete other people's objects
+                BuildCarried(state).Count, linkset.Count, heldBy, IslandAdmin, Builder != null, PhysicsRules.Read(state.PhysicsJson) is { Physical: true, Kinematic: false, Pushable: true });   // an administrator of the island may return or delete other people's objects
             return (state, linkset, facts);
         }
 
@@ -76,6 +76,7 @@ namespace LifeVerse.Unity.UI
             {
                 case ObjectAction.Touch: TouchObject(id); break;
                 case ObjectAction.Sit: SitOnObject(id, topGame); break;
+                case ObjectAction.Hold: StartHolding(id); break;
                 case ObjectAction.Zoom: ZoomTo(box); break;
                 case ObjectAction.Open: OpenObjectContents(state, BuildCarried(state)); break;
                 case ObjectAction.Buy: if (NeedBuilder()) new PurchaseWindow(Context, Builder, state).Open(); break;

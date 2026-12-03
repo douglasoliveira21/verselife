@@ -3,6 +3,7 @@
     "rootNamespace": "LifeVerse.Unity.World",
     "references": [
         "LifeVerse.Unity.Core",
+        "LifeVerse.Unity.Models",
         "Unity.RenderPipelines.Core.Runtime",
         "Unity.RenderPipelines.HighDefinition.Runtime",
         "glTFast"

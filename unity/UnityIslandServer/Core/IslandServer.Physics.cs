@@ -1,4 +1,5 @@
-using System.Text.Json;
+﻿using System.Text.Json;
+using LifeVerse.Shared.Building;
 using LifeVerse.Shared.Networking;
 
 namespace LifeVerse.IslandServer.Core;
@@ -13,19 +14,31 @@ public sealed partial class IslandServer
     private IIslandPhysics? _physics;
     private int _physicsObjectsVersion = -1;
     private double _physicsCheck, _poseTimer;
-    private readonly Dictionary<Guid, BodyPose> _sentPoses = new();
+    private readonly Dictionary<int, Dictionary<Guid, (BodyPose Pose, double At)>> _sentTo = new();   // per person: the last pose of each body told to them, and when (the rate depends on the distance)
+    private double _physicsClock;
+    private const double RestEvery = 3;
+    private double _restTimer;
+    private IReadOnlyList<BodyPose>? _lastPoses;
+
+    /// <summary>The island is closing: every body goes where it is now (the last poses the simulation gave), asleep or not, so a restart finds the world as it was left.</summary>
+    private void NoteAllPosesForClosing()
+    {
+        if (_scripting is null || _lastPoses is null) return;
+        lock (_tickGate) _scripting.NoteRest(_lastPoses, true);
+    }
 
     /// <summary>The physics of this island. Set it before <see cref="StartAsync"/>; with none, objects never move by themselves.</summary>
     public IIslandPhysics? Physics
     {
         get => _physics;
-        set { _physics = value; _physicsObjectsVersion = -1; _sentPoses.Clear(); }
+        set { _physics = value; _physicsObjectsVersion = -1; _sentTo.Clear(); }
     }
 
     private void TickPhysics(float delta)
     {
         if (_physics is null || _scripting is null) return;
-        _physicsCheck += delta;
+        TickGrabs();
+        _physicsClock += delta; _physicsCheck += delta;
         if (_physicsCheck >= .5)
         {
             _physicsCheck = 0;
@@ -39,19 +52,39 @@ public sealed partial class IslandServer
         _poseTimer += delta;
         if (_poseTimer < PoseInterval) return;
         _poseTimer = 0;
+        _physics.Viewers(_players.Values.Where(x => x.Authenticated).Select(x => (x.State.X, x.State.Y, x.State.Z)).ToList());
         var poses = _physics.Poses();
-        var changed = new List<BodyPose>();
-        foreach (var pose in poses)
+        _lastPoses = poses;
+        foreach (var rested in _scripting.NoteRest(poses, false)) _physics.Rested(rested);   // a body that fell asleep somewhere else is where the object is now
+        _restTimer += PoseInterval;
+        if (_scripting.RestPending && _restTimer >= RestEvery) { _restTimer = 0; _ = _scripting.FlushRestAsync(_cts.Token); }
+        var people = _players.Values.Where(x => x.Authenticated).ToList();
+        var alive = new HashSet<Guid>(poses.Select(p => p.Id));
+        foreach (var gone in _sentTo.Keys.Where(peer => people.All(x => x.PeerId != peer)).ToList()) _sentTo.Remove(gone);
+        foreach (var player in people)
         {
-            if (_sentPoses.TryGetValue(pose.Id, out var sent))
+            if (!_sentTo.TryGetValue(player.PeerId, out var seen)) _sentTo[player.PeerId] = seen = new Dictionary<Guid, (BodyPose, double)>();
+            var changed = new List<BodyPose>();
+            foreach (var pose in poses)
             {
-                if (pose.Asleep && sent.Asleep) continue;
-                if (!pose.Asleep && !sent.Asleep && Moved(sent, pose) < MovedEnough && RotationDelta(sent, pose) < .01f) continue;
+                if (seen.TryGetValue(pose.Id, out var sent))
+                {
+                    if (pose.Asleep && sent.Pose.Asleep) continue;
+                    if (!pose.Asleep && !sent.Pose.Asleep && Moved(sent.Pose, pose) < MovedEnough && RotationDelta(sent.Pose, pose) < .01f) continue;
+                    // falling asleep goes at once (the client must end up where it stopped); a body in motion goes as often as its distance from this person deserves
+                    if (!pose.Asleep && !sent.Pose.Asleep && _physicsClock - sent.At < PhysicsLod.IntervalAt(DistanceTo(player, pose)) - 1e-6) continue;
+                }
+                seen[pose.Id] = (pose, _physicsClock); changed.Add(pose);
             }
-            _sentPoses[pose.Id] = pose; changed.Add(pose);
+            if (seen.Count > poses.Count) foreach (var gone in seen.Keys.Where(id => !alive.Contains(id)).ToList()) seen.Remove(gone);
+            foreach (var message in PoseMessages(changed)) _wire.Send(player.PeerId, new LifeVerse.Wire.BuildOperationAppliedMessage(message));
         }
-        if (_sentPoses.Count > poses.Count) { var alive = new HashSet<Guid>(poses.Select(p => p.Id)); foreach (var gone in _sentPoses.Keys.Where(id => !alive.Contains(id)).ToList()) _sentPoses.Remove(gone); }
-        foreach (var message in PoseMessages(changed)) ToAll(message);
+    }
+
+    private static float DistanceTo(Player player, BodyPose pose)
+    {
+        float dx = player.State.X - pose.X, dy = player.State.Y - pose.Y, dz = player.State.Z - pose.Z;
+        return MathF.Sqrt(dx * dx + dy * dy + dz * dz);
     }
 
     private static float Moved(BodyPose a, BodyPose b) => MathF.Sqrt((a.X - b.X) * (a.X - b.X) + (a.Y - b.Y) * (a.Y - b.Y) + (a.Z - b.Z) * (a.Z - b.Z));
@@ -79,6 +112,8 @@ public sealed partial class IslandServer
     private void SendPhysicsState(int peerId)
     {
         if (_physics is null || _physics.BodyCount == 0) return;
-        foreach (var message in PoseMessages(_physics.Poses())) _wire.Send(peerId, new LifeVerse.Wire.BuildOperationAppliedMessage(message));
+        var all = _physics.Poses(); var seen = _sentTo[peerId] = new Dictionary<Guid, (BodyPose, double)>(); foreach (var pose in all) seen[pose.Id] = (pose, _physicsClock);
+        foreach (var message in PoseMessages(all)) _wire.Send(peerId, new LifeVerse.Wire.BuildOperationAppliedMessage(message));
     }
 }
+

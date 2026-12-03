@@ -13,7 +13,7 @@ public sealed partial class IslandServer
 {
     private sealed record StructureLink(Guid ObjectId, Guid? GroupId, Guid? ParentId, int ExpectedRevision);
     private sealed record BuildCommand(string Operation, Guid? ObjectId, BuildObjectCommand? Object, int ExpectedRevision, Guid[]? ObjectIds = null, LivePose[]? Poses = null, Guid? PackageItemId = null,
-        float OriginX = 0, float OriginY = 0, float OriginZ = 0, StructureLink[]? Links = null, bool? Locked = null, JsonElement? Properties = null);
+        float OriginX = 0, float OriginY = 0, float OriginZ = 0, StructureLink[]? Links = null, bool? Locked = null, JsonElement? Properties = null, float[]? Point = null, float[]? Direction = null, float Speed = 0);
     private sealed record BuildObjectCommand(string PrimitiveType, float PositionX, float PositionY, float PositionZ, float RotationX, float RotationY, float RotationZ, float ScaleX, float ScaleY, float ScaleZ,
         string? MaterialJson, string? PhysicsJson, Guid? GroupId, int ExpectedRevision = 0, string? GeometryJson = null, string? Name = null, string? Description = null, Guid? ParentObjectId = null,
         string? PermissionsJson = null, string? ContentJson = null, float? PivotX = null, float? PivotY = null, float? PivotZ = null);
@@ -21,7 +21,7 @@ public sealed partial class IslandServer
     private static readonly JsonSerializerOptions WebJson = new(JsonSerializerDefaults.Web);
     private readonly EditLocks _locks = new();
     private DateTimeOffset _lastLockSweep = DateTimeOffset.UtcNow;
-    private static readonly string[] BuildOperations = { "create", "update", "delete", "return", "rez", "structure", "protect", "properties", "buy", "lock", "unlock", "live", "take", "take_copy", "duplicate" };
+    private static readonly string[] BuildOperations = { "create", "update", "delete", "return", "rez", "structure", "protect", "properties", "buy", "lock", "unlock", "live", "take", "take_copy", "duplicate", "grab", "hold", "drop", "throw" };
 
     private static bool ValidBuildCommand(BuildObjectCommand c)
     {
@@ -45,6 +45,7 @@ public sealed partial class IslandServer
         if (command is null || Array.IndexOf(BuildOperations, command.Operation) < 0 || (command.Object is not null && !ValidBuildCommand(command.Object)) || (command.ObjectIds?.Length ?? 0) > 500)
         { BuildRejected(actor, "invalid_operation"); return; }
         actor.BuildTimes.Enqueue(now);
+        if (command.Operation is "grab" or "hold" or "drop" or "throw") { HandleGrab(actor, command); return; }   // the hand is the island's own business
         if (command.Operation is "lock" or "unlock") { HandleLock(actor, command, now); return; }
         if (command.Operation == "live")
         {

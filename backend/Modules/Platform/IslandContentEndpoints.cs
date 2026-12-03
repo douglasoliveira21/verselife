@@ -20,6 +20,7 @@ public static class IslandContentEndpoints
     {
         endpoints.MapGet("/api/v1/platform/servers/{instanceId:guid}/island-content", ContentAsync).WithTags("Platform");
         endpoints.MapPut("/api/v1/platform/servers/{instanceId:guid}/script-state", SaveStateAsync).WithTags("Platform");
+        endpoints.MapPhysicsRestEndpoints();
         endpoints.MapPut("/api/v1/platform/servers/{instanceId:guid}/script-runtime", Scripting.ScriptingEndpoints.SaveRuntimeAsync).WithTags("Platform");
         endpoints.MapPost("/api/v1/platform/servers/{instanceId:guid}/script-http", Scripting.ScriptingEndpoints.ScriptHttpAsync).WithTags("Platform");
         endpoints.MapPost("/api/v1/platform/servers/{instanceId:guid}/script-payment", Scripting.ScriptingEndpoints.ScriptPaymentAsync).WithTags("Platform");
@@ -41,6 +42,14 @@ public static class IslandContentEndpoints
                 x.PositionX, x.PositionY, x.PositionZ, x.RotationX, x.RotationY, x.RotationZ, x.ScaleX, x.ScaleY, x.ScaleZ,
                 x.MaterialJson, x.GeometryJson, x.PhysicsJson, x.ContentJson, x.Revision
             }).ToListAsync(ct);
+        // an imported model brings the collision shape worked out when it was sent: the island server has no model to look at
+        var modelIds = objects.Select(o => Assets.AssetCollision.AssetOf(o.PrimitiveType, o.GeometryJson)).Where(id => id.HasValue).Select(id => id!.Value).Distinct().ToList();
+        var shapes = modelIds.Count == 0 ? new Dictionary<Guid, string?>() : await db.Assets.AsNoTracking().Where(a => modelIds.Contains(a.Id) && a.CollisionJson != null).ToDictionaryAsync(a => a.Id, a => a.CollisionJson, ct);
+        var content = objects.Select(x => new
+        {
+            x.Id, x.OwnerUserId, x.CreatorUserId, x.GroupId, x.ParentObjectId, x.Name, x.PrimitiveType, x.PositionX, x.PositionY, x.PositionZ, x.RotationX, x.RotationY, x.RotationZ, x.ScaleX, x.ScaleY, x.ScaleZ,
+            x.MaterialJson, x.GeometryJson, PhysicsJson = Assets.AssetCollision.AssetOf(x.PrimitiveType, x.GeometryJson) is { } model && shapes.TryGetValue(model, out var shape) ? Assets.AssetCollision.Merge(x.PhysicsJson, shape) : x.PhysicsJson, x.ContentJson, x.Revision
+        }).ToList();
         var scripts = await db.ObjectScripts.AsNoTracking()
             .Where(script => (script.Status == "active" || script.Status == "paused") && db.BuildObjects.Any(o => o.Id == script.ObjectId && o.IslandId == server.IslandId && o.DeletedAt == null))
             .Select(script => new { script.Id, script.ObjectId, script.OwnerUserId, script.Name, script.Source, script.Version, script.InstructionBudget, paused = script.Status == "paused" })
@@ -51,7 +60,7 @@ public static class IslandContentEndpoints
         var grants = await db.ScriptGrants.AsNoTracking().Where(x => scriptIds.Contains(x.ScriptId)).Select(x => new { x.ScriptId, x.SubjectId, x.Permission }).ToListAsync(ct);
         var revoked = await db.ScriptGrantRevocations.AsNoTracking().Where(x => scriptIds.Contains(x.ScriptId)).Select(x => new { x.ScriptId, x.SubjectId, x.Permission }).ToListAsync(ct);
         var islandName = await db.Islands.AsNoTracking().Where(x => x.Id == server.IslandId).Select(x => x.Name).SingleOrDefaultAsync(ct) ?? "Ilha";
-        return Results.Ok(new { islandId = server.IslandId, islandName, objects, scripts, state, grants, revoked });
+        return Results.Ok(new { islandId = server.IslandId, islandName, objects = content, scripts, state, grants, revoked });
     }
 
     /// The vehicles that belong on this island; the island server simulates them and adds new ones as they appear.
