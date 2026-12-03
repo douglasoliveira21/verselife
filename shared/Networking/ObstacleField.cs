@@ -25,6 +25,14 @@ public sealed class ObstacleField
     public const float StepUp = .4f;       // the highest ledge walked onto without jumping
     public const float CrouchHeight = 1.15f;
     private const float HeadRadius = .3f;  // narrower than the body, so a wall one stands against is not taken for a ceiling
+    private const float ThinnestBody = .25f;  // the least the body narrows to against a hollow model (see VoxelSlack)
+
+    /// <summary>
+    /// Cubes stand proud of the surface they came from by half a cube on average (a doorway loses that on each side, a floor gains it in height). Walking on a
+    /// hollow model gives that back: the body is that much narrower and steps that much higher, so a door that fits the avatar still lets it in.
+    /// </summary>
+    private static float VoxelSlack(in Obstacle o) => MathF.Min(MathF.Min(o.Half.X, o.Half.Z) / o.Voxels!.Size, Radius - ThinnestBody);
+    private static float StepOnto(in Obstacle o) => o.Shape == ObstacleShape.Voxels ? StepUp + VoxelSlack(o) : StepUp;
 
     private readonly Dictionary<Guid, Obstacle> _items = [];
     public int Count => _items.Count;
@@ -122,7 +130,7 @@ public sealed class ObstacleField
                 {
                     var center = new Vector3(state.X, state.Y + offset, state.Z);
                     if (!Contact(obstacle, center, Radius, out var normal, out var depth, out var contactHeight)) continue;
-                    if (contactHeight <= state.Y + StepUp) continue; // a ledge to step onto, not a wall
+                    if (contactHeight <= state.Y + StepOnto(obstacle)) continue; // a ledge to step onto, not a wall
                     state.X += normal.X * depth; state.Z += normal.Z * depth;
                     if (normal.Y < -.3f) { state.Y += normal.Y * depth; if (state.VelocityY > 0) state.VelocityY = 0; } // a ceiling
                     var into = state.VelocityX * normal.X + state.VelocityZ * normal.Z;
@@ -142,7 +150,7 @@ public sealed class ObstacleField
         {
             var dx = x - obstacle.Center.X; var dz = z - obstacle.Center.Z; var reach = obstacle.Reach + Radius + 1f;
             if (dx * dx + dz * dz > reach * reach) continue;
-            foreach (var offset in offsets) if (Contact(obstacle, new Vector3(x, feetY + offset, z), HeadRadius, out _, out _, out var contactHeight) && contactHeight > feetY + StepUp) return false;
+            foreach (var offset in offsets) if (Contact(obstacle, new Vector3(x, feetY + offset, z), HeadRadius, out _, out _, out var contactHeight) && contactHeight > feetY + StepOnto(obstacle)) return false;
         }
         return true;
     }
@@ -168,6 +176,7 @@ public sealed class ObstacleField
             case ObstacleShape.Voxels:
             {
                 var voxels = o.Voxels!; var n = voxels.Size; var cell = o.Half * 2f / n;
+                radius = MathF.Max(ThinnestBody, radius - VoxelSlack(o));
                 var low = local - new Vector3(radius) + o.Half; var high = local + new Vector3(radius) + o.Half;
                 int x0 = Math.Max(0, (int)MathF.Floor(low.X / cell.X)), y0 = Math.Max(0, (int)MathF.Floor(low.Y / cell.Y)), z0 = Math.Max(0, (int)MathF.Floor(low.Z / cell.Z));
                 int x1 = Math.Min(n - 1, (int)MathF.Floor(high.X / cell.X)), y1 = Math.Min(n - 1, (int)MathF.Floor(high.Y / cell.Y)), z1 = Math.Min(n - 1, (int)MathF.Floor(high.Z / cell.Z));
@@ -265,7 +274,7 @@ public sealed class ObstacleField
                 {
                     if (!voxels[gx, gy, gz]) continue;
                     var cubeTop = o.Center.Y + Vector3.Transform(new Vector3(local.X, -o.Half.Y + (gy + 1) * cell.Y, local.Z), o.Rotation).Y;
-                    if (cubeTop <= feetY + StepUp) { if (cubeTop > best) best = cubeTop; break; }
+                    if (cubeTop <= feetY + StepOnto(o)) { if (cubeTop > best) best = cubeTop; break; }
                 }
                 continue;
             }

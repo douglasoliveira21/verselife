@@ -86,6 +86,52 @@ public sealed class CollisionVoxelsTests
         var north = Walk(field, 0, 0, 420, 0, 1); Assert.True(north.Z < 4.6f, $"inside, the far wall stops it (z {north.Z})");
     }
 
+    /// <summary>The triangles of a 10 m house in metres turned into the model's cube: thick walls, a door of a given width at a given place in the west wall, a floor of a given thickness.</summary>
+    private static List<(Vector3, Vector3, Vector3)> Built(float door, float doorAt, float floor)
+    {
+        var list = new List<(Vector3, Vector3, Vector3)>(); const float height = 3.2f;
+        void Box(float x0, float y0, float z0, float x1, float y1, float z1)
+        {
+            Vector3 P(float x, float y, float z) => new Vector3(x, y - height / 2f, z) / 10f;
+            Quad(list, P(x0, y0, z0), P(x1, y0, z0), P(x1, y1, z0), P(x0, y1, z0)); Quad(list, P(x0, y0, z1), P(x1, y0, z1), P(x1, y1, z1), P(x0, y1, z1));
+            Quad(list, P(x0, y0, z0), P(x0, y1, z0), P(x0, y1, z1), P(x0, y0, z1)); Quad(list, P(x1, y0, z0), P(x1, y1, z0), P(x1, y1, z1), P(x1, y0, z1));
+            Quad(list, P(x0, y0, z0), P(x1, y0, z0), P(x1, y0, z1), P(x0, y0, z1)); Quad(list, P(x0, y1, z0), P(x1, y1, z0), P(x1, y1, z1), P(x0, y1, z1));
+        }
+        float a = doorAt - door / 2f, b = doorAt + door / 2f;
+        Box(-5, 0, -4, 5, floor, 4); Box(-5, 3, -4, 5, height, 4); Box(4.75f, floor, -4, 5, 3, 4); Box(-5, floor, 3.75f, 5, 3, 4); Box(-5, floor, -4, 5, 3, -3.75f);
+        Box(-5, floor, -4, -4.75f, 3, a); Box(-5, floor, b, -4.75f, 3, 4); Box(-5, floor + 2.3f, a, -4.75f, 3, b);
+        return list;
+    }
+
+    /// <summary>A door of ordinary width lets the avatar in wherever it falls on the grid of cubes, and the wall beside it still holds.</summary>
+    [Theory]
+    [InlineData(1.15f, .2f)]
+    [InlineData(1.3f, .1f)]
+    [InlineData(1.5f, .3f)]
+    public void OrdinaryDoorsAndFloorsLetTheAvatarInWhereverTheyFallOnTheGrid(float door, float floor)
+    {
+        for (var i = 0; i < 12; i++)
+        {
+            var at = -1.9f + i * .019f;
+            var voxels = CollisionVoxels.Of(Built(door, at, floor))!;
+            var field = new ObstacleField(); field.Set(Guid.NewGuid(), ObstacleField.For("mesh", Physics(voxels), new Vector3(0, 1.6f, 0), Vector3.Zero, new Vector3(10, 10, 10)));
+            var inside = Walk(field, -9, at, 220); Assert.True(inside.X > -3.5f, $"door {door} floor {floor} at {at}: stopped at x {inside.X} y {inside.Y}");
+            var beside = Walk(field, -9, at + 3, 300); Assert.True(beside.X < -5f, $"door {door} at {at}: through the wall to x {beside.X}");
+            var back = Walk(field, 9, at, 300, -1); Assert.True(back.X > 5f, $"the far wall holds (x {back.X})");
+        }
+    }
+
+    /// <summary>A detailed model's shape is bigger than the 32 KB the sender's own settings may take: moving or editing it must not be refused for that.</summary>
+    [Fact]
+    public void ABigHollowShapeDoesNotCountAgainstTheSizeOfTheSettings()
+    {
+        const int n = 48; var cells = new bool[n * n * n];
+        for (var column = 0; column < 600; column++) for (var y = 0; y < n; y += 2) cells[column * n + y] = true;
+        var physics = Physics(new CollisionVoxels(n, cells));
+        Assert.True(physics.Length > 32768, $"{physics.Length}");
+        Assert.Null(LifeVerse.Api.Modules.Worlds.BuildEndpoints.ValidateObject(new LifeVerse.Api.Modules.Worlds.BuildObjectRequest("mesh", 0, 0, 0, 0, 0, 0, 1, 1, 1, "{}", physics, null)));
+    }
+
     [Fact]
     public void ThePlainShapeIsKeptForABodyThatMovesAndWhenNoVoxelsCame()
     {

@@ -16,7 +16,16 @@ Importar de novo o arquivo (o mesmo arquivo serve: a forma é atualizada no mesm
 - API: `CollisionVoxelsTests` (5): a sala é casca, a porta é um buraco, ida e volta do texto e texto corrompido recusado, validação, avatar entra pela porta de uma casa de 10 m e é parado pelas paredes. Todos passam.
 - Unity: cenário 15 do autoteste PhysX (bola solta dentro de uma casa oca fica dentro, não em cima do telhado). EditMode 388 de 389 (1 ignorado). Ilha 84.
 
+## Teste de importação com arquivo .glb (3/12/2026)
+`Tests/EditMode/HollowImportTests.cs` gera uma casa de 10 x 3,2 x 8 m (8 blocos, porta descentrada na parede oeste), lê pelo mesmo caminho do envio e anda com o movimento da ilha.
+- Passou: entra pela porta (1,15 m e 1,4 m), não entra pelo lado espelhado, as quatro paredes seguram por fora e por dentro, sai pela porta.
+- Passou: o desenho do glTFast fica no mesmo lugar da colisão (nenhum eixo espelhado).
+- Achado e corrigido: porta de 1,0 m a 1,3 m podia travar (os cubinhos engrossam o vão). Contra voxels o corpo do avatar agora estreita meio cubinho (mínimo 25 cm de raio) e o degrau sobe meio cubinho. Porta de 1,0 m continua não garantida numa casa de 10 m (o avatar tem 90 cm de largura).
+- Achado e corrigido: a API recusava mover/editar um objeto cuja forma passasse de 32 KB; a forma não conta mais nesse limite (teto total 96 KB; a mensagem de rede aceita 64 KB).
+- Resultado: API 2855 + 1 teste novo, ilha 84, Unity EditMode completo e os 5 testes novos passando.
+- Não testado: casa de um arquivo feito por terceiros, casa girada, jogo na tela.
+
 ## Limites e não verificado
 - Resolução: o cubinho é 1/48 do lado maior (casa de 10 m: 21 cm). O piso pode parecer até uma espessura de cubinho acima do visual, e frestas e paredes finas menores que isso viram um cubinho inteiro.
-- Testado com uma sala de triângulos montada nos testes, **não com uma casa real importada** nem com o jogo na tela; a orientação do modelo (eixo z) segue o que a Fase 1 já fazia e não foi conferida visualmente.
+- Modelo de até 6 m, e **qualquer modelo arrastado do inventário**, nasce físico: a forma oca é ignorada até o objeto ser posto como estático.
 - Para valer em produção: implantar a API, o servidor de ilha Unity novo e a versão nova do jogo.
