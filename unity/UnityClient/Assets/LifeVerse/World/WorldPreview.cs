@@ -50,6 +50,15 @@ namespace LifeVerse.Unity.World
             var terrain = new GameObject("Terrain").AddComponent<TerrainView>(); terrain.Apply(map);
             var ocean = new GameObject("Ocean").AddComponent<OceanView>(); ocean.Camera = camera; ocean.SeaLevel = map.SeaLevel;
             var environment = new GameObject("Environment").AddComponent<IslandEnvironment>(); environment.Initialize(camera, map.SeaLevel); environment.DayNightCycle = false;
+            environment.SetEffects(true, false, true, true, true, "medium", false, 4, "high");   // the picture of the game's default preset (Alto), so the preview looks like the game
+            // a few plain shapes standing on the ground, so the light, the shadows and the ambient occlusion can be judged on something other than the terrain
+            void Prop(PrimitiveType type, float x, float z, Vector3 size, Color colour)
+            {
+                var o = GameObject.CreatePrimitive(type); var ground = map.SampleHeight(x, z); o.transform.position = GameSpace.ToUnity(new Vector3(x, ground + size.y / 2f, z)); o.transform.localScale = size;
+                var r = o.GetComponent<Renderer>(); var proto = Resources.Load<Material>("LifeVerse/ObjectMaterial"); var m = new Material(proto != null ? proto : r.sharedMaterial); m.SetColor("_BaseColor", colour); r.sharedMaterial = m;   // the material the objects of the game use (the default one is not in the build)
+            }
+            Prop(PrimitiveType.Cube, -2f, -28f, new Vector3(2f, 2f, 2f), new Color(.82f, .78f, .7f)); Prop(PrimitiveType.Sphere, 2.5f, -26f, Vector3.one * 1.4f, new Color(.85f, .3f, .25f));
+            Prop(PrimitiveType.Cylinder, -5.5f, -24f, new Vector3(.7f, 3f, .7f), new Color(.9f, .9f, .88f)); Prop(PrimitiveType.Cube, 5f, -22f, new Vector3(4f, 1.2f, 1.2f), new Color(.35f, .45f, .7f));
 
             var views = new (string Name, Vector3 Position, Vector3 Target, float Hour, string Weather)[]
             {
@@ -62,6 +71,9 @@ namespace LifeVerse.Unity.World
                 ("rain", new Vector3(-60, 6f, -60), new Vector3(10, 8f, 10), 13f, "rain"),
                 ("beach", new Vector3(0, 2.5f, -150), new Vector3(0, 1f, -90), 15f, "clear"),
                 ("ground", new Vector3(-10, 1.7f, -40), new Vector3(15, 6f, 10), 11f, "clear"),
+                ("props-noon", new Vector3(-3, 2.6f, -38), new Vector3(0, 1f, -25), 13f, "clear"),
+                ("props-golden", new Vector3(-3, 2.6f, -38), new Vector3(0, 1f, -25), 17.6f, "clear"),
+                ("props-night", new Vector3(-3, 2.6f, -38), new Vector3(0, 1f, -25), 22f, "clear"),
             };
             foreach (var view in views)
             {
@@ -72,7 +84,7 @@ namespace LifeVerse.Unity.World
                 if (File.Exists(path)) File.Delete(path);
                 if (target != null) Save(target, path); else ScreenCapture.CaptureScreenshot(path);
                 var waited = 0; while (!File.Exists(path) && waited++ < 120) yield return null;
-                Console.WriteLine($"event=world_preview day={environment.DayFactor:F3} sunLux={environment.Sun.GetComponent<HDAdditionalLightData>().intensity:F2} sunPitch={environment.Sun.transform.eulerAngles.x:F0} view={view.Name} file={path} saved={File.Exists(path)}");
+                Console.WriteLine($"event=world_preview sunColour={environment.SunColour} day={environment.DayFactor:F3} sunLux={environment.Sun.GetComponent<HDAdditionalLightData>().intensity:F2} sunPitch={environment.Sun.transform.eulerAngles.x:F0} view={view.Name} file={path} saved={File.Exists(path)}");
                 for (var i = 0; i < 5; i++) yield return null;
             }
             Console.WriteLine("event=world_preview result=done"); CheckRun.Quit(0);

@@ -107,6 +107,10 @@ namespace LifeVerse.Unity.Tests.EditMode
             Assert.AreEqual(IslandEnvironment.NoonLux, noonLux, 1f); Assert.AreEqual(noonLux, stormLux, 1f, "as in Godot, a storm does not dim the sun");
             Assert.AreEqual(IslandEnvironment.FogDensityOf("storm"), environment.FogDensity, 1e-5f, "its fog greys the island"); Assert.AreEqual(1f, environment.SkyCover, 1e-3f, "and covers the sky"); Assert.IsTrue(environment.WeatherFogShown);
             environment.Weather = "clear"; environment.Apply(1f); Assert.AreEqual(0f, environment.FogDensity); Assert.AreEqual(0f, environment.SkyCover); Assert.IsFalse(environment.WeatherFogShown);
+            var noon = environment.SunColour; Assert.Greater(noon.b, .8f * noon.r, "by day the sun is a soft white");
+            environment.Hour = 17.9f; environment.Apply(1f); var goldenLux = environment.Sun.GetComponent<UnityEngine.Rendering.HighDefinition.HDAdditionalLightData>().intensity;
+            Assert.Greater(goldenLux, .3f * IslandEnvironment.NoonLux, "the golden hour still lights the island"); Assert.Greater(environment.SunColour.r, 1.5f * environment.SunColour.b, "and its light is warm");
+            environment.Hour = 22f; environment.Apply(1f); Assert.Less(environment.Sun.GetComponent<UnityEngine.Rendering.HighDefinition.HDAdditionalLightData>().intensity, 1f, "at night the sun is out");
         }
 
         [Test]

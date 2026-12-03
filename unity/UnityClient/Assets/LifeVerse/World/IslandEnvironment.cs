@@ -13,9 +13,21 @@ namespace LifeVerse.Unity.World
     {
         public const float BlendSeconds = 3f;
         /// <summary>The light levels of the Godot client in HDRP units. At the fixed exposure of the world (EV 13.5) a radiance of <see cref="ExposureNits"/> is white (1), so Godot's sun of energy 1.1 is this many lux.</summary>
-        public const float ExposureNits = 13904f, SunEnergy = 1.1f, NoonLux = SunEnergy * Mathf.PI * ExposureNits, MoonLux = 1900f;
-        /// <summary>Godot's ambient light: the sky times 0.75 by day and 0.18 by night.</summary>
-        public const float AmbientDay = .75f, AmbientNight = .18f;
+        public const float ExposureNits = 13904f, SunEnergy = 1.1f, NoonLux = SunEnergy * Mathf.PI * ExposureNits, MoonLux = 4200f;
+        /// <summary>
+        /// The light of the sky around: a little less by day than the Godot client's 0.75, so the sun shapes hills, walls and faces instead of everything looking flat; and a little more
+        /// by night (with a stronger moon), so a moonlit island can be seen instead of turning black.
+        /// </summary>
+        public const float AmbientDay = .58f, AmbientNight = .26f;
+        /// <summary>
+        /// The colour of the sunlight by how high the sun is: warm gold near the horizon (about 2700 K), a soft warm white by day (about 5800 K). In kelvin; also used by the checks.
+        /// </summary>
+        public static float SunKelvin(float elevation) => Mathf.Lerp(2700f, 5800f, Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(-.02f, .45f, elevation)));
+        /// <summary>
+        /// How strong the sunlight is, 0 to 1, by the light of the day and how high the sun is: as the day, but a sun just over the horizon keeps part of its strength (the golden
+        /// hour), so sunrise and sunset light the island warmly instead of leaving it dark.
+        /// </summary>
+        public static float SunStrength(float day, float elevation) => Mathf.Max(day, .5f * Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(-.05f, .05f, elevation)) * (1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(.15f, .4f, elevation))));
 
         public bool DayNightCycle = true;
         public float TimeScale = .02f;
@@ -91,6 +103,7 @@ namespace LifeVerse.Unity.World
             Create(); ShadowsOn = on; _sunData.EnableShadows(on); if (_shadowSettings != null && distance > 0f) _shadowSettings.maxShadowDistance.value = distance;
         }
         public bool ShadowsOn { get; private set; } = true;
+        private ContactShadows _contact;
         private Tonemapping _tonemapping, _underTonemap; private float _underDay = 1f; private Bloom _bloom; private IndirectLightingController _indirect; private float _contrast = 1.06f, _saturation = 1.1f; private ScreenSpaceAmbientOcclusion _ao; private ScreenSpaceReflection _ssr;
 
         /// <summary>The effects of the picture chosen in Configurações › Gráficos: fog (and its volumetric light), glow, the colour treatment, ambient occlusion, reflections, and the shadows' bands and sharpness.</summary>
@@ -98,7 +111,7 @@ namespace LifeVerse.Unity.World
         {
             Create(); Effects = (fog, volumetric, glow, colour, ambientOcclusion, reflections, cascades, shadowQuality);
             _fog.active = fog; _fog.enableVolumetricFog.Override(fog && volumetric); _bloom.active = glow; ApplyTonemap();
-            _ao.active = ambientOcclusion; var (intensity, radius) = occlusionQuality switch { "low" => (.45f, .8f), "high" => (.8f, 1.6f), "ultra" => (.9f, 2f), _ => (.6f, 1.2f) }; _ao.intensity.value = intensity; _ao.radius.value = radius;
+            _ao.active = ambientOcclusion; if (_contact != null) _contact.enable.value = ambientOcclusion;   // the small contact shadows come with ambient occlusion (off on the lightest pictures) var (intensity, radius) = occlusionQuality switch { "low" => (.45f, .8f), "high" => (.8f, 1.6f), "ultra" => (.9f, 2f), _ => (.6f, 1.2f) }; _ao.intensity.value = intensity; _ao.radius.value = radius;
             _ssr.enabled.value = reflections; _shadowSettings.cascadeShadowSplitCount.Override(Mathf.Clamp(cascades, 1, 4));
             _sunData.SetShadowResolution(shadowQuality switch { "hard" or "low" => 512, "medium" => 1024, "ultra" => 4096, _ => 2048 });
         }
@@ -167,6 +180,7 @@ namespace LifeVerse.Unity.World
             _sun = sunObject.AddComponent<Light>(); _sun.type = LightType.Directional; _sun.shadows = LightShadows.Soft;
             _sunData = sunObject.AddComponent<HDAdditionalLightData>(); _sunData.SetIntensity(NoonLux, LightUnit.Lux);
             _sunData.EnableShadows(true);
+            _sunData.useContactShadow.useOverride = true; _sunData.useContactShadow.@override = true;   // the small shadows a shadow map misses: feet on the ground, a cup on a table, folds of clothes
             var moonObject = new GameObject("Moon"); moonObject.transform.SetParent(transform, false);
             _moon = moonObject.AddComponent<Light>(); _moon.type = LightType.Directional; _moon.color = new Color(.62f, .72f, 1f); _moon.shadows = LightShadows.None;
             _moonData = moonObject.AddComponent<HDAdditionalLightData>(); _moonData.SetIntensity(0f, LightUnit.Lux);
@@ -188,6 +202,8 @@ namespace LifeVerse.Unity.World
             _ssr = _profile.Add<ScreenSpaceReflection>(); _ssr.enabled.Override(false);
             var bloom = _bloom = _profile.Add<Bloom>(); bloom.intensity.Override(.2f); bloom.threshold.Override(1f); bloom.scatter.Override(.65f); // the sun disc and bright lamps glow
             _shadowSettings = _profile.Add<HDShadowSettings>(); _shadowSettings.maxShadowDistance.Override(120f);
+            _contact = _profile.Add<ContactShadows>(); _contact.enable.Override(true); _contact.length.Override(.12f); _contact.opacity.Override(.85f); _contact.maxDistance.Override(40f); _contact.fadeDistance.Override(10f);
+            var micro = _profile.Add<MicroShadowing>(); micro.enable.Override(true); micro.opacity.Override(.8f);   // the bumps of a texture shade themselves a little
             _volume = new GameObject("World Volume").AddComponent<Volume>(); _volume.transform.SetParent(transform, false); _volume.isGlobal = true; _volume.sharedProfile = _profile; _volume.priority = 0;
 
             // under the water: the blue the Godot client lays over the screen, as part of the last step of the picture, switched on as the camera goes below the sea
@@ -198,6 +214,8 @@ namespace LifeVerse.Unity.World
 
         /// <summary>How visible the sun's disc is in the sky, 0 to 1: gone below the horizon and behind the fog of the weather.</summary>
         public float SunDiscVisibility { get; private set; }
+        /// <summary>The colour of the sunlight now (for the checks and the preview).</summary>
+        public Color SunColour { get; private set; } = Color.white;
 
         private CustomPassVolume _fogPass; private Material _fogMaterial;
         private static readonly int FogColourId = Shader.PropertyToID("_IslandFogColour"), FogShapeId = Shader.PropertyToID("_IslandFogShape");
@@ -262,7 +280,8 @@ namespace LifeVerse.Unity.World
             var weather = WeatherShown;
             // the sun stays on (the sky is lit by it) and fades with the day; at night a faint bluish moon lights the ground from the opposite side. As in Godot, the weather does not dim it: its fog does the greying
             // never exactly zero: with a dead sun the HDRP sky falls back to a default daylight sun and the whole night turns white
-            var sunLux = Mathf.Max(NoonLux * day * LightShown, .05f); _sunData.SetIntensity(sunLux, LightUnit.Lux);
+            var sunLux = Mathf.Max(NoonLux * SunStrength(day, elevation) * LightShown, .05f); _sunData.SetIntensity(sunLux, LightUnit.Lux);
+            _sun.useColorTemperature = false; _sun.color = Mathf.CorrelatedColorTemperatureToRGB(SunKelvin(elevation)); SunColour = _sun.color;
             _moon.transform.rotation = Quaternion.LookRotation(-_sun.transform.forward); _moonData.SetIntensity(MoonLux * (1f - day) * LightShown, LightUnit.Lux);
             _exposure.fixedExposure.value = 13.5f; // a daylight camera at all hours: the night is dark because its light and its sky are dark, not because the camera opens up
             // the fog of the weather (and what a parcel adds), reached gradually; it covers the sky as it comes
