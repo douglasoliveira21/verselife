@@ -34,6 +34,9 @@ public sealed class ObstacleField
     private static float VoxelSlack(in Obstacle o) => MathF.Min(MathF.Min(o.Half.X, o.Half.Z) / o.Voxels!.Size, Radius - ThinnestBody);
     private static float StepOnto(in Obstacle o) => o.Shape == ObstacleShape.Voxels ? StepUp + VoxelSlack(o) : StepUp;
 
+    // how much of a cube, from its bottom, is solid: up to the surface in the top cube of a run (a floor is where it was modelled, not up to a cube higher), never so thin it lets a body through
+    private static float SolidPart(CollisionVoxels voxels, int x, int y, int z) => MathF.Max(.1f, voxels.Top(x, y, z));
+
     private readonly Dictionary<Guid, Obstacle> _items = [];
     public int Count => _items.Count;
 
@@ -62,7 +65,7 @@ public sealed class ObstacleField
     {
         if (physics.ValueKind != JsonValueKind.Object || !physics.TryGetProperty("geometry", out var geometry) || geometry.ValueKind != JsonValueKind.Object || !geometry.TryGetProperty("voxels", out var cubes) || cubes.ValueKind != JsonValueKind.Object) return null;
         if (physics.TryGetProperty("mode", out var mode) && mode.ValueKind == JsonValueKind.String && mode.GetString() is "physical" or "kinematic") return null;
-        return cubes.TryGetProperty("n", out var n) && n.TryGetInt32(out var size) && cubes.TryGetProperty("d", out var data) && data.ValueKind == JsonValueKind.String ? CollisionVoxels.Cached(size, data.GetString()) : null;
+        return cubes.TryGetProperty("n", out var n) && n.TryGetInt32(out var size) && cubes.TryGetProperty("d", out var data) && data.ValueKind == JsonValueKind.String ? CollisionVoxels.Cached(size, data.GetString(), cubes.TryGetProperty("t", out var tops) && tops.ValueKind == JsonValueKind.String ? tops.GetString() : null) : null;
     }
 
     /// <summary>The shape standing in for an object: its hollow voxels when it is an imported model that brought them and stays put, else the simple shape of its kind.</summary>
@@ -186,7 +189,7 @@ public sealed class ObstacleField
                         for (var y = y0; y <= y1; y++)
                         {
                             if (!voxels[x, y, z]) continue;
-                            var lo = new Vector3(x * cell.X, y * cell.Y, z * cell.Z) - o.Half; var hi = lo + cell;
+                            var lo = new Vector3(x * cell.X, y * cell.Y, z * cell.Z) - o.Half; var hi = lo + cell; hi.Y = lo.Y + cell.Y * SolidPart(voxels, x, y, z);
                             var near = Vector3.Clamp(local, lo, hi); var delta = local - near; var distance = delta.Length();
                             if (distance >= radius) continue;
                             Vector3 direction, point = near; float pen;
@@ -273,7 +276,7 @@ public sealed class ObstacleField
                 for (var gy = n - 1; gy >= 0; gy--)
                 {
                     if (!voxels[gx, gy, gz]) continue;
-                    var cubeTop = o.Center.Y + Vector3.Transform(new Vector3(local.X, -o.Half.Y + (gy + 1) * cell.Y, local.Z), o.Rotation).Y;
+                    var cubeTop = o.Center.Y + Vector3.Transform(new Vector3(local.X, -o.Half.Y + (gy + SolidPart(voxels, gx, gy, gz)) * cell.Y, local.Z), o.Rotation).Y;   // where the surface really is, not the top of its cube
                     if (cubeTop <= feetY + StepOnto(o)) { if (cubeTop > best) best = cubeTop; break; }
                 }
                 continue;

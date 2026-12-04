@@ -140,4 +140,57 @@ public sealed class CollisionVoxelsTests
         Assert.False(ObstacleField.Blocks("{\"collision\":true,\"shape\":\"triangle\"}", "mesh"));
         Assert.Equal(ObstacleShape.Box, ObstacleField.For("mesh", "{\"shape\":\"box\"}", Vector3.Zero, Vector3.Zero, Vector3.One)!.Value.Shape);
     }
+
+    /// <summary>A closed box in metres, turned into the model's cube (longest side 1, centred), as the import does it.</summary>
+    private static List<(Vector3, Vector3, Vector3)> Crate(Vector3 lo, Vector3 hi, out float longest, out Vector3 centre)
+    {
+        var size = hi - lo; var l = MathF.Max(size.X, MathF.Max(size.Y, size.Z)); var c = (lo + hi) / 2; longest = l; centre = c; var t = new List<(Vector3, Vector3, Vector3)>();
+        Vector3 P(int i) => (new Vector3((i & 1) == 0 ? lo.X : hi.X, (i & 2) == 0 ? lo.Y : hi.Y, (i & 4) == 0 ? lo.Z : hi.Z) - c) / l;
+        foreach (var f in new[] { new[] { 0, 1, 3, 2 }, [4, 5, 7, 6], [0, 1, 5, 4], [2, 3, 7, 6], [0, 2, 6, 4], [1, 3, 7, 5] }) Quad(t, P(f[0]), P(f[1]), P(f[2]), P(f[3]));
+        return t;
+    }
+
+    private static ObstacleField Placed(CollisionVoxels voxels, float longest, Vector3 centre)
+    {
+        var field = new ObstacleField(); var json = Physics(voxels); Assert.True(ObstacleField.Blocks(json, "mesh"));
+        field.Set(Guid.NewGuid(), ObstacleField.For("mesh", json, centre, Vector3.Zero, new Vector3(longest)));
+        return field;
+    }
+
+    [Theory]
+    [InlineData(2f, 1f, 2f)]     // top and bottom fall exactly on lines of the grid: they were lost and people fell into the crate
+    [InlineData(2f, .9f, 2f)]
+    [InlineData(10f, 1.3f, 10f)] // a big stage: a cube is 21 cm, people stood up to that much above it
+    [InlineData(30f, 2f, 30f)]   // a cube is 62 cm
+    public void PeopleStandOnAnImportedModelRightOnItsSurfaceAndStayStill(float width, float height, float depth)
+    {
+        var triangles = Crate(new Vector3(-width / 2, 0, -depth / 2), new Vector3(width / 2, height, depth / 2), out var longest, out var centre);
+        var voxels = CollisionVoxels.Of(triangles)!; Assert.True(voxels.HasTops);
+        var field = Placed(voxels, longest, centre);
+        var state = new AuthoritativePlayerState { X = .3f, Y = height + 1f, Z = -.2f }; var lowest = float.MaxValue; var highest = float.MinValue;
+        for (var i = 0; i < 240; i++)
+        {
+            AuthoritativeMovement.Step(state, new MovementInput((uint)i, 0, 0, 0), Dt, null, float.NegativeInfinity, float.PositiveInfinity, field);
+            if (i >= 90) { lowest = MathF.Min(lowest, state.Y); highest = MathF.Max(highest, state.Y); }
+        }
+        Assert.True(state.Grounded, "standing, not falling");
+        Assert.True(MathF.Abs(lowest - height) < .02f, $"the feet are on the top ({height}), not in it nor floating above it (y {lowest})");
+        Assert.True(highest - lowest < .001f, $"still, not shaking ({lowest}..{highest})");
+        // and its sides are walls
+        var walker = new AuthoritativePlayerState { X = 0, Y = 0, Z = -depth / 2 - 3f };
+        for (var i = 0; i < 300; i++) AuthoritativeMovement.Step(walker, new MovementInput((uint)i, 0, 1, InputFlags.Run), Dt, null, float.NegativeInfinity, float.PositiveInfinity, field);
+        if (height > ObstacleField.StepUp + .3f) Assert.True(walker.Z < -depth / 2 && walker.Y < .01f, $"the side stops the avatar (z {walker.Z}, y {walker.Y})");
+    }
+
+    [Fact]
+    public void TheHeightOfTheSurfacesTravelsWithTheShapeAndOldShapesStillWork()
+    {
+        var voxels = CollisionVoxels.Of(Crate(new Vector3(-1, 0, -1), new Vector3(1, .9f, 1), out _, out _))!; var geometry = new CollisionGeometry([CollisionPart.Box(Vector3.Zero, new Vector3(.5f))], voxels);
+        Assert.NotNull(geometry.ToNode()["voxels"]!["t"]);
+        Assert.Null(CollisionGeometry.Validate(geometry.ToJson())); var read = CollisionGeometry.Read(geometry.ToJson())!.Voxels!; Assert.True(read.HasTops);
+        for (var x = 0; x < voxels.Size; x++) for (var y = 0; y < voxels.Size; y++) for (var z = 0; z < voxels.Size; z++) Assert.Equal(voxels.Top(x, y, z), read.Top(x, y, z));
+        var old = geometry.ToNode(); old["voxels"]!.AsObject().Remove("t");   // sent before the heights were kept
+        Assert.Null(CollisionGeometry.Validate(old.ToJsonString())); var plain = CollisionGeometry.Read(old.ToJsonString())!.Voxels!; Assert.False(plain.HasTops); Assert.Equal(voxels.Count, plain.Count);
+        var broken = geometry.ToNode(); broken["voxels"]!["t"] = "AAAA"; Assert.NotNull(CollisionGeometry.Validate(broken.ToJsonString()));
+    }
 }

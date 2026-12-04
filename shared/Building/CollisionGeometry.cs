@@ -31,7 +31,7 @@ public sealed record CollisionGeometry(IReadOnlyList<CollisionPart> Parts, Colli
     public static string? Validate(string? json)
     {
         if (string.IsNullOrWhiteSpace(json)) return null;
-        if (json.Length > MaxBytes + CollisionVoxels.MaxData + 1024) return "Collision geometry is too big.";
+        if (json.Length > MaxBytes + 2 * CollisionVoxels.MaxData + 1024) return "Collision geometry is too big.";
         JsonNode? node; try { node = JsonNode.Parse(json); } catch (JsonException) { return "Collision geometry must be valid JSON."; }
         return ValidateNode(node);
     }
@@ -41,7 +41,7 @@ public sealed record CollisionGeometry(IReadOnlyList<CollisionPart> Parts, Colli
         if (node is not JsonObject o) return "Collision geometry must be an object.";
         if (o["v"] is { } v && !(v is JsonValue vv && vv.TryGetValue<int>(out var version) && version == Version)) return "Collision geometry has an unknown version.";
         if (o["parts"] is not JsonArray parts || parts.Count is < 1 or > MaxParts) return $"Collision geometry needs between 1 and {MaxParts} parts.";
-        if (o["voxels"] is { } cubes && !(cubes is JsonObject cube && cube["n"] is JsonValue size && size.TryGetValue<int>(out var n) && cube["d"] is JsonValue data && data.TryGetValue<string>(out var text) && CollisionVoxels.Decode(n, text) is not null)) return "The collision voxels are not valid.";
+        if (o["voxels"] is { } cubes && !(cubes is JsonObject cube && cube["n"] is JsonValue size && size.TryGetValue<int>(out var n) && cube["d"] is JsonValue data && data.TryGetValue<string>(out var text) && CollisionVoxels.Decode(n, text) is { } decoded && (cube["t"] is null || cube["t"] is JsonValue tops && tops.TryGetValue<string>(out var topsText) && decoded.TopsFit(topsText)))) return "The collision voxels are not valid.";
         foreach (var item in parts)
         {
             if (item is not JsonObject part || part["t"] is not JsonValue t || !t.TryGetValue<string>(out var type)) return "Each collision part needs a type.";
@@ -100,7 +100,7 @@ public sealed record CollisionGeometry(IReadOnlyList<CollisionPart> Parts, Colli
             }
         }
         CollisionVoxels? voxels = null;
-        if (node["voxels"] is JsonObject cube && cube["n"] is JsonValue size && size.TryGetValue<int>(out var n) && cube["d"] is JsonValue data && data.TryGetValue<string>(out var text)) voxels = CollisionVoxels.Cached(n, text);
+        if (node["voxels"] is JsonObject cube && cube["n"] is JsonValue size && size.TryGetValue<int>(out var n) && cube["d"] is JsonValue data && data.TryGetValue<string>(out var text)) voxels = CollisionVoxels.Cached(n, text, cube["t"] is JsonValue tops && tops.TryGetValue<string>(out var topsText) ? topsText : null);
         return new CollisionGeometry(parts, voxels);
     }
 
@@ -125,7 +125,7 @@ public sealed record CollisionGeometry(IReadOnlyList<CollisionPart> Parts, Colli
             parts.Add(o);
         }
         var result = new JsonObject { ["v"] = Version, ["parts"] = parts };
-        if (Voxels is { } voxels) result["voxels"] = new JsonObject { ["n"] = voxels.Size, ["d"] = voxels.Encode() };
+        if (Voxels is { } voxels) { var cube = new JsonObject { ["n"] = voxels.Size, ["d"] = voxels.Encode() }; if (voxels.EncodeTops() is { } tops) cube["t"] = tops; result["voxels"] = cube; }
         return result;
     }
 
