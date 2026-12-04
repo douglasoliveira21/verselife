@@ -86,7 +86,6 @@ namespace LifeVerse.Unity.UI
     public sealed partial class BuildEditor : VisualElement
     {
         private sealed class Step { public string Label; public Action Undo, Redo; }
-        private sealed class Handle { public int Axis; public Vector2 From, To; public Color Colour; }
 
         private readonly ApiContext _c; private readonly Func<WorldClient> _client; private readonly Func<Camera> _camera; private readonly Func<Vector3> _where; private readonly Func<TerrainView> _terrain;
         private readonly List<Guid> _selected = new List<Guid>(); private readonly Dictionary<Guid, string> _heldBy = new Dictionary<Guid, string>(); private readonly List<Step> _undo = new List<Step>(), _redo = new List<Step>();
@@ -100,7 +99,29 @@ namespace LifeVerse.Unity.UI
         public bool Selecting { get; set; } = true;
         /// <summary>The coloured handles are drawn and can be dragged.</summary>
         public bool Handles { get; set; } = true;
-        public int PickedFace { get; private set; } = -1;
+        private readonly List<int> _faces = new List<int>(); private Guid _faceOwner;
+        /// <summary>The faces chosen with the face tool (several with Shift), all of one object; empty when that object is no longer selected.</summary>
+        public IReadOnlyList<int> PickedFaces => _faces.Count > 0 && _selected.Contains(_faceOwner) ? _faces : (IReadOnlyList<int>)Array.Empty<int>();
+        /// <summary>The face chosen last (the one whose values the window shows), or -1.</summary>
+        public int PickedFace => PickedFaces.Count > 0 ? PickedFaces[PickedFaces.Count - 1] : -1;
+
+        /// <summary>Chooses every face of the first selected object (a primitive's faces, a model's parts and islands).</summary>
+        public bool ChooseAllFaces()
+        {
+            if (_selected.Count == 0 || Objects == null) return false; var all = Objects.FacesOf(_selected[0]); if (all.Length == 0) return false;
+            _faces.Clear(); _faces.AddRange(all); _faceOwner = _selected[0]; Say(all.Length + " faces escolhidas."); Changed?.Invoke(); return true;
+        }
+
+        /// <summary>Chooses a face with the face tool: alone, or with Shift added to the faces already chosen on the same object (a second Shift click takes it back off).</summary>
+        public void ChooseFace(Guid id, int face, bool add)
+        {
+            if (!_selected.Contains(id)) Select(new[] { id }, add);
+            if (!add || _faceOwner != id || PickedFaces.Count == 0) _faces.Clear();
+            _faceOwner = id;
+            if (add && _faces.Contains(face)) _faces.Remove(face); else _faces.Add(face);
+            Say(_faces.Count == 0 ? "Nenhuma face escolhida." : _faces.Count == 1 ? "Face escolhida: " + BuildWindow.FaceName(_faces[0]) + "." : _faces.Count + " faces escolhidas.");
+            Changed?.Invoke();
+        }
         /// <summary>The first-use tutorial: eight small tasks that finish by themselves when the person does them.</summary>
         public LifeVerse.Shared.Building.BuildTutorial Tutorial { get; } = new LifeVerse.Shared.Building.BuildTutorial();
         public void Did(LifeVerse.Shared.Building.TutorialStep step) { if (Tutorial.Notify(step)) Changed?.Invoke(); }
@@ -134,6 +155,16 @@ namespace LifeVerse.Unity.UI
         /// <summary>Draws the physics solid of the selected objects over them (blue fixed, orange physical, violet kinematic, green trigger).</summary>
         public bool ShowColliders { get => _colliders; set { _colliders = value; SyncColliders(); } }
         /// <summary>Puts the drawings on the objects selected now (or takes them all off when the option is off or the tool is closed).</summary>
+        /// <summary>The outline round the selected objects (none when the tool is closed): taken up each frame, so it follows moves, turns, new sizes, a model arriving and the camera.</summary>
+        public void SyncOutline()
+        {
+            var objects = Objects; if (objects == null) return;
+            objects.ShowOutline(Active ? (IEnumerable<Guid>)_selected : Array.Empty<Guid>());
+            if (Active) objects.TickOutline(_camera(), Time.unscaledTime);
+            // the face chosen with "selecionar face" lights up (a face of a primitive, a part or island of a model)
+            if (Active && FacePick && PickedFaces.Count > 0) objects.ShowFaces(_faceOwner, PickedFaces); else objects.HideFace();
+        }
+
         public void SyncColliders() => Objects?.ShowColliders(_colliders && Active ? (IEnumerable<Guid>)_selected : Array.Empty<Guid>());
 
         /// <summary>The animation clips of the model of an object, whether the model has arrived, and the clip on screen with the point reached and its length (seconds).</summary>
@@ -151,6 +182,29 @@ namespace LifeVerse.Unity.UI
         public int InFlight => _optimistic.Count(p => { var s = StateOf(p.Key); return s != null && p.Value.Revision > s.Revision; });
         public float? GroundAt(float x, float z) => _terrain()?.GroundHeight(x, z);
         public bool HeldByOther(Guid id, out string who) => _heldBy.TryGetValue(id, out who);
+
+        // ---- who is editing what, so their avatar can point at it (the island's lease announcements name the connection) ----
+        private sealed class Editing { public int? Peer; public readonly HashSet<Guid> Objects = new HashSet<Guid>(); }
+        private readonly Dictionary<Guid, Editing> _editing = new Dictionary<Guid, Editing>();
+        /// <summary>Where my own arm points while I edit (Unity space): the middle of what is selected; null when not editing.</summary>
+        public Vector3? MyEditTarget() { if (!Active || _selected.Count == 0) return null; var any = false; var all = default(UnityEngine.Bounds); foreach (var id in _selected) if (BoundsOf(id, out var b)) { if (!any) { all = b; any = true; } else all.Encapsulate(b); } return any ? all.center : (Vector3?)null; }
+        /// <summary>The connections of the others editing now, each with the middle of what they hold (Unity space). Objects not loaded here are left out.</summary>
+        public IEnumerable<KeyValuePair<int, Vector3>> OthersEditing()
+        {
+            foreach (var editing in _editing.Values)
+            {
+                if (editing.Peer == null) continue; var any = false; var all = default(UnityEngine.Bounds);
+                foreach (var id in editing.Objects) if (BoundsOf(id, out var b)) { if (!any) { all = b; any = true; } else all.Encapsulate(b); }
+                if (any) yield return new KeyValuePair<int, Vector3>(editing.Peer.Value, all.center);
+            }
+        }
+        /// <summary>Every body that should point now: mine (when I edit) and the others'.</summary>
+        public List<KeyValuePair<int, Vector3>> EditorsPointing(int selfPeer)
+        {
+            var list = OthersEditing().Where(x => x.Key != selfPeer).ToList();
+            if (selfPeer >= 0 && MyEditTarget() is { } mine) list.Add(new KeyValuePair<int, Vector3>(selfPeer, mine));
+            return list;
+        }
 
         // ---- the outbox: the island accepts 20 build commands a second, so a burst (a saved construction of hundreds of pieces, a long drag) is spread out instead of refused ----
         private readonly Queue<string> _outbox = new Queue<string>(); private readonly Queue<float> _sentAt = new Queue<float>(); public const int PerSecond = 12;
@@ -198,8 +252,18 @@ namespace LifeVerse.Unity.UI
                 if (operation == "lock" || operation == "unlock")
                 {
                     var user = root.TryGetProperty("userId", out var u) && Guid.TryParse(u.GetString(), out var g) ? g : Guid.Empty; var userName = root.TryGetProperty("userName", out var n) ? n.GetString() ?? "outra pessoa" : "outra pessoa";
+                    var peer = root.TryGetProperty("peerId", out var p) && p.ValueKind == JsonValueKind.Number && p.TryGetInt32(out var pid) ? pid : (int?)null;
+                    if (user != Me && user != Guid.Empty && !_editing.TryGetValue(user, out var editing)) _editing[user] = editing = new Editing();
+                    else _editing.TryGetValue(user, out editing);
+                    if (editing != null && peer.HasValue && operation == "lock") editing.Peer = peer.Value;
                     if (root.TryGetProperty("objectIds", out var ids) && ids.ValueKind == JsonValueKind.Array)
-                        foreach (var item in ids.EnumerateArray()) if (Guid.TryParse(item.GetString(), out var id)) { if (operation == "unlock" || user == Me) _heldBy.Remove(id); else _heldBy[id] = userName; if (operation == "unlock" && user != Me) Objects?.Refresh(id); }   // a drag that ended without a save: the object goes back to what the island has
+                        foreach (var item in ids.EnumerateArray()) if (Guid.TryParse(item.GetString(), out var id))
+                        {
+                            if (operation == "unlock" || user == Me) _heldBy.Remove(id); else _heldBy[id] = userName;
+                            if (editing != null) { if (operation == "unlock") editing.Objects.Remove(id); else editing.Objects.Add(id); }
+                            if (operation == "unlock" && user != Me) Objects?.Refresh(id);   // a drag that ended without a save: the object goes back to what the island has
+                        }
+                    if (editing != null && editing.Objects.Count == 0) _editing.Remove(user);
                     Changed?.Invoke(); return;
                 }
                 if (operation == "bought" && root.TryGetProperty("buyerUserId", out var buyer) && Guid.TryParse(buyer.GetString(), out var buyerId) && buyerId == Me && !(root.TryGetProperty("replay", out var replay) && replay.ValueKind == JsonValueKind.True))
@@ -467,9 +531,18 @@ namespace LifeVerse.Unity.UI
             if (!any) bounds = new UnityEngine.Bounds(go.transform.position, Vector3.one); return true;
         }
 
+        /// <summary>The eight corners (Unity space) of the box round an object that turns and grows with it (bit 1 = +x, 2 = +y, 4 = +z of the object's own space). False when the object is not here.</summary>
+        public bool SelectionCorners(Guid id, out Vector3[] corners)
+        {
+            corners = null; var go = Objects?.ViewOf(id); if (go == null || !Objects.LocalBoundsOf(id, out var local)) return false;
+            corners = new Vector3[8]; var t = go.transform;
+            for (var i = 0; i < 8; i++) corners[i] = t.TransformPoint(new Vector3((i & 1) == 0 ? local.min.x : local.max.x, (i & 2) == 0 ? local.min.y : local.max.y, (i & 4) == 0 ? local.min.z : local.max.z));
+            return true;
+        }
+
         private UnityEngine.Bounds SelectionBounds() { var any = false; var all = default(UnityEngine.Bounds); foreach (var id in _selected) if (BoundsOf(id, out var b)) { if (!any) { all = b; any = true; } else all.Encapsulate(b); } return all; }
 
-        private Vector2 ToPanel(Vector3 world) { var screen = _camera().WorldToScreenPoint(world); var scale = _c.Ui.Panel.scale <= 0f ? 1f : _c.Ui.Panel.scale; return new Vector2(screen.x / scale, (Screen.height - screen.y) / scale); }
+        private Vector2 ToPanel(Vector3 world) { var screen = _camera().WorldToScreenPoint(world); var scale = _c.Ui == null || _c.Ui.Panel == null || _c.Ui.Panel.scale <= 0f ? 1f : _c.Ui.Panel.scale; return new Vector2(screen.x / scale, (Screen.height - screen.y) / scale); }
         private static readonly Vector3[] AxesUnity = { new Vector3(1, 0, 0), new Vector3(0, 1, 0), new Vector3(0, 0, -1) };   // game x, y, z in Unity space
         /// <summary>"Eixos" (Configurações › Construção): false, the arrows follow the world; true, they follow the sides of the (first) selected object while moving.</summary>
         public bool LocalAxes;
@@ -482,19 +555,12 @@ namespace LifeVerse.Unity.UI
 
         private static readonly Color[] AxisColours = { new Color(.95f, .3f, .3f), new Color(.35f, .9f, .4f), new Color(.35f, .55f, 1f) };
 
-        private void BuildHandles()
-        {
-            _handles.Clear(); var camera = _camera(); if (!Handles || _selected.Count == 0 || camera == null) return; var box = SelectionBounds(); var centre = box.center; var distance = Vector3.Distance(camera.transform.position, centre); var length = Mathf.Clamp(distance * .18f, .8f, 12f);
-            if (Vector3.Dot(camera.transform.forward, centre - camera.transform.position) <= 0f) return;
-            for (var axis = 0; axis < 3; axis++) _handles.Add(new Handle { Axis = axis, From = ToPanel(centre), To = ToPanel(centre + AxisOf(axis) * length), Colour = AxisColours[axis] });
-        }
-
         // ---- every frame ----
 
         /// <summary>The game calls this each frame while the build mode is on: the mouse, the keys, the lease renewal and the picture.</summary>
         public void Tick(float dt)
         {
-            Drain(); if (!Active) return; Hook();
+            Drain(); SyncOutline(); if (!Active) return; Hook();
             if (_selected.Count > 0) { _renew += dt; if (_renew > 8f) { _renew = 0f; Lock("lock", _selected.ToList()); } }
             _selected.RemoveAll(id => Objects == null || !Objects.Has(id));
             BuildHandles(); var mouse = Mouse.current; var keyboard = Keyboard.current; var typing = _c.Ui.Root.panel?.focusController?.focusedElement is TextField;
@@ -535,12 +601,12 @@ namespace LifeVerse.Unity.UI
 
         private void Press(Vector2 screen, Vector2 panel, bool add)
         {
-            foreach (var h in _handles) if (DistanceToSegment(panel, h.From, h.To) < 12f && (panel - h.From).magnitude > 8f) { StartDrag(h, panel); return; }
+            if (HandleAt(panel) is { } grabbed) { StartDrag(grabbed, panel); return; }
             var camera = _camera(); if (!Selecting || camera == null || Objects == null) return;
             if (Objects.Pick(camera.ScreenPointToRay(screen), 300f, out var id, out _))
             {
                 // with the face tool one click is enough: the object is chosen too when it was not
-                if (FacePick && Objects.PickFace(id, camera.ScreenPointToRay(screen), out var face)) { if (!_selected.Contains(id)) Select(new[] { id }, add); PickedFace = face; Say("Face " + face + " escolhida."); Changed?.Invoke(); return; }
+                if (FacePick && Objects.PickFace(id, camera.ScreenPointToRay(screen), out var face)) { ChooseFace(id, face, add); return; }
                 Select(new[] { id }, add);
             }
             else if (!add) Clear();
@@ -558,13 +624,6 @@ namespace LifeVerse.Unity.UI
         public GizmoMode Mode { get; set; } = GizmoMode.Move;
         private readonly Dictionary<Guid, Vector3> _dragRotation = new Dictionary<Guid, Vector3>(), _dragScale = new Dictionary<Guid, Vector3>();
 
-        private void StartDrag(Handle handle, Vector2 panel)
-        {
-            if (_selected.Any(id => _heldBy.ContainsKey(id))) { Say(BuildCommands.RejectionText("locked:" + _heldBy[_selected.First(id => _heldBy.ContainsKey(id))])); return; }
-            _dragAxis = handle.Axis; _dragFrom = panel; _dragAmount = 0f; _dragStart.Clear(); _dragRotation.Clear(); _dragScale.Clear();
-            foreach (var id in _selected) { var go = Objects.ViewOf(id); var s = StateOf(id); if (go != null && s != null) { _dragStart[id] = go.transform.position; _dragRotation[id] = new Vector3(s.RotationX, s.RotationY, s.RotationZ); _dragScale[id] = new Vector3(s.ScaleX, s.ScaleY, s.ScaleZ); } }
-        }
-
         /// <summary>The value a drag stands for: metres to move or stretch, degrees to turn.</summary>
         public float AmountFor(float screenMetres, float screenPixels, bool free)
         {
@@ -573,37 +632,10 @@ namespace LifeVerse.Unity.UI
             return free || !SnapToGrid || Grid <= 0f ? screenMetres : Mathf.Round(screenMetres / Grid) * Grid;
         }
 
-        private void DragTo(Vector2 panel, bool free)
-        {
-            var handle = _handles.FirstOrDefault(h => h.Axis == _dragAxis); if (handle == null) return; var screenAxis = handle.To - handle.From; var length = screenAxis.magnitude; if (length < 1f) return;
-            var pixels = Vector2.Dot(panel - _dragFrom, screenAxis / length); var metres = pixels / (length / Mathf.Max(.1f, GizmoLength())); _snapTarget = null; _dragAmount = AmountFor(metres, pixels, free);
-            if (Mode == GizmoMode.Move && !free && SnapMagnet && !LocalAxes) { var near = SnapAmount(_dragAxis, metres); if (near.HasValue) _dragAmount = near.Value; }
-            foreach (var pair in _dragStart)
-            {
-                var go = Objects.ViewOf(pair.Key); if (go == null) continue;
-                if (Mode == GizmoMode.Move) go.transform.position = pair.Value + AxisOf(_dragAxis) * _dragAmount;
-                else if (Mode == GizmoMode.Rotate) { var r = _dragRotation[pair.Key]; r[_dragAxis] += _dragAmount; go.transform.rotation = GameSpace.RotationToUnity(r.x, r.y, r.z); }
-                else { var sc = _dragScale[pair.Key]; sc[_dragAxis] = Mathf.Clamp(sc[_dragAxis] + _dragAmount, .01f, 64f); go.transform.localScale = new Vector3(sc.x, sc.y, sc.z); }
-            }
-            SendLiveIfDue();
-        }
-
         private float GizmoLength() { var camera = _camera(); return Mathf.Clamp(Vector3.Distance(camera.transform.position, SelectionBounds().center) * .18f, .8f, 12f); }
-
-        private void EndDrag()
-        {
-            var axis = _dragAxis; var amount = _dragAmount; var direction = axis >= 0 ? AxisOf(axis) : Vector3.zero; _dragAxis = -1; var mode = Mode; _snapTarget = null;
-            foreach (var pair in _dragStart) { var go = Objects.ViewOf(pair.Key); var s = StateOf(pair.Key); if (go != null && s != null) { go.transform.position = pair.Value; go.transform.rotation = GameSpace.RotationToUnity(s.RotationX, s.RotationY, s.RotationZ); go.transform.localScale = new Vector3(Mathf.Max(s.ScaleX, .001f), Mathf.Max(s.ScaleY, .001f), Mathf.Max(s.ScaleZ, .001f)); } }   // back to what the island last confirmed; the answer moves it
-            _dragStart.Clear();
-            if (Mathf.Abs(amount) < .0005f) return;
-            if (mode == GizmoMode.Move) Move(GameSpace.ToGame(direction * amount));
-            else if (mode == GizmoMode.Rotate) Edit(_selected.ToList(), s => { if (axis == 0) s.RotationX = Wrap(s.RotationX + amount); else if (axis == 1) s.RotationY = Wrap(s.RotationY + amount); else s.RotationZ = Wrap(s.RotationZ + amount); }, "girar");
-            else Edit(_selected.ToList(), s => { if (axis == 0) s.ScaleX = Mathf.Clamp(s.ScaleX + amount, .01f, 64f); else if (axis == 1) s.ScaleY = Mathf.Clamp(s.ScaleY + amount, .01f, 64f); else s.ScaleZ = Mathf.Clamp(s.ScaleZ + amount, .01f, 64f); }, "tamanho");
-        }
 
         private static float Wrap(float degrees) => Mathf.Repeat(degrees + 180f, 360f) - 180f;
 
-        public void EndDragForTesting(int axis, float amount) { _dragAxis = axis; _dragAmount = amount; EndDrag(); }
         // ---- magnetic snap: while moving, the selection is pulled to the corners, edge middles and face centres of its neighbours, or made to touch a face ----
         public bool SnapMagnet { get; set; } = true;
         public float SnapRadius { get; set; } = .3f;
@@ -633,11 +665,9 @@ namespace LifeVerse.Unity.UI
         private void SendLiveIfDue()
         {
             if (Time.realtimeSinceStartup - _liveAt < .1f || _client() == null) return; _liveAt = Time.realtimeSinceStartup; var poses = new List<LifeVerse.Shared.Building.LivePose>();
-            foreach (var id in _selected) { var go = Objects?.ViewOf(id); var s = StateOf(id); if (go == null || s == null) continue; var game = GameSpace.ToGame(go.transform.position); var turn = GameSpace.QuaternionToGame(go.transform.rotation).eulerAngles; var scale = go.transform.localScale; var rot = _dragRotation.TryGetValue(id, out var r0) && Mode == GizmoMode.Rotate ? Preview(r0) : new Vector3(s.RotationX, s.RotationY, s.RotationZ); poses.Add(new LifeVerse.Shared.Building.LivePose(id, game.x, game.y, game.z, rot.x, rot.y, rot.z, scale.x, scale.y, scale.z)); }
+            foreach (var id in _selected) { var go = Objects?.ViewOf(id); var s = StateOf(id); if (go == null || s == null) continue; var game = GameSpace.ToGame(go.transform.position); var turn = GameSpace.QuaternionToGame(go.transform.rotation).eulerAngles; var scale = go.transform.localScale; var rot = _dragPreview.TryGetValue(id, out var shown) ? new Vector3(shown.RotationX, shown.RotationY, shown.RotationZ) : new Vector3(s.RotationX, s.RotationY, s.RotationZ); poses.Add(new LifeVerse.Shared.Building.LivePose(id, game.x, game.y, game.z, rot.x, rot.y, rot.z, scale.x, scale.y, scale.z)); }
             if (poses.Count == 0) return; LiveSent++; _client().SendBuild(JsonSerializer.Serialize(new { operation = "live", poses = poses.Take(LifeVerse.Shared.Building.LivePoses.MaxObjects) }, BuildCommands.Web));
         }
-
-        private Vector3 Preview(Vector3 start) { start[_dragAxis] += _dragAmount; return start; }
 
         private static bool TryCase(JsonElement element, string name, out JsonElement value)
         {
@@ -664,18 +694,20 @@ namespace LifeVerse.Unity.UI
         {
             if (!Active || _camera() == null || _selected.Count == 0 && _ghost == null) return; var painter = mgc.painter2D; var camera = _camera();
             if (_ghost is { } aim) DrawBox(painter, camera, new UnityEngine.Bounds(GameSpace.ToUnity(aim), Vector3.one), new Color(1f, .85f, .2f, .95f), 2.2f);
-            painter.lineWidth = 1.6f; painter.strokeColor = new Color(.07f, .95f, .88f, .95f);
             foreach (var id in _selected)
             {
-                if (!BoundsOf(id, out var b)) continue; var corners = new Vector2[8]; var visible = true;
-                for (var i = 0; i < 8; i++) { var p = new Vector3(i % 2 == 0 ? b.min.x : b.max.x, i / 2 % 2 == 0 ? b.min.y : b.max.y, i / 4 == 0 ? b.min.z : b.max.z); if (Vector3.Dot(camera.transform.forward, p - camera.transform.position) <= 0f) visible = false; corners[i] = ToPanel(p); }
-                if (!visible) continue; painter.BeginPath();
-                foreach (var e in new[] { 0, 1, 0, 2, 0, 4, 3, 1, 3, 2, 3, 7, 5, 1, 5, 4, 5, 7, 6, 2, 6, 4, 6, 7 }.Select((v, k) => new { v, k }).Where(x => x.k % 2 == 0)) { painter.MoveTo(corners[e.v]); painter.LineTo(corners[new[] { 0, 1, 0, 2, 0, 4, 3, 1, 3, 2, 3, 7, 5, 1, 5, 4, 5, 7, 6, 2, 6, 4, 6, 7 }[e.k + 1]]); }
+                if (!SelectionCorners(id, out var world)) continue; var corners = new Vector2[8]; var visible = true;
+                for (var i = 0; i < 8; i++) { if (Vector3.Dot(camera.transform.forward, world[i] - camera.transform.position) <= 0f) visible = false; corners[i] = ToPanel(world[i]); }
+                if (!visible) continue;
+                painter.lineWidth = 1.4f; painter.strokeColor = new Color(.07f, .95f, .88f, .9f); painter.BeginPath();
+                for (var i = 0; i < 8; i++) foreach (var bit in new[] { 1, 2, 4 }) if ((i & bit) == 0) { painter.MoveTo(corners[i]); painter.LineTo(corners[i | bit]); }
                 painter.Stroke();
+                // the corners: small squares, as the build tool of the classic viewer shows them
+                painter.fillColor = new Color(.07f, .95f, .88f, .95f); painter.strokeColor = new Color(.02f, .2f, .2f, .9f); painter.lineWidth = 1f;
+                foreach (var c in corners) { painter.BeginPath(); painter.MoveTo(c + new Vector2(-3.5f, -3.5f)); painter.LineTo(c + new Vector2(3.5f, -3.5f)); painter.LineTo(c + new Vector2(3.5f, 3.5f)); painter.LineTo(c + new Vector2(-3.5f, 3.5f)); painter.ClosePath(); painter.Fill(); painter.Stroke(); }
             }
             if (_snapTarget is Vector3 snap && Vector3.Dot(camera.transform.forward, GameSpace.ToUnity(snap) - camera.transform.position) > 0f) { painter.lineWidth = 2.4f; painter.strokeColor = new Color(1f, .85f, .2f); painter.BeginPath(); painter.Arc(ToPanel(GameSpace.ToUnity(snap)), 9f, 0f, 360f); painter.Stroke(); }
-            painter.lineWidth = 3.2f;
-            foreach (var h in _handles) { painter.strokeColor = h.Colour; painter.BeginPath(); painter.MoveTo(h.From); painter.LineTo(h.To); painter.Stroke(); painter.fillColor = h.Colour; painter.BeginPath(); if (Mode == GizmoMode.Scale) { painter.MoveTo(h.To + new Vector2(-6, -6)); painter.LineTo(h.To + new Vector2(6, -6)); painter.LineTo(h.To + new Vector2(6, 6)); painter.LineTo(h.To + new Vector2(-6, 6)); painter.ClosePath(); } else if (Mode == GizmoMode.Rotate) { painter.MoveTo(h.To + new Vector2(0, -8)); painter.LineTo(h.To + new Vector2(8, 0)); painter.LineTo(h.To + new Vector2(0, 8)); painter.LineTo(h.To + new Vector2(-8, 0)); painter.ClosePath(); } else painter.Arc(h.To, 6f, 0f, 360f); painter.Fill(); }
+            DrawHandles(painter);
         }
 
         private void DrawBox(Painter2D painter, Camera camera, UnityEngine.Bounds b, Color colour, float width)

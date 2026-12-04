@@ -33,10 +33,33 @@ public sealed class MaterialAssetsTests
     [Fact]
     public void Settings_LimitsTexturesAndFaces()
     {
-        var many = string.Join(",", Enumerable.Range(0, MaterialAssets.MaxTexturesPerObject + 1).Select(_ => $"{{\"index\":0,\"texture\":\"{Guid.NewGuid()}\"}}"));
+        var many = string.Join(",", Enumerable.Range(0, MaterialAssets.MaxTexturesPerObject + 1).Select(i => $"{{\"index\":{i},\"texture\":\"{Guid.NewGuid()}\"}}"));
         Assert.NotNull(MaterialAssets.ValidateSettings($"{{\"faces\":[{many}]}}"));
-        var faces = string.Join(",", Enumerable.Range(0, 33).Select(i => $"{{\"index\":{i}}}"));
-        Assert.NotNull(MaterialAssets.ValidateSettings($"{{\"faces\":[{faces}]}}"));
+        string Faces(int n) => string.Join(",", Enumerable.Range(0, n).Select(i => $"{{\"index\":{1000 * (i / 8 + 1) + i % 8},\"color\":\"#FF0000\",\"uvRotation\":90,\"flipV\":true}}"));
+        Assert.Null(MaterialAssets.ValidateSettings($"{{\"faces\":[{Faces(MaterialAssets.MaxFaces)}]}}"));   // a model with many parts can style every one
+        Assert.NotNull(MaterialAssets.ValidateSettings($"{{\"faces\":[{Faces(MaterialAssets.MaxFaces + 1)}]}}"));
+    }
+
+    [Fact]
+    public void Limits_AreTheSameOnTheClientTheIslandAndTheApi()
+    {
+        Assert.Equal(LifeVerse.Shared.Building.MaterialLimits.MaxFaces, MaterialAssets.MaxFaces);
+        Assert.Equal(LifeVerse.Shared.Building.MaterialLimits.MaxTextures, MaterialAssets.MaxTexturesPerObject);
+        Assert.Null(LifeVerse.Shared.Building.MaterialLimits.Problem("{\"color\":\"#FFFFFF\",\"faces\":[{\"index\":1000}]}"));
+        Assert.NotNull(LifeVerse.Shared.Building.MaterialLimits.Problem("{\"faces\":[" + string.Join(",", Enumerable.Range(0, MaterialAssets.MaxFaces + 1).Select(i => $"{{\"index\":{i}}}")) + "]}"));
+        Assert.NotNull(LifeVerse.Shared.Building.MaterialLimits.Problem("{\"n\":\"" + new string('x', LifeVerse.Shared.Building.MaterialLimits.MaxChars) + "\"}"));
+        Assert.NotNull(LifeVerse.Shared.Building.MaterialLimits.Problem("{faces"));
+    }
+
+    [Fact]
+    public void Settings_AcceptsFacesOfImportedModelsAndRefusesBadFaceNumbers()
+    {
+        // a part of a model (1000 × (part + 1)) and an island of another part (… + island)
+        Assert.Null(MaterialAssets.ValidateSettings("{\"faces\":[{\"index\":1000,\"color\":\"#ff0000\"},{\"index\":4003,\"color\":\"#00ff00\",\"roughness\":0.2},{\"index\":2}]}"));
+        Assert.Null(MaterialAssets.ValidateSettings("{\"faces\":[{\"index\":511999}]}"));
+        foreach (var bad in new[] { "{\"faces\":[{\"index\":-1}]}", "{\"faces\":[{\"index\":512000}]}", "{\"faces\":[{\"index\":\"3\"}]}", "{\"faces\":[{\"color\":\"#fff\"}]}", "{\"faces\":[{\"index\":1.5}]}",
+                                    "{\"faces\":[{\"index\":1000},{\"index\":1000,\"color\":\"#fff\"}]}", "{\"faces\":[7]}" })
+            Assert.NotNull(MaterialAssets.ValidateSettings(bad));
     }
 
     [Theory]

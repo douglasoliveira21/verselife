@@ -456,6 +456,26 @@ public class IslandServerTests(Xunit.Abstractions.ITestOutputHelper output)
     }
 
     [Fact]
+    public async Task EditLeasesNameTheConnectionSoOthersSeeWhichAvatarIsEditing()
+    {
+        using var island = new IslandHarness();
+        await island.StartAsync();
+        var a = await island.JoinAsync("Ana"); var b = await island.JoinAsync("Beto"); var id = Guid.NewGuid();
+        a.Wire.Send(new SubmitBuildOperationMessage($"{{\"operation\":\"lock\",\"expectedRevision\":0,\"objectIds\":[\"{id}\"]}}"));
+        Assert.True(await island.PumpAsync(() => b.All<BuildOperationAppliedMessage>().Any(m => m.OperationJson.Contains("\"lock\""))));
+        using (var locked = System.Text.Json.JsonDocument.Parse(b.All<BuildOperationAppliedMessage>().Last(m => m.OperationJson.Contains("\"lock\"")).OperationJson))
+            Assert.Equal(a.PeerId, locked.RootElement.GetProperty("peerId").GetInt32());
+        var c = await island.JoinAsync("Caio");   // a newcomer hears of the lease with the same connection
+        Assert.True(await island.PumpAsync(() => c.All<BuildOperationAppliedMessage>().Any(m => m.OperationJson.Contains("\"lock\""))));
+        using (var told = System.Text.Json.JsonDocument.Parse(c.All<BuildOperationAppliedMessage>().Last(m => m.OperationJson.Contains("\"lock\"")).OperationJson))
+            Assert.Equal(a.PeerId, told.RootElement.GetProperty("peerId").GetInt32());
+        a.Wire.Send(new SubmitBuildOperationMessage($"{{\"operation\":\"unlock\",\"expectedRevision\":0,\"objectIds\":[\"{id}\"]}}"));
+        Assert.True(await island.PumpAsync(() => b.All<BuildOperationAppliedMessage>().Any(m => m.OperationJson.Contains("\"unlock\""))));
+        using (var freed = System.Text.Json.JsonDocument.Parse(b.All<BuildOperationAppliedMessage>().Last(m => m.OperationJson.Contains("\"unlock\"")).OperationJson))
+            Assert.Equal(a.PeerId, freed.RootElement.GetProperty("peerId").GetInt32());
+    }
+
+    [Fact]
     public async Task TakingACopyChangesNothingInTheWorldSoOnlyTheOneWhoCopiedHearsOfIt()
     {
         using var island = new IslandHarness();
@@ -535,6 +555,32 @@ public class IslandServerTests(Xunit.Abstractions.ITestOutputHelper output)
         var a = await island.JoinAsync("Ana");
         for (var i = 0; i < 40; i++) a.Wire.Send(new SubmitBuildOperationMessage(Cube));
         Assert.True(await island.PumpAsync(() => a.All<BuildOperationRejectedMessage>().Any(r => r.Code == "rate_limit")));
+    }
+
+    [Fact]
+    public async Task APerFaceLookReachesTheOtherPlayerWholeAndAnOversizedOneNeverLeavesTheIsland()
+    {
+        using var island = new IslandHarness();
+        await island.StartAsync();
+        var a = await island.JoinAsync("Ana"); var b = await island.JoinAsync("Beto"); var id = Guid.NewGuid();
+        // the biggest look the game sends: as many faces as allowed (parts and islands of a model), each with its own colour, turn, mirror and repeat, close to the size limit
+        var faces = Enumerable.Range(0, LifeVerse.Shared.Building.MaterialLimits.MaxFaces).Select(i => $"{{\"index\":{1000 * (i / 4 + 1) + i % 4},\"color\":\"#{i:X2}80C0\",\"uvRotation\":{i % 360},\"flipU\":{(i % 2 == 0 ? "true" : "false")},\"uvRepeatX\":2.5,\"uvOffsetY\":0.25,\"roughness\":0.35}}");
+        var material = "{\"color\":\"#FFFFFF\",\"faces\":[" + string.Join(",", faces) + "]}";
+        while (material.Length < LifeVerse.Shared.Building.MaterialLimits.MaxChars - 200) material = material.Insert(1, "\"note\":\"" + new string('x', 64) + "\",").Replace("\"note\":", "\"n" + material.Length + "\":");
+        Assert.InRange(material.Length, 30_000, LifeVerse.Shared.Building.MaterialLimits.MaxChars);
+        string Update(string look) => System.Text.Json.JsonSerializer.Serialize(new { operation = "update", expectedRevision = 1, objectId = id, @object = new { primitiveType = "mesh", positionX = 1f, positionY = 0f, positionZ = 1f, rotationX = 0f, rotationY = 0f, rotationZ = 0f, scaleX = 1f, scaleY = 1f, scaleZ = 1f, materialJson = look } });
+        Assert.True(Update(material).Length <= LifeVerse.Wire.WireLimits.OperationJson, "the biggest look still fits one message: " + Update(material).Length);
+
+        a.Wire.Send(new SubmitBuildOperationMessage(Update(material)));
+        Assert.True(await island.PumpAsync(() => b.All<BuildOperationAppliedMessage>().Any(m => m.OperationJson.Contains(id.ToString()))));
+        using (var seen = System.Text.Json.JsonDocument.Parse(b.All<BuildOperationAppliedMessage>().Last(m => m.OperationJson.Contains(id.ToString())).OperationJson))
+            Assert.Equal(material, seen.RootElement.GetProperty("object").GetProperty("materialJson").GetString());
+        Assert.True(island.Api.BuildRequests.TryDequeue(out var saved)); Assert.Contains("uvRotation", saved);   // the API (which saves and checks every value) got it
+
+        var huge = "{\"color\":\"#FFFFFF\",\"n\":\"" + new string('x', LifeVerse.Shared.Building.MaterialLimits.MaxChars) + "\"}";
+        a.Wire.Send(new SubmitBuildOperationMessage(Update(huge)));
+        Assert.True(await island.PumpAsync(() => a.All<BuildOperationRejectedMessage>().Any(r => r.Code == "invalid_operation")));
+        Assert.Empty(island.Api.BuildRequests);
     }
 
     [Fact]

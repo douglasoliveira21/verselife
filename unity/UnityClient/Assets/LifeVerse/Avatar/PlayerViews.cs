@@ -36,6 +36,13 @@ namespace LifeVerse.Unity.Avatar
         public IReadOnlyCollection<int> Peers => _views.Keys;
         public bool TryGetSnapshot(int peerId, out PlayerSnapshot snapshot) => _latest.TryGetValue(peerId, out snapshot);
 
+        /// <summary>Who is editing points at it: each body listed gets its target (Unity space), every other body lowers its arm.</summary>
+        public void PointEditors(IEnumerable<KeyValuePair<int, Vector3>> editing)
+        {
+            var targets = new Dictionary<int, Vector3>(); if (editing != null) foreach (var pair in editing) targets[pair.Key] = pair.Value;
+            foreach (var pair in _views) if (pair.Value != null) pair.Value.EditTarget = targets.TryGetValue(pair.Key, out var at) ? at : (Vector3?)null;
+        }
+
         public void Attach(WorldClient client)
         {
             Client = client;

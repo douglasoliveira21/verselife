@@ -366,7 +366,7 @@ namespace LifeVerse.Unity.Avatar
             }
             Speed = new Vector2(_velocityGame.x, _velocityGame.z).magnitude;
             TrackAir(delta);
-            if (Detail == AvatarDetail.Hidden) return;   // nobody sees it: not even posed
+            if (Detail == AvatarDetail.Hidden) { if (_beam != null) _beam.Show(default, default, false); return; }   // nobody sees it: not even posed
             _poseDelta += delta;
             if (Detail == AvatarDetail.Reduced && AnimationDivisor > 1 && Time.frameCount % AnimationDivisor != 0) return;   // "Qualidade das animações": a reduced avatar is posed every few frames
             Pose(_poseDelta); _poseDelta = 0f;
@@ -453,7 +453,7 @@ namespace LifeVerse.Unity.Avatar
             else if (Posture == NetworkPosture.Driving) pose.Drop = DrivingDrop;
             if (_tag != null) _tag.transform.localPosition = new Vector3(0f, Mathf.MoveTowards(_tag.transform.localPosition.y, TagHeight, delta * 3f), 0f);
             if (Skeleton != null) { Skeleton.Posture = Posture; Skeleton.VerticalSpeed = _velocityGame.y; Skeleton.Jumped = _jumped; Skeleton.HeightOverGround = Airborne || motion == NetworkMotionState.Fly ? HeightOverGround() : 0f; Skeleton.Landing = Landing; Skeleton.LandingWeight = LandingWeight; }
-            if (Skeleton != null && Detail >= AvatarDetail.Reduced) { Skeleton.Tick(delta, motion, ActiveGesture, Speed, _phase, pose, HeadPitch, Detail >= AvatarDetail.Full); return; }
+            if (Skeleton != null && Detail >= AvatarDetail.Reduced) { Skeleton.Tick(delta, motion, ActiveGesture, Speed, _phase, pose, HeadPitch, Detail >= AvatarDetail.Full); Aim(delta); return; }
             pose.Drop += Airtime.Depth(Landing) * LandingWeight; pose.Pitch += Airtime.Bend(Landing) * LandingWeight * .5f;
             _bodyPitch = Ease(_bodyPitch, pose.Pitch, delta); _sitDrop = Ease(_sitDrop, pose.Drop, delta);
             _lift = Ease(_lift, swimming ? SimpleSwimLift : 0f, delta, 8f);
@@ -461,6 +461,38 @@ namespace LifeVerse.Unity.Avatar
             _head.localRotation = Quaternion.Euler(-HeadPitch * Mathf.Rad2Deg, 0f, 0f);
             _leftLeg.localRotation = Quaternion.Euler(pose.LegL, 0f, 0f); _rightLeg.localRotation = Quaternion.Euler(pose.LegR, 0f, 0f);
             _leftArm.localRotation = Quaternion.Euler(pose.ArmL, 0f, pose.ArmSideL); _rightArm.localRotation = Quaternion.Euler(pose.ArmR, 0f, pose.ArmSideR);
+            Aim(delta);
+        }
+
+        // ---- pointing at what is being edited ----
+
+        /// <summary>How long the arm takes to come up to the object and to go back down (seconds).</summary>
+        public const float AimSeconds = .3f;
+        /// <summary>The object this person is editing (Unity space, its centre), or null: the right arm points at it and a stream of dots goes from the hand to it (<see cref="EditBeam"/>).</summary>
+        public Vector3? EditTarget { get; set; }
+        /// <summary>How far the arm is raised towards the object: 0 the animation's own pose, 1 pointing.</summary>
+        public float AimWeight { get; private set; }
+        public EditBeam Beam => _beam;
+        private EditBeam _beam; private Vector3 _aimAt;
+
+        /// <summary>The tip of the right hand (Unity space): the bone of a skeleton, the end of the arm of the simple body.</summary>
+        public Vector3 HandTip => Skeleton != null && Detail >= AvatarDetail.Reduced && Skeleton.HandTip is { } tip ? tip : _rightArm.position + _rightArm.rotation * Vector3.down * (.56f * _rightArm.localScale.y);
+
+        // after the body is posed: only the right arm is turned, so the legs, the walk and the rest keep their animation
+        private void Aim(float delta)
+        {
+            var editing = EditTarget.HasValue; if (editing) _aimAt = EditTarget.Value;
+            AimWeight = Mathf.MoveTowards(AimWeight, editing ? 1f : 0f, delta / AimSeconds);
+            var eased = Mathf.SmoothStep(0f, 1f, AimWeight);
+            if (Skeleton != null && Detail >= AvatarDetail.Reduced) Skeleton.AimRightArm(_aimAt, eased);
+            else if (eased > 0f)
+            {
+                var toward = _aimAt - _rightArm.position;
+                if (toward.sqrMagnitude > 1e-6f) { var aimed = Quaternion.FromToRotation(_rightArm.rotation * Vector3.down, toward.normalized) * _rightArm.rotation; _rightArm.rotation = Quaternion.Slerp(_rightArm.rotation, aimed, eased); }
+            }
+            var show = editing && AimWeight >= 1f && Visible && Detail != AvatarDetail.Hidden;
+            if (show && _beam == null) { var host = new GameObject("Edit beam"); host.transform.SetParent(transform, false); _beam = host.AddComponent<EditBeam>(); }
+            if (_beam != null) _beam.Show(HandTip, _aimAt, show);
         }
     }
 }

@@ -13,7 +13,9 @@ public static class MaterialAssets
 {
     public static readonly string[] BuiltInTextures = ["plywood", "checker", "bricks", "planks", "stripes", "noise", "tiles"];
     private static readonly string[] ImageKeys = ["texture", "normalMap", "specularMap", "ormMap", "emissiveMap", "projectorTexture"];
-    public const int MaxTexturesPerObject = 8;
+    public const int MaxTexturesPerObject = LifeVerse.Shared.Building.MaterialLimits.MaxTextures;
+    /// <summary>Faces with a look of their own (primitive faces and the parts and islands of models): the same number the game checks before sending.</summary>
+    public const int MaxFaces = LifeVerse.Shared.Building.MaterialLimits.MaxFaces;
 
     private static readonly (string Key, float Min, float Max)[] Ranges =
     [
@@ -44,6 +46,9 @@ public static class MaterialAssets
             if (element.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.String && Guid.TryParse(value.GetString(), out var id)) ids.Add(id);
     }
 
+    /// <summary>The faces a material can name: those of primitives and, from 1000 on, the parts and islands of imported models (1000 × (part + 1) + island, 511 parts at most).</summary>
+    public const int MaxFaceIndex = 512_000;
+
     /// <summary>Checks everything that does not need the database: numeric ranges, the built-in names, the light and how many textures.</summary>
     public static string? ValidateSettings(string? materialJson)
     {
@@ -56,8 +61,16 @@ public static class MaterialAssets
             if (CheckLayer(root) is { } error) return error;
             if (root.TryGetProperty("faces", out var faces) && faces.ValueKind == JsonValueKind.Array)
             {
-                if (faces.GetArrayLength() > 32) return "A material can style at most 32 faces.";
-                foreach (var face in faces.EnumerateArray()) if (face.ValueKind == JsonValueKind.Object && CheckLayer(face) is { } faceError) return faceError;
+                if (faces.GetArrayLength() > MaxFaces) return $"A material can style at most {MaxFaces} faces.";
+                var seen = new HashSet<int>();
+                foreach (var face in faces.EnumerateArray())
+                {
+                    if (face.ValueKind != JsonValueKind.Object) return "Each face must be an object.";
+                    // a face of a primitive (0..4095) or of an imported model (1000 × (part + 1) + island: up to 511 parts)
+                    if (!face.TryGetProperty("index", out var index) || index.ValueKind != JsonValueKind.Number || !index.TryGetInt32(out var faceIndex) || faceIndex < 0 || faceIndex >= MaxFaceIndex) return "Each face needs a face number.";
+                    if (!seen.Add(faceIndex)) return "A face appears twice in the material.";
+                    if (CheckLayer(face) is { } faceError) return faceError;
+                }
             }
             if (TextureIds(materialJson).Count > MaxTexturesPerObject) return $"An object can use at most {MaxTexturesPerObject} textures.";
             if (ValidateResources(root) is { } resourceError) return resourceError;

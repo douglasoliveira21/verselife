@@ -29,7 +29,7 @@ public sealed partial class IslandServer
         return PrimitiveCatalog.IsKnown(c.PrimitiveType) && values.All(float.IsFinite)
             && new[] { c.PivotX, c.PivotY, c.PivotZ }.All(p => p is null || (float.IsFinite(p.Value) && Math.Abs(p.Value) <= 64f))
             && new[] { c.ScaleX, c.ScaleY, c.ScaleZ }.All(x => x is >= .01f and <= 64f)
-            && (c.GeometryJson?.Length ?? 0) <= 16384 && (c.MaterialJson?.Length ?? 0) <= 32768;
+            && (c.GeometryJson?.Length ?? 0) <= 16384 && (c.MaterialJson?.Length ?? 0) <= LifeVerse.Shared.Building.MaterialLimits.MaxChars;
     }
 
     private void BuildRejected(Player player, string code) => _wire.Send(player.PeerId, new BuildOperationRejectedMessage(code));
@@ -123,12 +123,15 @@ public sealed partial class IslandServer
         if (ids.Length == 0) return;
         if (command.Operation == "unlock") { BroadcastUnlock(_locks.Release(ids, actor.UserId), actor.UserId); return; }
         if (!_locks.TryAcquire(ids, actor.UserId, now, out var holder)) { BuildRejected(actor, holder == actor.UserId ? "lock_limit" : $"locked:{NameOf(holder)}"); return; }
-        BroadcastApplied(new { operation = "lock", objectIds = ids, userId = actor.UserId, userName = actor.DisplayName, expiresAtMs = (now + EditLocks.Lease).ToUnixTimeMilliseconds() });
+        BroadcastApplied(new { operation = "lock", objectIds = ids, userId = actor.UserId, userName = actor.DisplayName, peerId = actor.PeerId, expiresAtMs = (now + EditLocks.Lease).ToUnixTimeMilliseconds() });
     }
+
+    /// <summary>The connection of whoever holds a lease, so the others know which avatar to show editing (null when they are not on the island).</summary>
+    private int? PeerOf(Guid userId) => _players.Values.FirstOrDefault(x => x.Authenticated && x.UserId == userId)?.PeerId;
 
     private void BroadcastUnlock(IReadOnlyList<Guid> freed, Guid userId)
     {
-        if (freed.Count > 0) BroadcastApplied(new { operation = "unlock", objectIds = freed, userId });
+        if (freed.Count > 0) BroadcastApplied(new { operation = "unlock", objectIds = freed, userId, peerId = PeerOf(userId) });
     }
 
     private void SweepLocks()
@@ -144,7 +147,7 @@ public sealed partial class IslandServer
     {
         var now = DateTimeOffset.UtcNow;
         foreach (var byUser in _locks.Snapshot(now).GroupBy(x => x.User))
-            _wire.Send(peerId, new BuildOperationAppliedMessage(JsonSerializer.Serialize(new { operation = "lock", objectIds = byUser.Select(x => x.Object).ToArray(), userId = byUser.Key, userName = NameOf(byUser.Key), expiresAtMs = byUser.Max(x => x.Expires).ToUnixTimeMilliseconds() })));
+            _wire.Send(peerId, new BuildOperationAppliedMessage(JsonSerializer.Serialize(new { operation = "lock", objectIds = byUser.Select(x => x.Object).ToArray(), userId = byUser.Key, userName = NameOf(byUser.Key), peerId = PeerOf(byUser.Key), expiresAtMs = byUser.Max(x => x.Expires).ToUnixTimeMilliseconds() })));
     }
 
     /// <summary>The API returned objects to their owners' inventories: everyone sees them leave, as an ordinary delete.</summary>

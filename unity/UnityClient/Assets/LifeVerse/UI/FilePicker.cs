@@ -68,7 +68,7 @@ namespace LifeVerse.Unity.UI
     public static class Uploads
     {
         public static readonly string[] ImageFilter = { ".png", ".jpg", ".jpeg", ".webp" };
-        public static readonly string[] ModelFilter = { ".glb", ".gltf", ".dae" };
+        public static readonly string[] ModelFilter = { ".glb", ".gltf", ".dae", ".obj" };
 
         /// <summary>Lets the person pick a file and sends it to the platform; <paramref name="done"/> gets the identifier of the new asset (and its storage key), or the reason it failed.</summary>
         public static void PickAndUpload(ApiContext context, string title, string[] filter, string category, Action<UploadResult> done, string start = null)

@@ -155,6 +155,27 @@ public sealed class BuildOperationsTests : IDisposable
     }
 
     [Fact]
+    public async Task APerFaceLookIsSavedAsSentReadBackWholeAndOneBeyondTheLimitsChangesNothing()
+    {
+        var id = await Create(_builder);
+        // faces of a cube and the parts/islands of a model, each with its own colour, turn, mirror, repeat and finish
+        var faces = string.Join(",", Enumerable.Range(0, LifeVerse.Shared.Building.MaterialLimits.MaxFaces).Select(i => $"{{\"index\":{(i < 6 ? i : 1000 * (i / 6 + 1) + i % 6)},\"color\":\"#{i:X2}80C0\",\"uvRotation\":{i % 360},\"flipU\":{(i % 2 == 0 ? "true" : "false")},\"uvRepeatX\":2.5,\"uvOffsetY\":0.25,\"roughness\":0.35}}"));
+        var look = "{\"color\":\"#FFFFFF\",\"faces\":[" + faces + "]}";
+        Assert.Equal(200, (await Send(_builder, "update", Cube(0, 0, 1, material: look), id, 1)).Status);
+        var saved = await _db.BuildObjects.AsNoTracking().SingleAsync(o => o.Id == id);
+        Assert.Equal(look, saved.MaterialJson); Assert.Equal(2, saved.Revision);   // what comes back after a reload or reconnect is exactly what was sent
+
+        var tooMany = "{\"faces\":[" + string.Join(",", Enumerable.Range(0, LifeVerse.Shared.Building.MaterialLimits.MaxFaces + 1).Select(i => $"{{\"index\":{i},\"color\":\"#FF0000\"}}")) + "]}";
+        var (s1, b1) = await Send(_builder, "update", Cube(0, 0, 2, material: tooMany), id, 2);
+        Assert.Equal(400, s1); Assert.Equal("invalid_object", Code(b1));
+        var tooBig = "{\"color\":\"#FFFFFF\",\"faces\":[{\"index\":0,\"color\":\"#" + new string('A', LifeVerse.Shared.Building.MaterialLimits.MaxChars) + "\"}]}";
+        var (s2, b2) = await Send(_builder, "update", Cube(0, 0, 2, material: tooBig), id, 2);
+        Assert.Equal(400, s2); Assert.Equal("invalid_object", Code(b2));
+        var after = await _db.BuildObjects.AsNoTracking().SingleAsync(o => o.Id == id);
+        Assert.Equal(look, after.MaterialJson); Assert.Equal(2, after.Revision);   // the object is never left half-changed
+    }
+
+    [Fact]
     public async Task OnlyTheOwnerOrAnAdminChangesWhatOthersMayDo()
     {
         Parcel(_parcelOwner, publicBuild: false);

@@ -308,6 +308,8 @@ namespace LifeVerse.Unity.UI
         public void EditMaterial(Action<JsonObject> change)
         {
             if (_filling) return; if (_b.Selection.Count == 0) { Say("Selecione um objeto.", true); return; }
+            // what the island would refuse (too many faces of their own, too big) is said here and not sent
+            foreach (var state in Selected()) { var tried = Parse(state.MaterialJson); change(tried); if (LifeVerse.Shared.Building.MaterialLimits.Problem(tried.ToJsonString()) is { } why) { Say(why, true); return; } }
             _b.Edit(_b.Selection.ToList(), s => { var m = Parse(s.MaterialJson); change(m); s.MaterialJson = m.ToJsonString(); }, "aparência");
         }
 

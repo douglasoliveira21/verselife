@@ -734,6 +734,7 @@ namespace LifeVerse.Unity.UI
             }
             _recentClock += Time.unscaledDeltaTime; if (_recentClock > 2f) { _recentClock = 0f; NoteRecent(); }
             Builder?.Tick(Time.unscaledDeltaTime); TerrainTools?.Tick(Time.unscaledDeltaTime);
+            views?.PointEditors(Builder?.EditorsPointing(Client.SelfPeerId));   // who edits raises the arm at it, with the stream of dots
             if (Ambient != null && Client.Terrain != null && Client.Terrain.Map != null && Player != null)
             {
                 var spot = Player.GamePosition; var edge = Client.Terrain.Map.HalfExtent - Mathf.Max(Mathf.Abs(spot.x), Mathf.Abs(spot.z)); var weather = Client.Environment != null ? Client.Environment.WeatherShown : "clear";

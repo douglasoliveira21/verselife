@@ -87,7 +87,7 @@ namespace LifeVerse.Unity.UI
 
         // ---- loading -----------------------------------------------------------------------------------------------------------------------
 
-        /// <summary>Reads a file of the person's computer: GLB as it is, glTF gathered with what it points to, DAE converted. False (with the reason on screen) when it cannot be.</summary>
+        /// <summary>Reads a file of the person's computer: GLB as it is, glTF gathered with what it points to, DAE and OBJ converted. False (with the reason on screen) when it cannot be.</summary>
         private static byte[]? Pack(string path, out string problem, out IReadOnlyList<string> warnings)
         {
             problem = ""; warnings = new List<string>();
@@ -100,7 +100,9 @@ namespace LifeVerse.Unity.UI
                 if (extension == ".glb") return bytes;
                 if (extension == ".gltf") return GltfUploadPackager.TryPack(path, bytes, out var glb, out var error) ? glb : Say(error, out problem);
                 if (extension == ".dae") { if (!DaeUploadPackager.TryPack(path, bytes, out var glb, out var error, out var found)) return Say(error, out problem); warnings = found; return glb; }   // only pictures inside the model's folder
-                problem = "Use um arquivo .glb, .gltf ou .dae."; return null;
+                if (extension == ".obj") { if (!ObjUploadPackager.TryPack(path, bytes, out var glb, out var error, out var found)) return Say(error, out problem); warnings = found; return glb; }   // the .mtl and pictures only from the model's folder
+                if (extension == ".fbx") { problem = "FBX ainda não é aceito: exporte o modelo como .glb (ou .obj) no Blender, Maya ou 3ds Max."; return null; }
+                problem = "Use um arquivo .glb, .gltf, .dae ou .obj."; return null;
             }
             catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException) { problem = "Não foi possível ler o arquivo: " + exception.Message; return null; }
             static byte[]? Say(string? error, out string problem) { problem = error ?? "Não foi possível ler o arquivo."; return null; }

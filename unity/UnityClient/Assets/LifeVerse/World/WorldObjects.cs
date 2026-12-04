@@ -1,5 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
 using System.Text.Json;
 using System.Threading.Tasks;
 using LifeVerse.Shared.Building;
@@ -55,6 +57,8 @@ namespace LifeVerse.Unity.World
             public GameObject Object; public WorldObjectState State; public string ShapeKey = "", MaterialKey = ""; public int Generation;
             public Renderer[] Renderers = Array.Empty<Renderer>(); public float Range = MaxRange; public bool Culled; public GameObject Proxy, Model, Lamp, Probe; public string ClipPlaying = ""; public List<(MeshFilter Filter, Mesh Full, Mesh Low)> Lods; public bool LowShown; public UnityEngine.Video.VideoPlayer Video; public RenderTexture VideoTarget; public Material[] MediaMaterials;
             public LevelState Levels;
+            /// <summary>An imported model cut into parts and islands for painting, and the look last painted on it.</summary>
+            public ModelFaceMap Faces; public string FacesKey;
         }
 
         private readonly Dictionary<Guid, Entry> _objects = new Dictionary<Guid, Entry>();
@@ -155,15 +159,20 @@ namespace LifeVerse.Unity.World
                 ? LifeVerse.Shared.Networking.ObstacleField.For(s.PrimitiveType, s.PhysicsJson, new System.Numerics.Vector3(s.PositionX, s.PositionY, s.PositionZ), new System.Numerics.Vector3(s.RotationX, s.RotationY, s.RotationZ), new System.Numerics.Vector3(s.ScaleX, s.ScaleY, s.ScaleZ)) : null);
         }
 
-        public void Remove(Guid id) { _glides.Remove(id); Obstacles.Remove(id); if (_objects.TryGetValue(id, out var entry)) { DropMedia(entry); DropResources(entry); Destroy(entry.Object); _objects.Remove(id); } }
+        public void Remove(Guid id) { _glides.Remove(id); Obstacles.Remove(id); if (_objects.TryGetValue(id, out var entry)) { entry.Faces?.Restore(); if (_faceMarked.Id == id) HideFace(); DropMedia(entry); DropResources(entry); Destroy(entry.Object); _objects.Remove(id); } }
 
         /// <summary>The ids of the faces of an object that has them (a box has 6, a round one fewer); empty for a model or a plant.</summary>
-        public int[] FacesOf(Guid id) => _objects.TryGetValue(id, out var entry) && entry.State != null && entry.Object.GetComponent<MeshFilter>()?.sharedMesh is { } mesh && mesh.subMeshCount > 1 ? FaceIdsOf(entry.State) : Array.Empty<int>();
+        public int[] FacesOf(Guid id)
+        {
+            if (!_objects.TryGetValue(id, out var entry) || entry.State == null) return Array.Empty<int>();
+            if (entry.Model != null) return ModelFaceIds(entry.Faces ??= MapModel(entry.Model));   // a model: its parts and islands
+            return entry.Object.GetComponent<MeshFilter>()?.sharedMesh is { } mesh && mesh.subMeshCount > 1 ? FaceIdsOf(entry.State) : Array.Empty<int>();
+        }
 
         /// <summary>The face of an object a ray (the cursor) hits first, by the triangles of its mesh. False when it hits none or the object has no faces.</summary>
         public bool PickFace(Guid id, Ray ray, out int faceId)
         {
-            faceId = -1; if (!_objects.TryGetValue(id, out var entry) || entry.State == null) return false; var mesh = entry.Object.GetComponent<MeshFilter>()?.sharedMesh; if (mesh == null || mesh.subMeshCount < 2) return false;
+            faceId = -1; if (!_objects.TryGetValue(id, out var entry) || entry.State == null) return false; if (entry.Model != null) return PickModelFace(entry, ray, out faceId); var mesh =entry.Object.GetComponent<MeshFilter>()?.sharedMesh; if (mesh == null || mesh.subMeshCount < 2) return false;
             var ids = FaceIdsOf(entry.State); var toLocal = entry.Object.transform.worldToLocalMatrix; var origin = toLocal.MultiplyPoint3x4(ray.origin); var direction = toLocal.MultiplyVector(ray.direction); var vertices = mesh.vertices; var best = float.MaxValue;
             for (var sub = 0; sub < mesh.subMeshCount && sub < ids.Length; sub++)
             {
@@ -298,8 +307,9 @@ namespace LifeVerse.Unity.World
             go.transform.localScale = new Vector3(Mathf.Max(state.ScaleX, .001f), Mathf.Max(state.ScaleY, .001f), Mathf.Max(state.ScaleZ, .001f));
             entry.Range = Mathf.Clamp(Mathf.Max(state.ScaleX, Mathf.Max(state.ScaleY, state.ScaleZ)) * RangePerMetre, MinRange, MaxRange);
             var type = state.PrimitiveType.ToLowerInvariant();
-            var shapeKey = type + "|" + state.GeometryJson + "|" + ModelAnimations.WithoutAnimation(state.MaterialJson);
-            if (entry.ShapeKey == shapeKey) { ApplyAnimation(entry); return; }
+            // a model is not read again for a new colour or picture: those are painted on the model already loaded
+            var shapeKey = type + "|" + state.GeometryJson + "|" + ModelAnimations.WithoutAnimation(type == "mesh" ? WithoutFaces(state.MaterialJson) : state.MaterialJson);
+            if (entry.ShapeKey == shapeKey) { ApplyAnimation(entry); ApplyModelFaces(entry); return; }
             entry.ShapeKey = shapeKey; entry.Generation++;
             Build(entry, state, type);
         }
@@ -307,7 +317,7 @@ namespace LifeVerse.Unity.World
         private void Build(Entry entry, WorldObjectState state, string type)
         {
             var go = entry.Object; var filter = go.GetComponent<MeshFilter>(); var renderer = go.GetComponent<MeshRenderer>();
-            DropLevels(entry); if (entry.Model != null) { Destroy(entry.Model); entry.Model = null; } if (entry.Proxy != null) { Destroy(entry.Proxy); entry.Proxy = null; }
+            DropLevels(entry); entry.Faces?.Restore(); entry.Faces = null; entry.FacesKey = null; if (entry.Model != null) { Destroy(entry.Model); entry.Model = null; } if (entry.Proxy != null) { Destroy(entry.Proxy); entry.Proxy = null; }
             renderer.enabled = true;
             if (type == "mesh") { BuildModel(entry, state, filter, renderer); }
             else if (type == "tree" || type == "grass") { filter.sharedMesh = NatureMesh(type); renderer.sharedMaterials = NatureMaterials(type, state); }
@@ -419,27 +429,43 @@ namespace LifeVerse.Unity.World
 
         private static Mesh MeshFor(WorldObjectState state, string type)
         {
-            var key = type + "|" + state.GeometryJson;
+            var turns = PrimMesh.Supports(type) ? TurnsOf(state) : null;
+            var key = type + "|" + state.GeometryJson + (turns == null ? "" : "|turns " + string.Join(",", turns.Select(t => t.ToString("R", CultureInfo.InvariantCulture))));
             if (MeshCache.TryGetValue(key, out var cached) && cached != null) return cached;
             Mesh mesh;
-            if (PrimMesh.Supports(type)) mesh = FromPrim(type, PrimParams.Parse(state.GeometryJson));
+            if (PrimMesh.Supports(type)) mesh = FromPrim(type, PrimParams.Parse(state.GeometryJson), turns);
             else if (type == "plane") mesh = Quad();
             else mesh = FromPrim("cube", new PrimParams());
             mesh.name = type; MeshCache[key] = mesh; return mesh;
         }
 
-        private static Mesh FromPrim(string type, PrimParams parameters)
+        /// <summary>The turn of the picture on each face of a primitive (degrees, in the order of its faces): the face's own, else the object's; null when nothing is turned.</summary>
+        private static float[] TurnsOf(WorldObjectState state)
+        {
+            if (string.IsNullOrWhiteSpace(state.MaterialJson) || !state.MaterialJson.Contains("uvRotation")) return null;
+            try
+            {
+                using var document = JsonDocument.Parse(state.MaterialJson); var root = document.RootElement; if (root.ValueKind != JsonValueKind.Object) return null;
+                var ids = FaceIdsOf(state); var turns = new float[ids.Length]; var any = false;
+                for (var i = 0; i < ids.Length; i++) { turns[i] = Number(root, FaceEntry(root, ids[i]), "uvRotation", 0f); any |= !Mathf.Approximately(Mathf.Repeat(turns[i], 360f), 0f); }
+                return any ? turns : null;
+            }
+            catch (JsonException) { return null; }
+        }
+
+        private static Mesh FromPrim(string type, PrimParams parameters, float[] turns = null)
         {
             var data = PrimMesh.Build(type, parameters); var mesh = new Mesh { indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
             var vertices = new List<Vector3>(); var normals = new List<Vector3>(); var uvs = new List<Vector2>(); var submeshes = new List<int[]>();
-            foreach (var face in data.Faces)
+            for (var f = 0; f < data.Faces.Count; f++)
             {
-                var offset = vertices.Count;
+                var face = data.Faces[f]; var offset = vertices.Count;
                 for (var i = 0; i < face.Positions.Length; i++)
                 {
                     var p = face.Positions[i]; var n = face.Normals[i]; var uv = face.Uvs[i];
                     vertices.Add(new Vector3(p.X, p.Y, -p.Z)); normals.Add(new Vector3(n.X, n.Y, -n.Z)); uvs.Add(new Vector2(uv.X, 1f - uv.Y)); // z flipped (GameSpace); Unity's v starts at the bottom
                 }
+                if (turns != null && f < turns.Length) TurnUvs(uvs, Enumerable.Range(offset, face.Positions.Length).ToArray(), turns[f]);
                 var triangles = new int[face.Indices.Length]; for (var i = 0; i < triangles.Length; i++) triangles[i] = face.Indices[i] + offset;
                 submeshes.Add(triangles);
             }
@@ -602,8 +628,17 @@ namespace LifeVerse.Unity.World
             if (!Flag(layer, over, "noTexture") && AssetLoader != null) ApplyPictures(material, layer, over, color, glow != null);
             // a pattern of the system ("texturas do sistema") where no picture of the inventory is chosen
             if (!Flag(layer, over, "noTexture") && AssetOf(layer, over, "texture") == null && BuiltInTextures.Get(Text(layer, over, "builtin")) is { } pattern)
-            { material.SetTexture("_BaseColorMap", pattern); material.SetTextureScale("_BaseColorMap", new Vector2(Number(layer, over, "uvRepeatX", 1f), Number(layer, over, "uvRepeatY", 1f))); material.SetTextureOffset("_BaseColorMap", new Vector2(Number(layer, over, "uvOffsetX", 0f), Number(layer, over, "uvOffsetY", 0f))); }
+            { var (scale, offset) = Placement(layer, over); material.SetTexture("_BaseColorMap", pattern); material.SetTextureScale("_BaseColorMap", scale); material.SetTextureOffset("_BaseColorMap", offset); }
             MaterialCache[cacheKey] = material; return material;
+        }
+
+        /// <summary>How the picture lies on a surface: repeated, moved and mirrored ("flipU", "flipV": the same repeat run backwards from the other edge). The turn is in the mesh (see <see cref="TurnUvs"/>).</summary>
+        private static (Vector2 Scale, Vector2 Offset) Placement(JsonElement layer, JsonElement? over)
+        {
+            var scale = new Vector2(Number(layer, over, "uvRepeatX", 1f), Number(layer, over, "uvRepeatY", 1f)); var offset = new Vector2(Number(layer, over, "uvOffsetX", 0f), Number(layer, over, "uvOffsetY", 0f));
+            if (Flag(layer, over, "flipU")) { offset.x += scale.x; scale.x = -scale.x; }
+            if (Flag(layer, over, "flipV")) { offset.y += scale.y; scale.y = -scale.y; }
+            return (scale, offset);
         }
 
         // ---- pictures on materials ----
@@ -612,7 +647,7 @@ namespace LifeVerse.Unity.World
 
         private void ApplyPictures(Material material, JsonElement layer, JsonElement? over, Color color, bool glows)
         {
-            var scale = new Vector2(Number(layer, over, "uvRepeatX", 1f), Number(layer, over, "uvRepeatY", 1f)); var offset = new Vector2(Number(layer, over, "uvOffsetX", 0f), Number(layer, over, "uvOffsetY", 0f));
+            var (scale, offset) = Placement(layer, over);
             var strength = Mathf.Clamp(Number(layer, over, "normalStrength", 1f), 0f, 2f);
             if (AssetOf(layer, over, "texture") is { } baseMap) Fetch(baseMap, true, texture => { material.SetTexture("_BaseColorMap", texture); material.SetTextureScale("_BaseColorMap", scale); material.SetTextureOffset("_BaseColorMap", offset); });
             if (AssetOf(layer, over, "normalMap") is { } normalMap) Fetch(normalMap, false, texture => { material.SetTexture("_NormalMap", texture); material.SetFloat("_NormalScale", strength); });
@@ -733,6 +768,7 @@ namespace LifeVerse.Unity.World
                 renderer.enabled = false; entry.Model = holder; ModelsLoaded++; ApplyAnimation(entry);
                 entry.Renderers = entry.Object.GetComponentsInChildren<Renderer>(true); entry.Lods = null; entry.LowShown = false;
                 entry.Levels = new LevelState { Asset = asset, Factor = factor, Centre = centre };
+                entry.Faces = null; entry.FacesKey = null; ApplyModelFaces(entry);   // the colours and pictures of its faces
             }
             catch (Exception exception) { Debug.LogWarning("[LifeVerse] modelo " + asset + ": " + exception.Message); }
         }
@@ -770,6 +806,7 @@ namespace LifeVerse.Unity.World
         /// <summary>Swaps the meshes of an imported model for their lighter copies (made the first time they are needed) when it is far, and back when it is near.</summary>
         private void SetLod(Entry entry, bool far)
         {
+            if (entry.Faces != null && entry.Faces.Split) far = false;   // a model with islands painted apart keeps its full meshes (the lighter copies do not have those slots)
             if (entry.Model == null || far == entry.LowShown) return;
             if (far && entry.Lods == null)
             {

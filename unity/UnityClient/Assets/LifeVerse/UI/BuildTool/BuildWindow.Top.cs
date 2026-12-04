@@ -58,7 +58,9 @@ namespace LifeVerse.Unity.UI
             // Edit
             OnOption("radio position", () => ChooseHandles(BuildEditor.GizmoMode.Move, false)); OnOption("radio rotate", () => ChooseHandles(BuildEditor.GizmoMode.Rotate, false)); OnOption("radio stretch", () => ChooseHandles(BuildEditor.GizmoMode.Scale, false)); OnOption("radio select face", () => ChooseHandles(_b.Mode, true));
             _ui.Unavailable("checkbox edit linked parts", "selecionar o conjunto inteiro e as suas partes chega com o editor 3D (próxima fase).");
-            _ui.Unavailable("checkbox uniform", "esticar de um lado só chega com o editor 3D; hoje o objeto estica sempre dos dois."); _ui.Unavailable("checkbox stretch textures", "a textura acompanha o tamanho; ajustar as repetições chega com o editor 3D.");
+            OnCheck("checkbox uniform", v => _b.StretchBothSides = v);
+            if (_ui.Check("checkbox uniform") is { } bothSides) bothSides.tooltip = "Ligado: o quadradinho de uma face estica o objeto para os dois lados. Desligado: só para o lado puxado (a face oposta fica parada). Os quadradinhos brancos dos cantos mudam o tamanho todo, na mesma proporção.";
+            _ui.Unavailable("checkbox stretch textures", "a textura acompanha o tamanho; ajustar as repetições chega com o editor 3D.");
             OnCheck("checkbox snap to grid", v => { _b.SnapToGrid = v; _links.Remember?.Invoke("build.snap", v ? "true" : "false"); });
             OnPick("combobox grid mode", i => { _b.LocalAxes = i == 1; _links.Remember?.Invoke("build.space", i == 1 ? "local" : "world"); });
             if (_ui.Combo("combobox grid mode") is { } grid) grid.tooltip = "De que lado as setas de mover apontam: do mundo ou do objeto";
@@ -110,7 +112,7 @@ namespace LifeVerse.Unity.UI
             _ui.Slider("slider zoom")?.SetValueWithoutNotify(ZoomValue()); _ui.Enable("slider zoom", _links.Camera != null);
             Options(new[] { "radio move" }, _ => true);
             Options(new[] { "radio position", "radio rotate", "radio stretch", "radio select face" }, n => n == (_b.FacePick ? "radio select face" : _b.Mode == BuildEditor.GizmoMode.Rotate ? "radio rotate" : _b.Mode == BuildEditor.GizmoMode.Scale ? "radio stretch" : "radio position"));
-            _ui.Check("checkbox snap to grid")?.SetValueWithoutNotify(_b.SnapToGrid); Choice("combobox grid mode", new[] { "Mundo", "Local" }, _b.LocalAxes ? 1 : 0, true);
+            _ui.Check("checkbox snap to grid")?.SetValueWithoutNotify(_b.SnapToGrid); _ui.Check("checkbox uniform")?.SetValueWithoutNotify(_b.StretchBothSides); Choice("combobox grid mode", new[] { "Mundo", "Local" }, _b.LocalAxes ? 1 : 0, true);
             _ui.Enable("link_btn", all.Count >= 2); _ui.Enable("unlink_btn", all.Any(s => s.ParentObjectId != null || s.GroupId != null));
             _align.style.display = Mode == BuildMode.Edit && all.Count >= 2 ? DisplayStyle.Flex : DisplayStyle.None;
             var creating = Mode == BuildMode.Create && all.Count == 0; _import.style.display = _package.style.display = creating ? DisplayStyle.Flex : DisplayStyle.None;
@@ -121,7 +123,7 @@ namespace LifeVerse.Unity.UI
             _ui.Visible("cost_text_border", !land);
             _ui.Visible("selection_empty", !land && all.Count == 0 && !creating);
             _ui.Visible("selection_faces", Mode == BuildMode.Edit && _b.FacePick && first != null);
-            if (_ui.Words("selection_faces") is { } faces) faces.text = _b.PickedFace >= 0 ? "Face escolhida: " + FaceName(_b.PickedFace) : "Nenhuma face escolhida: clique numa";
+            if (_ui.Words("selection_faces") is { } faces) faces.text = _b.PickedFaces.Count > 1 ? _b.PickedFaces.Count + " faces escolhidas (Shift + clique soma ou tira)" : _b.PickedFace >= 0 ? "Face escolhida: " + FaceName(_b.PickedFace) : "Nenhuma face escolhida: clique numa";
             _ui.Visible("selection_count", !land && all.Count > 0);
             if (_ui.Button("selection_count") is { } count) count.text = SelectionLine(all, first);
         }

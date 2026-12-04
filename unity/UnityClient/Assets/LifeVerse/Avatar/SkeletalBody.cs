@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using LifeVerse.Shared.Avatar;
@@ -219,7 +219,7 @@ namespace LifeVerse.Unity.Avatar
                 if (!Soaring) { CrossFade(); StartSoaring(); }
                 _ownState = null; _current = null; _previous = null; Fade(delta);
                 Soar(delta);
-                _gesture = gesture; _motion = motion; _fingers.Apply(side => HandShape.For(_motion, _gesture, side, HoldsHand != null && HoldsHand(side)), delta);
+                _gesture = gesture; _motion = motion; _fingers.Apply(side => HandShape.For(_motion, Pointing && side == 'r' ? AvatarView.Gesture.Point : _gesture, side, HoldsHand != null && HoldsHand(side)), delta);
                 return;
             }
             if (Soaring) { Soaring = false; CrossFade(); }
@@ -228,7 +228,7 @@ namespace LifeVerse.Unity.Avatar
                 if (!InAir) { CrossFade(); Walking = false; StartFalling(); }
                 _ownState = null; _current = null; _previous = null; Fade(delta);
                 FallThrough(delta);
-                _gesture = gesture; _motion = motion; _fingers.Apply(side => HandShape.For(_motion, _gesture, side, HoldsHand != null && HoldsHand(side)), delta);
+                _gesture = gesture; _motion = motion; _fingers.Apply(side => HandShape.For(_motion, Pointing && side == 'r' ? AvatarView.Gesture.Point : _gesture, side, HoldsHand != null && HoldsHand(side)), delta);
                 return;
             }
             if (InAir) { InAir = false; CrossFade(); }
@@ -236,7 +236,7 @@ namespace LifeVerse.Unity.Avatar
             {
                 _ownState = null; _current = null; _previous = null; Fade(delta);
                 SitOnChair(delta, fullClips);
-                _gesture = gesture; _motion = motion; _fingers.Apply(side => HandShape.For(_motion, _gesture, side, HoldsHand != null && HoldsHand(side)), delta);
+                _gesture = gesture; _motion = motion; _fingers.Apply(side => HandShape.For(_motion, Pointing && side == 'r' ? AvatarView.Gesture.Point : _gesture, side, HoldsHand != null && HoldsHand(side)), delta);
                 return;
             }
             if (OnChair) StartGettingUp();
@@ -244,7 +244,7 @@ namespace LifeVerse.Unity.Avatar
             {
                 _ownState = null; _current = null; _previous = null; _moment = null; Walking = false; Fade(delta);
                 GetUp(delta, fullClips);
-                _gesture = gesture; _motion = motion; _fingers.Apply(side => HandShape.For(_motion, _gesture, side, HoldsHand != null && HoldsHand(side)), delta);
+                _gesture = gesture; _motion = motion; _fingers.Apply(side => HandShape.For(_motion, Pointing && side == 'r' ? AvatarView.Gesture.Point : _gesture, side, HoldsHand != null && HoldsHand(side)), delta);
                 return;
             }
             _gettingUp = 0f;   // walking off cuts it short
@@ -253,7 +253,7 @@ namespace LifeVerse.Unity.Avatar
                 if (!Walking) { CrossFade(); StartWalking(); }
                 _ownState = null; _current = null; _previous = null; Fade(delta);
                 Walk(delta, motion, fullClips);
-                _gesture = gesture; _motion = motion; _fingers.Apply(side => HandShape.For(_motion, _gesture, side, HoldsHand != null && HoldsHand(side)), delta);
+                _gesture = gesture; _motion = motion; _fingers.Apply(side => HandShape.For(_motion, Pointing && side == 'r' ? AvatarView.Gesture.Point : _gesture, side, HoldsHand != null && HoldsHand(side)), delta);
                 return;
             }
             if (Walking) { Walking = false; CrossFade(); }
@@ -288,7 +288,7 @@ namespace LifeVerse.Unity.Avatar
                 deltas = Procedural(pose, headPitch); hipsOffset = new Vector3(0f, -drop / Mathf.Max(_unit, 1e-4f), 0f);
             }
             _lifted = Mathf.MoveTowards(_lifted, Lift, delta * 1.5f); hipsOffset.y += _lifted / Mathf.Max(_unit, 1e-4f);
-            Apply(deltas, hipsOffset); _gesture = gesture; _motion = motion; _fingers.Apply(side => HandShape.For(_motion, _gesture, side, HoldsHand != null && HoldsHand(side)), delta);
+            Apply(deltas, hipsOffset); _gesture = gesture; _motion = motion; _fingers.Apply(side => HandShape.For(_motion, Pointing && side == 'r' ? AvatarView.Gesture.Point : _gesture, side, HoldsHand != null && HoldsHand(side)), delta);
         }
 
         private AvatarView.Gesture _gesture; private NetworkMotionState _motion;
