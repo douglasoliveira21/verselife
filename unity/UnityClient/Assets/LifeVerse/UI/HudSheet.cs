@@ -87,13 +87,29 @@ namespace LifeVerse.Unity.UI
         {
             Button button = null; button = UiKit.Button("", () => Activate(entry, button)); button.name = "item-" + entry.Label; button.userData = entry; button.AddToClassList("lv-sheet-item");
             var mark = Row("lv-sheet-mark"); mark.pickingMode = PickingMode.Ignore; if (entry.IsOn) { mark.Add(new Icon("check", 12)); button.AddToClassList("lv-sheet-item-on"); } button.Add(mark);
-            button.Add(UiKit.Text(entry.Label, "lv-sheet-word"));
+            var word = UiKit.Text(entry.Label, "lv-sheet-word"); button.Add(word); KeepWordsWhole(word);
             var key = entry.KeyWords; if (!string.IsNullOrEmpty(key)) button.Add(UiKit.Text(key, "lv-sheet-key"));
             if (entry.IsSubmenu) { var arrow = new Icon("chevron-right", 12) { pickingMode = PickingMode.Ignore }; arrow.AddToClassList("lv-sheet-arrow"); button.Add(arrow); button.AddToClassList("lv-sheet-item-sub"); }
             var why = entry.WhyGrey; if (!string.IsNullOrEmpty(why)) { button.AddToClassList("lv-sheet-item-off"); button.tooltip = why; } else if (!string.IsNullOrEmpty(entry.Tip)) button.tooltip = entry.Tip;
             // pointing at a line opens its submenu, or closes the submenus of the lines beside it
             button.RegisterCallback<PointerEnterEvent>(_ => { if (entry.IsSubmenu && string.IsNullOrEmpty(entry.WhyGrey)) OpenFlyout(entry, button, depth + 1); else CloseFlyouts(depth); });
             return button;
+        }
+
+        /// <summary>
+        /// A line's words never get narrower than its longest word, measured with its own font once it is on the screen. In a narrow column the shortcut
+        /// (Alt+Shift+M) then goes down under the words (the line wraps) instead of squeezing them until a word spills out.
+        /// </summary>
+        private static void KeepWordsWhole(TextElement word)
+        {
+            EventCallback<GeometryChangedEvent> measure = null;
+            measure = _ =>
+            {
+                word.UnregisterCallback(measure); var longest = 0f;
+                foreach (var part in (word.text ?? "").Split(' ')) if (part.Length > 0) longest = Mathf.Max(longest, word.MeasureTextSize(part, 0, VisualElement.MeasureMode.Undefined, 0, VisualElement.MeasureMode.Undefined).x);
+                if (longest > 0f) word.style.minWidth = Mathf.Ceil(longest) + 1f;
+            };
+            word.RegisterCallback(measure);
         }
 
         /// <summary>What a click (or Enter) on an entry does: a submenu opens, a grey entry does nothing, any other closes the sheet and runs.</summary>
