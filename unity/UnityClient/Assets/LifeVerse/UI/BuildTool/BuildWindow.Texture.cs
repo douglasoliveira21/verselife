@@ -254,7 +254,7 @@ namespace LifeVerse.Unity.UI
         private void OpenMedia()
         {
             if (_b.Selection.Count == 0) { Say("Selecione um objeto.", true); return; }
-            Child("build-media", () => new BuildMediaWindow(_c.Ui, First()?.MaterialJson, media => EditMaterial(m => m["media"] = media)), true);
+            Child("build-media", () => new BuildMediaWindow(_c.Ui, First()?.MaterialJson, media => EditMaterial(m => m["media"] = media.DeepClone())), true);
         }
 
         private void RefreshTexture(List<WorldObjectState> all, WorldObjectState first)

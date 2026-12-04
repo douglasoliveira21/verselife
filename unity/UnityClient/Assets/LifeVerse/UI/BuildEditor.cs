@@ -527,7 +527,7 @@ namespace LifeVerse.Unity.UI
         public bool BoundsOf(Guid id, out UnityEngine.Bounds bounds)
         {
             bounds = default; var go = Objects?.ViewOf(id); if (go == null) return false; var any = false;
-            foreach (var renderer in go.GetComponentsInChildren<Renderer>()) { if (renderer == null) continue; if (!any) { bounds = renderer.bounds; any = true; } else bounds.Encapsulate(renderer.bounds); }
+            foreach (var renderer in go.GetComponentsInChildren<Renderer>()) { if (renderer == null || WorldObjects.IsEditorMark(renderer)) continue; if (!any) { bounds = renderer.bounds; any = true; } else bounds.Encapsulate(renderer.bounds); }
             if (!any) bounds = new UnityEngine.Bounds(go.transform.position, Vector3.one); return true;
         }
 

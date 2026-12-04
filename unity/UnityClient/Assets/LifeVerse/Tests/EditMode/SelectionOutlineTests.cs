@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using LifeVerse.Unity.UI;
 using LifeVerse.Unity.World;
 using NUnit.Framework;
 using UnityEngine;
@@ -37,6 +38,25 @@ namespace LifeVerse.Unity.Tests.EditMode
             CollectionAssert.AreEqual(materials, view.GetComponent<MeshRenderer>().sharedMaterials, "and so are its materials");
             var renderer = shell.GetComponent<MeshRenderer>(); Assert.AreEqual(ShadowCastingMode.Off, renderer.shadowCastingMode); Assert.IsFalse(renderer.receiveShadows, "no shadows: the light of the scene is the same");
             _objects.ShowOutline(Array.Empty<Guid>()); Assert.IsFalse(_objects.IsOutlined(id)); Assert.IsNull(Shell(id), "the shell goes with the editing");
+        }
+
+        [Test]
+        public void TheRimAndTheFaceMarkAreNotPartOfTheObjectsBox()
+        {
+            // the editor's box (aligning, sizes, the pointing arm) must be the object's own, whatever is drawn over it: a rim far from the camera is centimetres wide
+            var id = Guid.NewGuid(); Assert.IsTrue(_objects.ApplyOperation(State(id, "cube", sy: 3)));
+            var api = new IslandEntryClient("http://127.0.0.1:9"); var client = _objects.gameObject.AddComponent<WorldClient>(); client.Objects = _objects;
+            try
+            {
+                var editor = new LifeVerse.Unity.UI.BuildEditor(new ApiContext { Api = api }, () => client, () => _camera, () => Vector3.zero, () => null);
+                Assert.IsTrue(editor.BoundsOf(id, out var plain));
+                _camera.transform.position = new Vector3(0, 1, -60); _objects.ShowOutline(new[] { id }); _objects.TickOutline(_camera, 0f); _objects.ShowFaces(id, new[] { 0, 2 });
+                Assert.IsNotNull(Shell(id)); Assert.IsTrue(_objects.FaceShown);
+                Assert.IsTrue(editor.BoundsOf(id, out var marked));
+                Assert.AreEqual(plain.min.y, marked.min.y, 1e-4f, "the base is the object's, not the rim's"); Assert.AreEqual(plain.size.x, marked.size.x, 1e-4f);
+                Assert.IsTrue(WorldObjects.IsEditorMark(Shell(id).GetComponent<Renderer>())); Assert.IsFalse(WorldObjects.IsEditorMark(_objects.ViewOf(id).GetComponent<Renderer>()));
+            }
+            finally { api.Dispose(); }
         }
 
         [Test]

@@ -29,6 +29,15 @@ namespace LifeVerse.Unity.World
         public int OutlineShells => _outlines.Values.Sum(o => o.Shells.Count);
         public bool IsOutlined(Guid id) => _outlines.ContainsKey(id);
 
+        /// <summary>True for what the editor draws over an object (the outline, the face mark, the collider wires): not part of the object, so its box, alignment and size leave it out.</summary>
+        public static bool IsEditorMark(Renderer renderer)
+        {
+            for (var t = renderer.transform; t != null; t = t.parent)
+                if (t.name == "Outline" || t.name == "Face mark" || t.name == "Collider wires") return true;
+                else if (t.name.StartsWith("Object ", StringComparison.Ordinal)) return false;
+            return false;
+        }
+
         /// <summary>Outlines exactly these objects (and takes the outline off any other). An empty list clears all of them.</summary>
         public void ShowOutline(IEnumerable<Guid> ids)
         {

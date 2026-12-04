@@ -66,6 +66,16 @@ namespace LifeVerse.Unity.Tests.EditMode
         }
 
         [Test]
+        public void ANodeTriedOnTheThrowawayCopyCanStillGoIntoTheRealEdit()
+        {
+            // EditMaterial tries a change (like "media") on a copy before sending, then runs it again on the real state
+            var media = Json("{\"url\":\"https://example.com/a.mp4\",\"face\":0}");
+            var tried = Json("{\"color\":\"#FFFFFF\"}"); tried["media"] = media; tried.Clear();
+            var real = Json("{\"color\":\"#FFFFFF\"}"); Assert.DoesNotThrow(() => real["media"] = media, "emptying the copy frees the node");
+            StringAssert.Contains("a.mp4", real.ToJsonString());
+        }
+
+        [Test]
         public void AChangeGoesToEveryChosenFaceAndOnlyToThem()
         {
             var m = Json("{\"color\":\"#FFFFFF\",\"faces\":[{\"index\":1,\"color\":\"#00FF00\"}]}");
