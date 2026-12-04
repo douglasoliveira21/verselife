@@ -10,10 +10,10 @@ Preparado em 4/12/2026. A 0.9.5 traz tudo da 0.9.4 e mais a edição de objetos 
 
 **Publique a 0.9.5 no lugar da 0.9.4.**
 
-O jogo foi compilado com o código do commit `d9c6c43`. O `release.json` mostra `a9d17b4`, porque o script grava o commit em que a compilação começou, e as correções de `d9c6c43` ainda não estavam commitadas nesse momento. O conteúdo é o mesmo.
+O jogo foi compilado com o código do commit `d1a2835`. O `release.json` mostra `6227157`, porque o script grava o commit em que a compilação começou, e as últimas correções ainda não estavam commitadas nesse momento. O conteúdo é o mesmo.
 
 ## 1. Implantar a API
-Easypanel → app da API → **Implantar** a partir do `main` (`d9c6c43` ou mais novo). Depois, conferir que a API respondeu `Healthy`. Não há migração de banco.
+Easypanel → app da API → **Implantar** a partir do `main` (`d1a2835` ou mais novo). Depois, conferir que a API respondeu `Healthy`. Não há migração de banco.
 
 O que muda:
 - a API passa a aceitar os números de face de modelos importados;
@@ -41,8 +41,8 @@ O protocolo não mudou, então a 0.9.4 continua entrando nas ilhas.
 ## 3. Publicar o jogo
 | Arquivo (em `artifacts\unity-0.9.5\`) | Bytes | SHA-256 |
 |---|---|---|
-| `LifeVerse-Setup-0.9.5-unity.exe` (enviar no painel) | 99.833.634 | `9f9734f17e1efb453ed337dd4d29a0e60b400e5070a050be36cded9f3107926a` |
-| `LifeVerse-unity-windows-0.9.5.zip` (o jogo sem instalador) | 120.503.933 | `9919c56aa55bc9038822180c8fcdda3d19420baf80f13a1f96a8de2bb313dec1` |
+| `LifeVerse-Setup-0.9.5-unity.exe` (enviar no painel) | 99.828.992 | `b57059c12cbf37cff5f41ef176ef8ce90b3b36a216ddf9ada428215355e8a0c6` |
+| `LifeVerse-unity-windows-0.9.5.zip` (o jogo sem instalador) | 120.504.348 | `76d624f10d1047c4efd12a4b5cccf99bb8bae67f22d057b531bc65c35cc509ab` |
 
 Painel → **Versão do jogo** → escolher `LifeVerse-Setup-0.9.5-unity.exe` → **Opcional** → texto abaixo → **Enviar e publicar**.
 
@@ -65,14 +65,16 @@ Painel → **Versão do jogo** → escolher `LifeVerse-Setup-0.9.5-unity.exe` �
   - EditMode: 436 aprovados, 1 ignorado;
   - ilha: 86 de 86;
   - API: 2.868 aprovados. Um teste do depurador de scripts falhou uma vez e passou ao rodar de novo.
-- **Autoteste do mundo no pacote 0.9.5** (o mesmo conteúdo do instalador): passou por toda a parte de construção e edição e pelo menu radial. No caminho, achou dois defeitos desta fase, já corrigidos em `d9c6c43`:
-  - a caixa de um objeto selecionado incluía o contorno, e "Alinhar" errava;
-  - a checagem de limite quebrava a aplicação de mídia num objeto.
-- **Onde o autoteste parou:** na janela de inventário, porque a checagem ainda espera o inventário de antes do projeto "Inventário como no Second Life". Ela e as checagens seguintes não foram vistas rodando nesta versão.
+- **Autoteste do mundo no pacote 0.9.5** (o mesmo conteúdo do instalador): **aprovado, 439 verificações**. Para chegar lá, foi preciso:
+  - **Corrigir dois defeitos desta fase** (em `d9c6c43`):
+    - a caixa de um objeto selecionado incluía o contorno, e "Alinhar" errava;
+    - a checagem de limite quebrava a aplicação de mídia num objeto.
+  - **Corrigir um defeito do menu ⋮** (em `d1a2835`): numa tela de 1280 px, o atalho ao lado de "Silenciar o som" espremia a palavra até ela sair da caixa.
+  - **Atualizar expectativas antigas de outros projetos:** a física dos modelos importados, o menu radial em páginas, o inventário que abre na árvore e a conversa privada em janela própria.
+- **EditMode** depois das correções: 436 aprovados, 1 ignorado.
 - **Pacote do servidor:** gerado a partir de `a9d17b4`. O que mudou depois foi só código do jogo.
 
 ## O que não foi verificado
-- O inventário e as partes do autoteste depois dele.
 - A API e a ilha novas em produção.
 - Duas pessoas de verdade editando juntas.
 - O instalador sendo executado sobre uma versão instalada.
