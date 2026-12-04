@@ -77,8 +77,16 @@ Nenhum sistema paralelo foi criado.
 - **OBJ sem normais:** a primeira versão separava um quadrado em dois. As normais planas agora juntam os cantos pelo lado plano, não pelo triângulo.
 - **Limite de tamanho:** a aparência não pode passar de 32 KB sem mudar o protocolo (a mensagem tem até 64 KB). O que subiu foi o número de faces.
 - **Teste instável fora desta área:** `LuaDebuggerTests.StepInGoesToTheNextLine…` falhou uma vez e passou quando rodado de novo.
+- **Achados pelo autoteste do mundo no pacote 0.9.5** (corrigidos em `d9c6c43`, com teste de EditMode novo para cada um; EditMode passou a 436 aprovados e 1 ignorado):
+  - **Caixa da seleção:** a caixa de um objeto selecionado incluía o contorno da Fase 1, então "Alinhar" e os tamanhos erravam pela largura da borda. A caixa agora ignora o contorno, o destaque de face e as linhas de colisão.
+  - **Mídia:** a checagem de limite da Fase 7 rodava a mudança duas vezes, e aplicar mídia num objeto dava erro. A checagem agora usa uma cópia descartável.
+- **Autoteste do mundo desatualizado:** ele não era rodado havia algumas versões e tinha expectativas antigas de outros projetos:
+  - a física dos modelos importados e o menu radial em páginas: atualizados;
+  - o inventário: ainda pendente.
 
 ## Pendente
+- **Publicar a 0.9.5:** passo a passo em [PUBLICAR-0.9.5.md](PUBLICAR-0.9.5.md).
+- **Atualizar a checagem do inventário no autoteste do mundo** (do projeto do inventário) e ver as partes seguintes rodando.
 - **Deploy da API e da ilha.** Sem isso, a produção não tem:
   - o braço dos outros (`peerId`, Fase 2);
   - os números de face de modelo (Fase 4);
