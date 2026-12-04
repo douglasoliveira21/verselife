@@ -76,6 +76,17 @@ namespace LifeVerse.Unity.Tests.EditMode
             return (field, physics);
         }
 
+        [Test]
+        public void RebuildingTheCollisionAwayFromTheMainThreadPutsTheFeetOnTheRealFloor()
+        {
+            // "Refazer colisão" reads the file and works the shape out on a worker thread, as here; the floor of the house is .2 m thick
+            var geometry = Task.Run(() => CollisionBuilder.Build(ModelScene.Read(HouseGlb(1.2f)), "triangle")).Result; Assert.IsNotNull(geometry?.Voxels); Assert.IsTrue(geometry.Voxels.HasTops);
+            var physics = geometry.WriteInto(PhysicsRules.ForImport(10f, 3.2f, 8f, "triangle")); var field = new ObstacleField();
+            field.Set(System.Guid.NewGuid(), ObstacleField.For("mesh", physics, new V3(0f, 1.6f, 0f), V3.Zero, new V3(10f, 10f, 10f)));
+            var inside = Walk(field, 0f, 0f, 0f, 0f, 180, 1f);
+            Assert.AreEqual(.2f, inside.Y, .02f, "on the floor of the house, not a cube above it"); Assert.IsTrue(inside.Grounded);
+        }
+
         private static AuthoritativePlayerState Walk(ObstacleField field, float x, float z, float dx, float dz, int steps = 420, float y = 0f)
         {
             var state = new AuthoritativePlayerState { X = x, Y = y, Z = z };

@@ -25,7 +25,8 @@ namespace LifeVerse.Unity.UI
             string heldBy = null; if (Builder != null) foreach (var part in linkset) if (Builder.HeldByOther(part, out var who)) { heldBy = who; break; }
             var (saleType, price) = BuildEditor.SaleOf(state);
             var facts = new ObjectFacts(Api.UserId, state.OwnerUserId, rights, linkset.Any(part => objects.StateOf(part)?.EditLocked == true), AnyoneCopy(state.PermissionsJson), saleType, price, BuildEditor.PayPriceOf(state),
-                BuildCarried(state).Count, linkset.Count, heldBy, IslandAdmin, Builder != null, PhysicsRules.Read(state.PhysicsJson) is { Physical: true, Kinematic: false, Pushable: true });   // an administrator of the island may return or delete other people's objects
+                BuildCarried(state).Count, linkset.Count, heldBy, IslandAdmin, Builder != null, PhysicsRules.Read(state.PhysicsJson) is { Physical: true, Kinematic: false, Pushable: true },
+                string.Equals(state.PrimitiveType, "mesh", StringComparison.OrdinalIgnoreCase) && PhysicsRules.Read(state.PhysicsJson).CollisionShape == "triangle");   // an administrator of the island may return or delete other people's objects
             return (state, linkset, facts);
         }
 
@@ -93,6 +94,7 @@ namespace LifeVerse.Unity.UI
                 case ObjectAction.Protect: case ObjectAction.Unprotect: if (NeedBuilder()) Builder.Protect(linkset, action == ObjectAction.Protect); break;
                 case ObjectAction.ReturnToOwner: if (NeedBuilder()) Builder.Return(linkset); break;
                 case ObjectAction.Scripts: new LuaEditorWindow(Context, _island, id).Open(); break;
+                case ObjectAction.RebuildCollision: if (NeedBuilder()) RebuildCollision(state); break;
             }
         }
 

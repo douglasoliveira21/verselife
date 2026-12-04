@@ -5,17 +5,17 @@ namespace LifeVerse.Shared.Building;
 /// <summary>What the menu of the right button can offer for an object of the world.</summary>
 public enum ObjectAction
 {
-    Touch, Sit, Open, Buy, Pay, Take, TakeCopy, Duplicate, Edit, EditPart, EditLinkset, Rename, Delete, Protect, Unprotect, ReturnToOwner, Properties, Inspect, Scripts, Zoom, Hold,
+    Touch, Sit, Open, Buy, Pay, Take, TakeCopy, Duplicate, Edit, EditPart, EditLinkset, Rename, Delete, Protect, Unprotect, ReturnToOwner, Properties, Inspect, Scripts, Zoom, Hold, RebuildCollision,
 }
 
 /// <summary>
 /// What the person's client knows about an object when the right button is pressed on it. <see cref="OwnerRights"/> are the rights of the whole linkset (the strictest of its parts),
 /// as the server judges them; <see cref="HeldBy"/> is the name of somebody else editing it right now; <see cref="ManagesLand"/> is true when the person owns the island or the land
-/// under the object (the island decides again in every case).
+/// under the object (the island decides again in every case); <see cref="ExactModel"/> is true for an imported model that collides with its own surface ("Malha do nível alto").
 /// </summary>
 public sealed record ObjectFacts(
     Guid Me, Guid Owner, int OwnerRights, bool EditLocked = false, bool AnyoneCopy = false, string SaleType = "none", long SalePrice = 0, long PayPrice = 0,
-    int Carried = 0, int LinksetSize = 1, string? HeldBy = null, bool ManagesLand = false, bool CanBuild = true, bool Physical = false);
+    int Carried = 0, int LinksetSize = 1, string? HeldBy = null, bool ManagesLand = false, bool CanBuild = true, bool Physical = false, bool ExactModel = false);
 
 /// <summary>One line of the menu: shown, perhaps greyed out with the reason, and how early it comes (the first ones fill the quick ring).</summary>
 public sealed record ObjectChoice(ObjectAction Action, string Label, bool Enabled, string Hint, int Order);
@@ -35,7 +35,7 @@ public static class ObjectContextActions
         [ObjectAction.Take] = "Pegar", [ObjectAction.TakeCopy] = "Pegar cópia", [ObjectAction.Duplicate] = "Criar cópia", [ObjectAction.Edit] = "Editar",
         [ObjectAction.EditPart] = "Editar peça", [ObjectAction.EditLinkset] = "Editar conjunto", [ObjectAction.Rename] = "Renomear", [ObjectAction.Delete] = "Excluir",
         [ObjectAction.Protect] = "Bloquear", [ObjectAction.Unprotect] = "Desbloquear", [ObjectAction.ReturnToOwner] = "Devolver ao dono", [ObjectAction.Properties] = "Propriedades",
-        [ObjectAction.Inspect] = "Inspecionar", [ObjectAction.Scripts] = "Scripts", [ObjectAction.Zoom] = "Dar zoom", [ObjectAction.Hold] = "Segurar",
+        [ObjectAction.Inspect] = "Inspecionar", [ObjectAction.Scripts] = "Scripts", [ObjectAction.Zoom] = "Dar zoom", [ObjectAction.Hold] = "Segurar", [ObjectAction.RebuildCollision] = "Refazer colisão",
     };
 
     /// <summary>How many actions the quick ring shows before "Mais…" (the ring holds eight slices; the eighth is "Mais…").</summary>
@@ -75,6 +75,7 @@ public static class ObjectContextActions
             Add(f.EditLocked ? ObjectAction.Unprotect : ObjectAction.Protect, 11, true, f.EditLocked ? "Volta a poder ser movido, mudado e apagado." : "Protege contra edição sem querer.");
             if (!mine) Add(ObjectAction.ReturnToOwner, 8, true, "Manda o objeto de volta para o inventário do dono.");
             Add(ObjectAction.Scripts, 13);
+            if (mine && f.ExactModel) Add(ObjectAction.RebuildCollision, 15, !f.EditLocked && !busy, f.EditLocked ? protectedWhy : busy ? busyWhy : "Calcula de novo a forma por onde se anda e se bate neste modelo (paredes, chão, portas), com a versão atual do jogo. Vale para todas as cópias dele.");
         }
 
         Add(ObjectAction.Inspect, mine ? 7 : 4, true, "Criador, dono e permissões (copiar, modificar, transferir).");

@@ -111,4 +111,14 @@ public sealed class ObjectContextActionsTests
         Assert.True(menu.Count > ObjectContextActions.QuickCount); Assert.Equal(ObjectContextActions.QuickCount, ObjectContextActions.Quick(menu).Count);
         Assert.All(ObjectContextActions.Labels.Keys, a => Assert.False(string.IsNullOrWhiteSpace(ObjectContextActions.Labels[a])));
     }
+
+    [Fact]
+    public void TheOwnerOfAnExactModelMayRebuildItsCollisionAndNobodyElse()
+    {
+        var mine = Find(Menu(new ObjectFacts(Me, Me, ItemRights.Standard, ExactModel: true)), ObjectAction.RebuildCollision)!; Assert.True(mine.Enabled); Assert.Equal("Refazer colisão", mine.Label);
+        Assert.Null(Find(Menu(new ObjectFacts(Me, Me, ItemRights.Standard)), ObjectAction.RebuildCollision));   // a box or a model with a simple shape: nothing to rebuild
+        Assert.Null(Find(Menu(new ObjectFacts(Me, Other, ItemRights.Standard, ManagesLand: true, ExactModel: true)), ObjectAction.RebuildCollision));   // the shape belongs to whoever sent the model
+        Assert.False(Find(Menu(new ObjectFacts(Me, Me, ItemRights.Standard, EditLocked: true, ExactModel: true)), ObjectAction.RebuildCollision)!.Enabled);
+        Assert.DoesNotContain(ObjectContextActions.Quick(Menu(new ObjectFacts(Me, Me, ItemRights.Standard, ExactModel: true))), c => c.Action == ObjectAction.RebuildCollision);   // a rare action: in "Mais…", not in the ring
+    }
 }
