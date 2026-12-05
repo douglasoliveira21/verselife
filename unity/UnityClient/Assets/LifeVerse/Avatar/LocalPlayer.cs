@@ -66,6 +66,11 @@ namespace LifeVerse.Unity.Avatar
         public int Corrections { get; private set; }
         public float LastError { get; private set; }
         public float HeadingDegrees { get; private set; }
+        /// <summary>How quickly one's own drawn body turns to where it goes (per second, easing out): about a quarter of a second for most of a turn.</summary>
+        public const float BodyTurnRate = 9f;
+        /// <summary>Where one's own body is drawn facing now, on its way to <see cref="HeadingDegrees"/>.</summary>
+        public float DrawnHeading => _drawnHeading;
+        private float _drawnHeading; private bool _drawnHeadingSet;
         public Vector3 GamePosition => new Vector3(State.X, State.Y, State.Z);
 
         // ---- walking to a point (a double click on the ground) ----
@@ -153,7 +158,11 @@ namespace LifeVerse.Unity.Avatar
             KeepAskingForSeat();
             _ease = Vector3.Lerp(_ease, Vector3.zero, 1f - Mathf.Exp(-14f * delta));
             DrawnPosition = Driving == null && (GamePosition - _before).sqrMagnitude < 1f ? Vector3.Lerp(_before, GamePosition, Mathf.Clamp01(_accumulator / Step)) + _ease : GamePosition;
-            var posture = Posture; var shown = DrawnPosition; var shownHeading = HeadingDegrees;
+            var posture = Posture; var shown = DrawnPosition;
+            // the body turns round to where it goes in a moment, as the others' do, instead of facing the new way at once (seated or driving it faces at once)
+            if (!_drawnHeadingSet || Driving != null || State.Seated || ServerSeated || OnObjectSeat) { _drawnHeading = HeadingDegrees; _drawnHeadingSet = true; }
+            else _drawnHeading = Mathf.LerpAngle(_drawnHeading, HeadingDegrees, 1f - Mathf.Exp(-BodyTurnRate * delta));
+            var shownHeading = _drawnHeading;
             var view = Views != null ? Views.ViewOf(Client.SelfPeerId) : null;
             if (view != null)
             {
