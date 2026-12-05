@@ -825,3 +825,8 @@ A pedido do dono, a interface do cliente Unity **deixou de imitar a do Godot** e
 - Fila de prioridade para criar os objetos da ilha (perto e na frente primeiro), faces iguais desenhadas juntas e materiais pelo valor, imagens lidas e comprimidas fora da linha principal com cópia pequena e teto de memória, modelos importados uma vez por arquivo, avatares distantes com esqueleto atualizado menos vezes, ajuste automático pelo tempo do quadro e o painel Desenvolver › Renderização ([resultados](../performance/LIRSS_RESULTADOS.md)).
 - **Verificado:** EditMode 442 de 444 (0 falhas, 2 medições manuais puladas); autoteste do mundo no jogo montado 440; medições no jogo montado: 10.000 objetos de 27,7 para 53,4 FPS (59,5 com o GPU Resident Drawer).
 - **Não verificado:** girar a câmera rápido, correr e teleportar com números de FPS; outra placa de vídeo; IL2CPP. O GPU Resident Drawer precisa da aprovação do dono antes de publicar.
+
+### Feito: o seu nome não some mais da cabeça (5/12/2026, sem commit)
+- `Avatar/AvatarView.cs`: o seu nome e o grupo só se escondem em primeira pessoa ou com a câmera dentro do nome (`OwnNameNear` 0,25 m); antes sumiam com a câmera a menos de 0,9 m, o que acontece em terceira pessoa quando o chão atrás puxa a câmera para perto. O dos outros continua sumindo a 0,9 m (`NameNear`).
+- **Verificado:** EditMode 443 de 445 (0 falhas, 2 medições manuais puladas; teste novo `NameTagTests`); autoteste do mundo no jogo montado 440.
+- **Não verificado:** no jogo de verdade, andando pela ilha; não publicado.

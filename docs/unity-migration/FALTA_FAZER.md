@@ -441,6 +441,7 @@ Pedido em 8 fases. Estado atual, problemas, os 55 estados, recursos gratuitos e 
 
 ## 9. Pequenas pendências de comportamento
 
+- **Seu nome sumindo da cabeça (corrigido em 5/12/2026, sem commit, ainda não publicado):** o seu nome e o grupo sumiam "do nada" em qualquer lugar porque o nome se escondia sempre que a câmera chegava a menos de 0,9 m dele, e em terceira pessoa a câmera é puxada para perto quando bate no chão atrás (olhando de baixo, encosta). Agora o **seu** nome só some em primeira pessoa ou com a câmera dentro dele (0,25 m); o dos outros segue a regra de antes. Teste `NameTagTests`; EditMode 443 de 445 (2 puladas), autoteste 440. Falta ver no jogo de verdade e sair numa versão (0.9.7).
 - **Esqueci a senha:** só diz que a recuperação por e-mail não existe. O servidor também não tem essa recuperação (vale para os dois clientes).
 - **Pivô dos objetos:** não usado de propósito, porque o Godot também só guarda o dado.
 - **Busca:** as miniaturas não carregam imagens de outros sites, por escolha de privacidade. Se o produto quiser, faça respeitando `privacy.external_media`.

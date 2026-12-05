@@ -283,11 +283,16 @@ namespace LifeVerse.Unity.Avatar
             transform.position = GameSpace.ToUnity(GamePosition); transform.rotation = Quaternion.Euler(0f, Heading, 0f);
         }
 
-        /// <summary>The name turns to face the camera and hides far away; it never shows on one's own body.</summary>
+        /// <summary>How near (metres) the camera may come to the name before it hides: one's own only from inside it (first person hides it by itself), the others' sooner.</summary>
+        public const float OwnNameNear = .25f, NameNear = .9f;
+
+        /// <summary>The name turns to face the camera and hides far away. One's own hides in first person; in third person it stays even when the camera is pulled in close
+        /// (the ground behind, looking up from below), where the distance alone used to take it away.</summary>
         private void LateUpdate()
         {
             if (_tag == null) return;
-            var camera = Camera.main; var show = Visible && (External ? ShowOwnName : ShowNames) && camera != null && Detail != AvatarDetail.Hidden && (camera.transform.position - _tag.transform.position).sqrMagnitude > .8f;
+            var camera = Camera.main; var near = External ? OwnNameNear : NameNear;
+            var show = Visible && (External ? ShowOwnName && !FirstPersonView : ShowNames) && camera != null && Detail != AvatarDetail.Hidden && (camera.transform.position - _tag.transform.position).sqrMagnitude > near * near;
             if (show) { var away = camera.transform.position - _tag.transform.position; show = away.sqrMagnitude < 45f * 45f; if (show) _tag.transform.rotation = Quaternion.LookRotation(away.normalized, Vector3.up); } // TextMesh is read from its back, so it looks at the camera, not away from it
             _tag.gameObject.SetActive(show); if (show) _tag.GetComponent<MeshRenderer>().enabled = !PlatesDrawn;   // the interface draws the plate over it
         }
