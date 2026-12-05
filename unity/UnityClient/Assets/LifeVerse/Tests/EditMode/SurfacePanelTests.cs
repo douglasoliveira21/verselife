@@ -46,7 +46,7 @@ namespace LifeVerse.Unity.Tests.EditMode
             _editor.ChooseFace(id, 1, true); _editor.ChooseFace(other, 4, true); CollectionAssert.AreEqual(new[] { 4 }, _editor.PickedFaces, "the faces are of one object: another object starts again");
             _editor.Select(new[] { id }); Assert.IsEmpty(_editor.PickedFaces, "the object of the faces is no longer selected");
 
-            var mesh = _objects.ViewOf(id).GetComponent<MeshFilter>().sharedMesh; var ids = _objects.FacesOf(id); int Triangles(int face) => mesh.GetTriangles(Array.IndexOf(ids, face)).Length / 3;
+            var mesh = _objects.FaceMeshOf(id); var ids = _objects.FacesOf(id); int Triangles(int face) => mesh.GetTriangles(Array.IndexOf(ids, face)).Length / 3;
             _objects.ShowFaces(id, new[] { 0, 2, 4 }); Assert.AreEqual(Triangles(0) + Triangles(2) + Triangles(4), _objects.FaceMarkTriangles, "the three faces light up together, and nothing else");
             _objects.ShowFaces(id, new[] { 1 }); Assert.AreEqual(Triangles(1), _objects.FaceMarkTriangles); _objects.HideFace(); Assert.IsFalse(_objects.FaceShown);
         }

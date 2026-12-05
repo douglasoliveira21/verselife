@@ -199,6 +199,7 @@ namespace LifeVerse.Unity.UI
             Hud.AddMenu("Desenvolver", new List<MenuEntry>
             {
                 Do("de.performance", "Desempenho", "chart", () => Hud.TogglePerformance()).GameKey(() => KeyBindings.KeyName(KeyBindings.Of(GameAction.Performance))).Mark(() => Hud.Perf.style.display == DisplayStyle.Flex),
+                Do("de.rendering", "Renderização", "chart", () => new RenderStatsWindow(Ui, () => Client != null ? Client.Objects : null, () => Follow != null ? Follow.Camera : null, () => PeopleViews).Open()),
                 Do("de.diagnostics", "Exportar diagnóstico", "download", () => { var path = SettingsEffects.WriteDiagnostics(Store, this); Notices.Show("Diagnóstico salvo em " + path, NoticeKind.Good); }),
                 Do("de.settings", "Todas as configurações…", "settings", () => ShowWindow("settings", SettingsPanel)),
                 Line(),

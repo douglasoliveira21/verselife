@@ -467,3 +467,17 @@ Pedido em 8 fases. Estado atual, problemas, os 55 estados, recursos gratuitos e 
 **Inventário como no Second Life (30/11/2026, no `main` em 92a6a8e; instalador 0.8.3 pronto e não publicado, [passo a passo](../locomocao-atmosfera/PUBLICAR-0.8.3.md); implantar a API e publicar a 0.8.3 no lugar da 0.8.2):** arrastar do inventário para o chão, para um objeto e para a aba Conteúdo; nota e script novos no inventário; nota nova dentro do objeto ([INVENTORY.md, fase 7](../INVENTORY.md)). API 494 + 12 pulados no filtro relacionado, EditMode 326 + 1 pulado, autoteste do mundo 431. **Falta:** implantar a API (rotas `text-items`, `text-assets`, `scripts/from-inventory`; sem migração) antes de publicar um jogo com isso; uma pessoa arrastar com o mouse; as diferenças do Second Life listadas na fase 7 (textura numa face só, script fechado, tamanho do modelo solto).
 
 **Menu ⋮ com a organização do Second Life (30/11/2026, no `main` em d46179f; instalador 0.8.2 pronto e não publicado, [passo a passo](../locomocao-atmosfera/PUBLICAR-0.8.2.md); publicar a 0.8.2 no lugar da 0.8.1):** Fases 1 a 5 feitas; [tabela de paridade e testes](../design/lifeverse-menu-parity.md) (EditMode 322 + 1 pulado, autoteste do mundo 424 no jogo montado). **Falta:** uma pessoa usar com o mouse e o teclado (setas, Enter, Esc na folha), dois clientes para os itens que os outros veem, e os itens pendentes da tabela (altura do corpo, casa, limites de terreno, filtros de seleção, focar na seleção, envio de som, scripts reiniciar/ligar/desligar, foto 360, anúncios direto, comprar terreno pelo menu, canal para relatar problema, sites de ajuda).
+
+## LIRSS — renderização e carregamento inteligente (pedido de 4/12/2026)
+
+**Fase 1 (auditoria) feita:** [LIRSS_AUDIT.md](../performance/LIRSS_AUDIT.md). Com 10.000 objetos simples o jogo cai para 28 FPS por excesso de chamadas de desenho (97 mil por quadro, 30 mil materiais); modelos importados não são compartilhados entre objetos; imagens travam até 200 ms na linha principal e nunca são liberadas; entrar cria todos os objetos de uma vez.
+
+**Fases 2 a 12 feitas (5/12/2026), sem commit:** [LIRSS_RESULTADOS.md](../performance/LIRSS_RESULTADOS.md). 10.000 objetos: 27,7 → 53,4 FPS (59,5 com o GPU Resident Drawer); 5.000: 44,3 → 73,6; chamadas de desenho cortadas pela metade; objetos entram aos poucos, os de perto primeiro, sem travar. EditMode 442/444 (0 falhas), autoteste 440 verificações.
+
+**Falta:**
+- **Aprovar o GPU Resident Drawer (D1) antes de publicar:** ficou ligado porque ganhou nas medições; o dono confirma antes de uma versão sair com ele.
+- Transição suave entre níveis de detalhe (hoje troca instantânea, com folga contra piscar).
+- Oclusão (o que está atrás de paredes): possível agora com o GPU Resident Drawer; medir antes de ligar.
+- Ilhas muito grandes levam mais tempo para ficar completas (10.000 objetos: 28 s, antes 8 s com o jogo travado).
+- Conferir o hash do arquivo em disco uma vez por sessão (G7 da auditoria).
+- Medir com números: girar a câmera rápido, correr, teleportar, câmera livre.

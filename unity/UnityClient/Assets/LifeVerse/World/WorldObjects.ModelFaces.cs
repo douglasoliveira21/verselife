@@ -369,7 +369,7 @@ namespace LifeVerse.Unity.World
                 var tris = j == 0 ? part.Triangles : j <= part.Islands.Count ? part.Islands[j - 1] : null; if (tris == null) return pieces;
                 pieces.Add((part.Filter.transform, VerticesOf(map, part), mesh.normals, tris)); return pieces;
             }
-            var own = entry.Object.GetComponent<MeshFilter>()?.sharedMesh; if (own == null || own.subMeshCount < 2 || entry.State == null) return pieces;
+            if (entry.State == null) return pieces; var own = FaceMesh(entry); if (own == null || own.subMeshCount < 2) return pieces;   // the mesh with its faces apart, whatever is drawn
             var ids = FaceIdsOf(entry.State); var sub = Array.IndexOf(ids, face); if (sub < 0 || sub >= own.subMeshCount) return pieces;
             pieces.Add((entry.Object.transform, own.vertices, own.normals, own.GetTriangles(sub))); return pieces;
         }

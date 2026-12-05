@@ -819,3 +819,9 @@ A pedido do dono, a interface do cliente Unity **deixou de imitar a do Godot** e
 - **Verificado:** API 494 aprovados e 12 pulados (PostgreSQL) no filtro de inventário, conteúdo, scripts, pacotes, assets e envios, incluindo 9 de `TextItemsTests`; EditMode 326 (+1 pulado); autoteste do mundo no jogo montado 431.
 - **Não verificado:** uma pessoa arrastando com o mouse de verdade (o autoteste chama a mesma função de soltar com um raio da câmera); a API nova em PostgreSQL e em produção (precisa ser implantada antes de um jogo com isso ser publicado).
 - **0.8.3 montada (30/11/2026)** a partir de 92a6a8e, em `artifacts/unity-0.8.3/` ([passo a passo](../locomocao-atmosfera/PUBLICAR-0.8.3.md)). No pacote: verificação da janela de arquivos aprovada e autoteste do mundo 431. Falta o dono implantar a API e enviar o instalador no painel.
+
+
+### Feito: LIRSS, renderização e carregamento inteligente (5/12/2026, sem commit)
+- Fila de prioridade para criar os objetos da ilha (perto e na frente primeiro), faces iguais desenhadas juntas e materiais pelo valor, imagens lidas e comprimidas fora da linha principal com cópia pequena e teto de memória, modelos importados uma vez por arquivo, avatares distantes com esqueleto atualizado menos vezes, ajuste automático pelo tempo do quadro e o painel Desenvolver › Renderização ([resultados](../performance/LIRSS_RESULTADOS.md)).
+- **Verificado:** EditMode 442 de 444 (0 falhas, 2 medições manuais puladas); autoteste do mundo no jogo montado 440; medições no jogo montado: 10.000 objetos de 27,7 para 53,4 FPS (59,5 com o GPU Resident Drawer).
+- **Não verificado:** girar a câmera rápido, correr e teleportar com números de FPS; outra placa de vídeo; IL2CPP. O GPU Resident Drawer precisa da aprovação do dono antes de publicar.

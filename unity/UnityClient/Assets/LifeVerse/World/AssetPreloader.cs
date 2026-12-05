@@ -139,8 +139,9 @@ namespace LifeVerse.Unity.World
         {
             if (_known.TryGetValue(asset, out var entry))
             {
-                var kept = TryRead(entry.Hash); if (kept != null) { CacheHits++; return kept; }
-                var bytes = await _download(asset); if (bytes != null && !string.IsNullOrEmpty(entry.Hash) && AssetPlanner.HashMatches(entry.Hash, bytes)) Write(entry.Hash, bytes); return bytes;
+                // reading the file and checking its hash takes the game's thread for long with a big file: done beside it
+                var hash = entry.Hash; var kept = await Task.Run(() => TryRead(hash)).ConfigureAwait(false); if (kept != null) { CacheHits++; return kept; }   // nothing here needs the game's thread
+                var bytes = await _download(asset).ConfigureAwait(false); if (bytes != null && !string.IsNullOrEmpty(entry.Hash) && AssetPlanner.HashMatches(entry.Hash, bytes)) Write(entry.Hash, bytes); return bytes;
             }
             return await _download(asset);
         }

@@ -15,6 +15,8 @@ namespace LifeVerse.Unity.Server
         private readonly HttpListener _listener = new HttpListener();
         public readonly string Url;
         public readonly List<string> Requests = new List<string>();
+        /// <summary>A copy of the requests so far, taken under the lock (the listener adds to the list from its own thread).</summary>
+        public List<string> RequestsNow() { lock (Requests) return new List<string>(Requests); }
         /// <summary>The same requests with their query (?x=…&z=…).</summary>
         public readonly List<string> WithQuery = new List<string>();
         /// <summary>Binary answers by path (pictures of the map).</summary>

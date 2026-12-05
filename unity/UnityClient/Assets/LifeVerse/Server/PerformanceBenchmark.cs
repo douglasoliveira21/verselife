@@ -49,22 +49,41 @@ namespace LifeVerse.Unity.Server
                     var result = new Result { Preset = GraphicsQuality.Of(presets >= 4 ? preset : 2).Name, Frames = frames.Count, AverageMs = average, Fps = average > 0 ? 1000.0 / average : 0, WorstOnePercentMs = FrameStats.WorstOnePercent(frames), MaxMs = frames.Count == 0 ? 0 : frames.Max(),
                         AllocBytesPerFrame = (GC.GetAllocatedBytesForCurrentThread() - allocStart) / (double)n, Collections = GC.CollectionCount(0) - gcStart, DrawCalls = draw / n, SetPassCalls = pass / n, Triangles = tri / n, CpuMs = timed > 0 ? cpu / timed : -1, GpuMs = timed > 0 ? gpu / timed : -1 };
                     all.Add(result); log(result.Line());
+                    log("event=benchmark_adaptive preset=" + result.Preset + " step=" + LifeVerse.Unity.World.AdaptiveBudget.Step + " pictures_full=" + LifeVerse.Unity.World.WorldObjects.PicturesFull + " texture_mb=" + (Texture.currentTextureMemory / 1048576.0).ToString("F0", CultureInfo.InvariantCulture));
                 }
             }
             if (!string.IsNullOrEmpty(reportPath)) { try { File.WriteAllText(reportPath, string.Join("\n", all.Select(r => r.Line())) + "\n", new UTF8Encoding(false)); } catch (IOException exception) { log("event=benchmark_note detail=" + exception.Message); } }
         }
 
         /// <summary>A crowded island: objects of every kind spread over a field, and walking avatars. Returns the avatars so the caller can remove them.</summary>
-        public static IEnumerator Crowd(WorldObjects objects, List<AvatarView> avatars, int objectCount = 600, int avatarCount = 24)
+        public static IEnumerator Crowd(WorldObjects objects, List<AvatarView> avatars, int objectCount = 600, int avatarCount = 24, bool content = false)
         {
             var kinds = new[] { "cube", "sphere", "cylinder", "tree", "grass", "cube" }; var rng = new System.Random(12345);
+            // with content: 24 different pictures of 1024 px on a third of the objects and 6 different imported models on a tenth, as an island built by people
+            var files = new Dictionary<Guid, byte[]>(); var pictures = new List<Guid>(); var models = new List<Guid>();
+            if (content)
+            {
+                for (var i = 0; i < 24; i++) { var id = Guid.NewGuid(); files[id] = TestAssets.Png(new Color32((byte)(40 + i * 8), (byte)(200 - i * 6), (byte)(90 + i * 5), 255), 1024); pictures.Add(id); }
+                for (var i = 0; i < 6; i++) { var id = Guid.NewGuid(); files[id] = i % 2 == 0 ? TestAssets.TexturedGlb(TestAssets.Png(new Color32((byte)(60 * i), 120, 200, 255), 256), TestAssets.Png(new Color32(10, 10, 10, 255), 64)) : TestAssets.Glb(i % 3 == 0); models.Add(id); }
+                var before = objects.AssetLoader; objects.AssetLoader = id => files.TryGetValue(id, out var bytes) ? System.Threading.Tasks.Task.FromResult(bytes) : before != null ? before(id) : System.Threading.Tasks.Task.FromResult<byte[]>(null);
+            }
+            // the island as it is entered: the whole list at once (as the API gives it), then drawn by the queue while frames go on
+            var list = new System.Text.StringBuilder("["); var memoryBefore = GC.GetTotalMemory(false);
             for (var i = 0; i < objectCount; i++)
             {
                 var kind = kinds[i % kinds.Length]; var x = (float)(rng.NextDouble() * 240 - 120); var z = (float)(rng.NextDouble() * 240 - 120); var scale = kind == "tree" ? 4f : kind == "grass" ? 1.5f : 1f + (float)rng.NextDouble() * 2f;
-                var json = "{\"operation\":\"create\",\"objectState\":{\"id\":\"" + Guid.NewGuid() + "\",\"name\":\"b" + i + "\",\"primitiveType\":\"" + kind + "\",\"materialJson\":\"{\\\"color\\\":\\\"#" + rng.Next(0x404040, 0xE0E0E0).ToString("X6") + "\\\"}\",\"positionX\":" + x.ToString(CultureInfo.InvariantCulture) + ",\"positionY\":6,\"positionZ\":" + z.ToString(CultureInfo.InvariantCulture)
-                    + ",\"scaleX\":" + scale.ToString(CultureInfo.InvariantCulture) + ",\"scaleY\":" + scale.ToString(CultureInfo.InvariantCulture) + ",\"scaleZ\":" + scale.ToString(CultureInfo.InvariantCulture) + ",\"revision\":1}}";
-                objects.ApplyOperation(json); if (i % 100 == 99) yield return null;
+                if (i > 0) list.Append(',');
+                var colour = rng.Next(0x404040, 0xE0E0E0).ToString("X6"); var model = content && i % 10 == 5; if (model) kind = "mesh";
+                var picture = content && !model && i % 3 == 0 ? ",\\\"texture\\\":\\\"" + pictures[i % pictures.Count] + "\\\"" : ""; var geometry = model ? ",\"geometryJson\":\"{\\\"assetId\\\":\\\"" + models[i % models.Count] + "\\\"}\"" : "";
+                list.Append("{\"id\":\"" + Guid.NewGuid() + "\",\"name\":\"b" + i + "\",\"primitiveType\":\"" + kind + "\"" + geometry + ",\"materialJson\":\"{\\\"color\\\":\\\"#" + colour + "\\\"" + picture + "}\",\"positionX\":" + x.ToString(CultureInfo.InvariantCulture) + ",\"positionY\":6,\"positionZ\":" + z.ToString(CultureInfo.InvariantCulture)
+                    + ",\"scaleX\":" + scale.ToString(CultureInfo.InvariantCulture) + ",\"scaleY\":" + scale.ToString(CultureInfo.InvariantCulture) + ",\"scaleZ\":" + scale.ToString(CultureInfo.InvariantCulture) + ",\"revision\":1}");
             }
+            list.Append(']');
+            objects.ResetQueueStats(); var clock = System.Diagnostics.Stopwatch.StartNew(); objects.Load(list.ToString()); var known = clock.Elapsed.TotalMilliseconds; var worstFrame = 0.0; var firstFrame = 0.0; var frames = 0; var last = clock.Elapsed.TotalMilliseconds;
+            // each frame measured from the end of the one before (the first also carries the list read and what ran before this step, so it is told apart)
+            while (objects.PendingCount > 0 && clock.Elapsed.TotalSeconds < 120) { yield return null; var now = clock.Elapsed.TotalMilliseconds; var ms = now - last; last = now; if (frames == 0) firstFrame = ms + known; else worstFrame = Math.Max(worstFrame, ms); frames++; }
+            // what the entry costs: the list read (known_ms), until everything is drawn (total_ms), the worst frame meanwhile, the managed memory added, meshes and materials
+            Console.WriteLine(string.Format(CultureInfo.InvariantCulture, "event=benchmark_load objects={0} known_ms={1:F0} total_ms={2:F0} frames={3} worst_frame_ms={4:F1} first_frame_ms={8:F1} queue_worst_ms={9:F1} managed_mb={5:F1} meshes={6} materials={7}", objectCount, known, clock.Elapsed.TotalMilliseconds, frames, worstFrame, (GC.GetTotalMemory(false) - memoryBefore) / 1048576.0, Resources.FindObjectsOfTypeAll<Mesh>().Length, Resources.FindObjectsOfTypeAll<Material>().Length, firstFrame, objects.QueueWorstMs));
             for (var i = 0; i < avatarCount; i++) { var view = AvatarView.Create(9000 + i, "Pessoa " + i, Color.HSVToRGB(i / (float)avatarCount, .5f, .8f)); view.PlaceAt(new Vector3((float)(rng.NextDouble() * 80 - 40), 6f, (float)(rng.NextDouble() * 80 - 40))); avatars.Add(view); }
             yield return null;
         }

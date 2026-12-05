@@ -294,6 +294,17 @@ namespace LifeVerse.Unity.Avatar
 
         private void Update() => Tick(Time.deltaTime);
 
+        /// <summary>How often the skeleton of another person with reduced detail is posed: every n frames on screen, and off screen.</summary>
+        public static int ReducedEvery = 2, OffScreenEvery = 8;
+        /// <summary>Skeleton poses done and skipped by all bodies since the game started (for the panel).</summary>
+        public static long SkeletonTicks, SkeletonSkips;
+        private float _skeletonOwed; private int _skeletonFrame; private Renderer _seenBy;
+        private bool OnScreen()
+        {
+            if (_seenBy == null) _seenBy = GetComponentInChildren<SkinnedMeshRenderer>();
+            return _seenBy == null || _seenBy.isVisible;
+        }
+
         // ---- jumping, falling and landing ----
 
         /// <summary>The landing under way (None when it is over), how much of its crouch is on now and how fast the last fall was; <see cref="Landings"/> counts them.</summary>
@@ -453,7 +464,13 @@ namespace LifeVerse.Unity.Avatar
             else if (Posture == NetworkPosture.Driving) pose.Drop = DrivingDrop;
             if (_tag != null) _tag.transform.localPosition = new Vector3(0f, Mathf.MoveTowards(_tag.transform.localPosition.y, TagHeight, delta * 3f), 0f);
             if (Skeleton != null) { Skeleton.Posture = Posture; Skeleton.VerticalSpeed = _velocityGame.y; Skeleton.Jumped = _jumped; Skeleton.HeightOverGround = Airborne || motion == NetworkMotionState.Fly ? HeightOverGround() : 0f; Skeleton.Landing = Landing; Skeleton.LandingWeight = LandingWeight; }
-            if (Skeleton != null && Detail >= AvatarDetail.Reduced) { Skeleton.Tick(delta, motion, ActiveGesture, Speed, _phase, pose, HeadPitch, Detail >= AvatarDetail.Full); Aim(delta); return; }
+            if (Skeleton != null && Detail >= AvatarDetail.Reduced)
+            {
+                // the bodies of others with less detail are posed less often (every other frame; off screen a few times a second): where they are and what they do keep coming every frame
+                _skeletonOwed += delta; var every = External || Detail >= AvatarDetail.Full ? 1 : OnScreen() ? ReducedEvery : OffScreenEvery;
+                if (++_skeletonFrame >= every) { _skeletonFrame = 0; Skeleton.Tick(_skeletonOwed, motion, ActiveGesture, Speed, _phase, pose, HeadPitch, Detail >= AvatarDetail.Full); _skeletonOwed = 0f; SkeletonTicks++; } else SkeletonSkips++;
+                Aim(delta); return;
+            }
             pose.Drop += Airtime.Depth(Landing) * LandingWeight; pose.Pitch += Airtime.Bend(Landing) * LandingWeight * .5f;
             _bodyPitch = Ease(_bodyPitch, pose.Pitch, delta); _sitDrop = Ease(_sitDrop, pose.Drop, delta);
             _lift = Ease(_lift, swimming ? SimpleSwimLift : 0f, delta, 8f);

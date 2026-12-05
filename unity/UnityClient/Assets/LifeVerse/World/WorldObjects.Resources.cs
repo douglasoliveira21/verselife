@@ -139,7 +139,7 @@ namespace LifeVerse.Unity.World
         /// <summary>The middle and the outward direction of one face of an object in the world, from the triangles of its part of the mesh. Null when the object has no such face.</summary>
         private (Vector3 Centre, Vector3 Normal)? FaceSurface(Entry entry, int faceId)
         {
-            var mesh = entry.Object.GetComponent<MeshFilter>()?.sharedMesh; if (mesh == null || mesh.subMeshCount < 2 || entry.State == null) return null;
+            if (entry.State == null) return null; var mesh = FaceMesh(entry); if (mesh == null || mesh.subMeshCount < 2) return null;
             var sub = Array.IndexOf(FaceIdsOf(entry.State), faceId); if (sub < 0 || sub >= mesh.subMeshCount) return null;
             var triangles = mesh.GetTriangles(sub); if (triangles.Length < 3) return null; var vertices = mesh.vertices; var normals = mesh.normals;
             Vector3 centre = Vector3.zero, normal = Vector3.zero; foreach (var index in triangles) { centre += vertices[index]; if (normals.Length > index) normal += normals[index]; }

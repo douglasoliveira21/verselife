@@ -553,6 +553,12 @@ namespace LifeVerse.Unity.UI
             Context.SendToIsland = json => Client != null && Client.Connected && Client.SendScriptResponse(json);
             Builder = new BuildEditor(Context, () => Client, () => Follow != null ? Follow.Camera : null, () => Player != null ? Player.GamePosition : Vector3.zero, () => Client != null ? Client.Terrain : null);
             Builder.Attach();
+            // the island fills in from where the person is going and from what is selected (LIRSS)
+            if (Client.Objects != null)
+            {
+                Client.Objects.Pinned = () => Builder != null ? Builder.Selection : (IReadOnlyList<Guid>)Array.Empty<Guid>();
+                Client.Objects.Focus = () => Player != null && Player.Spawned ? LifeVerse.Unity.World.GameSpace.ToUnity(Player.GamePosition.x + Player.State.VelocityX * 1.5f, Player.GamePosition.y, Player.GamePosition.z + Player.State.VelocityZ * 1.5f) : (Follow != null && Follow.Camera != null ? Follow.Camera.transform.position : Vector3.zero);
+            }
             Builder.InventoryReceived += (_, __) => { if (Hud.WindowOf("inventory") is SectionWindow inventory) inventory.Show(inventory.Section); };   // "Pegar" / "Pegar cópia": the open inventory shows the new item
             // the menu of the right button of the inventory: put an item where the camera looks, paint the chosen object, wear on the body
             Context.PlaceItem = item => DropFromInventory(item, false, new Vector2(Screen.width / 2f, Screen.height * .42f));
@@ -1178,6 +1184,7 @@ namespace LifeVerse.Unity.UI
             SettingsEffects.Graphics(Store, Follow != null ? Follow.Camera : null, environment != null ? (on, distance) => environment.SetShadows(on, distance) : (Action<bool, float>)null,
                 amount => { LifeVerse.Unity.Avatar.LandingDust.Quality = Mathf.Min(1f, GraphicsQuality.Current.RainAmount) * amount; if (Effects != null) Effects.Quality = Mathf.Min(1f, GraphicsQuality.Current.RainAmount) * amount; if (environment != null) environment.RainQuality = GraphicsQuality.Current.RainAmount * amount; });
             SettingsEffects.Effects(Store, environment, Follow != null ? Follow.Camera : null); SettingsEffects.Interface(Store, Hud, Ui);
+            WorldObjects.PictureBudgetMb = WorldObjects.PictureBudgetOf(Array.IndexOf(GraphicsQuality.Presets, GraphicsQuality.Current));   // memory for full pictures by preset (LIRSS, D3)
             WorldObjects.MaxLights = Store.Int("world.max_lights"); WorldObjects.MaxLightShadows = Store.Int("world.max_light_shadows"); if (Client != null && Client.Objects != null) Client.Objects.RefreshBudget();
             SettingsEffects.World(Store, PeopleViews, _world != null ? _world.GetComponentInChildren<LifeVerse.Unity.World.OceanView>() : null, Client != null ? Client.Objects : null);
             SettingsEffects.Toasts(Store, Notices); SettingsEffects.Build(Store, Builder); LifeVerse.Unity.Avatar.AvatarSounds.FootstepsEnabled = Store.Bool("avatar.footsteps");

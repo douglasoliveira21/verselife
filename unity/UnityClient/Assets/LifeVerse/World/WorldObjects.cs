@@ -57,6 +57,8 @@ namespace LifeVerse.Unity.World
             public GameObject Object; public WorldObjectState State; public string ShapeKey = "", MaterialKey = ""; public int Generation;
             public Renderer[] Renderers = Array.Empty<Renderer>(); public float Range = MaxRange; public bool Culled; public GameObject Proxy, Model, Lamp, Probe; public string ClipPlaying = ""; public List<(MeshFilter Filter, Mesh Full, Mesh Low)> Lods; public bool LowShown; public UnityEngine.Video.VideoPlayer Video; public RenderTexture VideoTarget; public Material[] MediaMaterials;
             public LevelState Levels;
+            /// <summary>Known but not drawn yet: waiting in the queue.</summary>
+            public bool Pending;
             /// <summary>An imported model cut into parts and islands for painting, and the look last painted on it.</summary>
             public ModelFaceMap Faces; public string FacesKey;
         }
@@ -64,7 +66,6 @@ namespace LifeVerse.Unity.World
         private readonly Dictionary<Guid, Entry> _objects = new Dictionary<Guid, Entry>();
         private static readonly Dictionary<string, Mesh> MeshCache = new Dictionary<string, Mesh>();
         private static readonly Dictionary<string, Material> MaterialCache = new Dictionary<string, Material>();
-        private static readonly Dictionary<Guid, Task<Texture2D>> TextureCache = new Dictionary<Guid, Task<Texture2D>>();
         private Material _opaque, _blend, _opaqueDouble, _blendDouble;
         private float _cullClock;
 
@@ -74,10 +75,9 @@ namespace LifeVerse.Unity.World
         public int Count => _objects.Count;
         public int CulledCount { get; private set; }
         public int ModelsLoaded { get; private set; }
-        public int TexturesApplied { get; private set; }
         public IReadOnlyCollection<Guid> Ids => _objects.Keys;
         public bool Has(Guid id) => _objects.ContainsKey(id);
-        public GameObject ViewOf(Guid id) => _objects.TryGetValue(id, out var entry) ? entry.Object : null;
+        public GameObject ViewOf(Guid id) { if (!_objects.TryGetValue(id, out var entry)) return null; EnsureBuilt(id, entry); return entry.Object; }
         public WorldObjectState StateOf(Guid id) => _objects.TryGetValue(id, out var entry) ? entry.State : null;
         public float RangeOf(Guid id) => _objects.TryGetValue(id, out var entry) ? entry.Range : 0f;
         public bool IsCulled(Guid id) => _objects.TryGetValue(id, out var entry) && entry.Culled;
@@ -118,7 +118,7 @@ namespace LifeVerse.Unity.World
                 var list = document.RootElement;
                 if (list.ValueKind == JsonValueKind.Object && !(list.TryGetProperty("objects", out list) && list.ValueKind == JsonValueKind.Array)) return 0;
                 if (list.ValueKind != JsonValueKind.Array) return 0;
-                foreach (var item in list.EnumerateArray()) { Upsert(WorldObjectState.Parse(item)); count++; }
+                foreach (var item in list.EnumerateArray()) { Upsert(WorldObjectState.Parse(item), true); count++; }   // known at once, drawn by the queue
             }
             catch (Exception exception) when (exception is JsonException || exception is KeyNotFoundException || exception is InvalidOperationException || exception is FormatException) { Debug.LogWarning("[LifeVerse] objetos da ilha ilegíveis: " + exception.Message); }
             return count;
@@ -159,20 +159,20 @@ namespace LifeVerse.Unity.World
                 ? LifeVerse.Shared.Networking.ObstacleField.For(s.PrimitiveType, s.PhysicsJson, new System.Numerics.Vector3(s.PositionX, s.PositionY, s.PositionZ), new System.Numerics.Vector3(s.RotationX, s.RotationY, s.RotationZ), new System.Numerics.Vector3(s.ScaleX, s.ScaleY, s.ScaleZ)) : null);
         }
 
-        public void Remove(Guid id) { _glides.Remove(id); Obstacles.Remove(id); if (_objects.TryGetValue(id, out var entry)) { entry.Faces?.Restore(); if (_faceMarked.Id == id) HideFace(); DropMedia(entry); DropResources(entry); Destroy(entry.Object); _objects.Remove(id); } }
+        public void Remove(Guid id) { Undefer(id); _glides.Remove(id); Obstacles.Remove(id); if (_objects.TryGetValue(id, out var entry)) { entry.Faces?.Restore(); if (_faceMarked.Id == id) HideFace(); DropMedia(entry); DropResources(entry); DropLevels(entry); DropModel(entry.Model); Destroy(entry.Object); _objects.Remove(id); } }
 
         /// <summary>The ids of the faces of an object that has them (a box has 6, a round one fewer); empty for a model or a plant.</summary>
         public int[] FacesOf(Guid id)
         {
-            if (!_objects.TryGetValue(id, out var entry) || entry.State == null) return Array.Empty<int>();
+            if (!_objects.TryGetValue(id, out var entry) || entry.State == null) return Array.Empty<int>(); EnsureBuilt(id, entry);
             if (entry.Model != null) return ModelFaceIds(entry.Faces ??= MapModel(entry.Model));   // a model: its parts and islands
-            return entry.Object.GetComponent<MeshFilter>()?.sharedMesh is { } mesh && mesh.subMeshCount > 1 ? FaceIdsOf(entry.State) : Array.Empty<int>();
+            return FaceMesh(entry) is { } mesh && mesh.subMeshCount > 1 ? FaceIdsOf(entry.State) : Array.Empty<int>();
         }
 
         /// <summary>The face of an object a ray (the cursor) hits first, by the triangles of its mesh. False when it hits none or the object has no faces.</summary>
         public bool PickFace(Guid id, Ray ray, out int faceId)
         {
-            faceId = -1; if (!_objects.TryGetValue(id, out var entry) || entry.State == null) return false; if (entry.Model != null) return PickModelFace(entry, ray, out faceId); var mesh =entry.Object.GetComponent<MeshFilter>()?.sharedMesh; if (mesh == null || mesh.subMeshCount < 2) return false;
+            faceId = -1; if (!_objects.TryGetValue(id, out var entry) || entry.State == null) return false; EnsureBuilt(id, entry); if (entry.Model != null) return PickModelFace(entry, ray, out faceId); var mesh = FaceMesh(entry); if (mesh == null || mesh.subMeshCount < 2) return false;
             var ids = FaceIdsOf(entry.State); var toLocal = entry.Object.transform.worldToLocalMatrix; var origin = toLocal.MultiplyPoint3x4(ray.origin); var direction = toLocal.MultiplyVector(ray.direction); var vertices = mesh.vertices; var best = float.MaxValue;
             for (var sub = 0; sub < mesh.subMeshCount && sub < ids.Length; sub++)
             {
@@ -231,7 +231,7 @@ namespace LifeVerse.Unity.World
         /// <summary>Draws an object again from the state the island last confirmed (a preview was refused).</summary>
         public void Refresh(Guid id) { if (_objects.TryGetValue(id, out var entry) && entry.State != null) Upsert(entry.State); }
 
-        public void Clear() { _glides.Clear(); foreach (var entry in _objects.Values) Destroy(entry.Object); _objects.Clear(); }
+        public void Clear() { ForgetFullPictures(); _pending.Clear(); _pendingSet.Clear(); _glides.Clear(); foreach (var entry in _objects.Values) { DropLevels(entry); DropModel(entry.Model); Destroy(entry.Object); } _objects.Clear(); }
 
         /// <summary>How often the island sends the poses of the bodies that move (seconds); an object glides from where it is drawn to each new pose in about this time.</summary>
         public const float PoseInterval = .1f;
@@ -293,7 +293,7 @@ namespace LifeVerse.Unity.World
 
         // ---- the object ----
 
-        private void Upsert(WorldObjectState state)
+        private void Upsert(WorldObjectState state, bool deferred = false)
         {
             if (!_objects.TryGetValue(state.Id, out var entry))
             {
@@ -309,19 +309,26 @@ namespace LifeVerse.Unity.World
             var type = state.PrimitiveType.ToLowerInvariant();
             // a model is not read again for a new colour or picture: those are painted on the model already loaded
             var shapeKey = type + "|" + state.GeometryJson + "|" + ModelAnimations.WithoutAnimation(type == "mesh" ? WithoutFaces(state.MaterialJson) : state.MaterialJson);
-            if (entry.ShapeKey == shapeKey) { ApplyAnimation(entry); ApplyModelFaces(entry); return; }
+            if (entry.ShapeKey == shapeKey && !entry.Pending) { ApplyAnimation(entry); ApplyModelFaces(entry); return; }
             entry.ShapeKey = shapeKey; entry.Generation++;
-            Build(entry, state, type);
+            if (deferred) { Defer(state.Id, entry); return; }
+            entry.Pending = false; Undefer(state.Id); Build(entry, state, type);
         }
 
         private void Build(Entry entry, WorldObjectState state, string type)
         {
             var go = entry.Object; var filter = go.GetComponent<MeshFilter>(); var renderer = go.GetComponent<MeshRenderer>();
-            DropLevels(entry); entry.Faces?.Restore(); entry.Faces = null; entry.FacesKey = null; if (entry.Model != null) { Destroy(entry.Model); entry.Model = null; } if (entry.Proxy != null) { Destroy(entry.Proxy); entry.Proxy = null; }
+            DropLevels(entry); entry.Faces?.Restore(); entry.Faces = null; entry.FacesKey = null; if (entry.Model != null) { DropModel(entry.Model); entry.Model = null; } if (entry.Proxy != null) { Destroy(entry.Proxy); entry.Proxy = null; }
             renderer.enabled = true;
             if (type == "mesh") { BuildModel(entry, state, filter, renderer); }
             else if (type == "tree" || type == "grass") { filter.sharedMesh = NatureMesh(type); renderer.sharedMaterials = NatureMaterials(type, state); }
-            else { filter.sharedMesh = MeshFor(state, type); renderer.sharedMaterials = MaterialsFor(state, filter.sharedMesh); }
+            else
+            {
+                var mesh = MeshFor(state, type); var materials = MaterialsFor(state, mesh);
+                // every face the same: one draw instead of one per face (the faces stay in the mesh kept for picking and painting them)
+                if (materials.Length > 1 && materials.All(m => m == materials[0])) { filter.sharedMesh = MergedOf(mesh); renderer.sharedMaterials = new[] { materials[0] }; MergedObjects++; }
+                else { filter.sharedMesh = mesh; renderer.sharedMaterials = materials; }
+            }
             entry.Renderers = go.GetComponentsInChildren<Renderer>(true);
             ApplyMedia(entry, state); ApplyResources(entry, state);
         }
@@ -425,6 +432,33 @@ namespace LifeVerse.Unity.World
                 var filter = go.AddComponent<MeshFilter>(); filter.sharedMesh = MeshFor(state, state.PrimitiveType); go.AddComponent<MeshRenderer>().sharedMaterials = MaterialsFor(state, filter.sharedMesh); count++;
             }
             return count;
+        }
+
+        /// <summary>The mesh of an object with one part per face, whatever is drawn (the drawn one may have its faces joined): for picking a face and finding where it is (and the tests).</summary>
+        public Mesh FaceMeshOf(Guid id) => _objects.TryGetValue(id, out var entry) && entry.State != null ? FaceMesh(entry) : null;
+
+        private Mesh FaceMesh(Entry entry)
+        {
+            var type = entry.State.PrimitiveType.ToLowerInvariant();
+            return PrimMesh.Supports(type) ? MeshFor(entry.State, type) : entry.Object.GetComponent<MeshFilter>()?.sharedMesh;
+        }
+
+        private static readonly Dictionary<Mesh, Mesh> Merged = new Dictionary<Mesh, Mesh>();
+        /// <summary>How many objects are drawn with their faces joined (one material for all of them).</summary>
+        public int MergedObjects { get; private set; }
+
+        /// <summary>The same mesh with all its faces in one part (made once per mesh).</summary>
+        private static Mesh MergedOf(Mesh source)
+        {
+            if (Merged.TryGetValue(source, out var cached) && cached != null) return cached;
+            var mesh = new Mesh { name = source.name + " (uma parte)", indexFormat = source.indexFormat };
+            var vertices = new List<Vector3>(); source.GetVertices(vertices); mesh.SetVertices(vertices);
+            var normals = new List<Vector3>(); source.GetNormals(normals); mesh.SetNormals(normals);
+            var tangents = new List<Vector4>(); source.GetTangents(tangents); if (tangents.Count == vertices.Count) mesh.SetTangents(tangents);
+            var uvs = new List<Vector2>(); source.GetUVs(0, uvs); mesh.SetUVs(0, uvs);
+            var all = new List<int>(); for (var i = 0; i < source.subMeshCount; i++) all.AddRange(source.GetTriangles(i));
+            mesh.SetTriangles(all, 0); mesh.bounds = source.bounds; mesh.UploadMeshData(false);
+            Merged[source] = mesh; return mesh;
         }
 
         private static Mesh MeshFor(WorldObjectState state, string type)
@@ -568,7 +602,7 @@ namespace LifeVerse.Unity.World
                 for (var i = 0; i < materials.Length; i++)
                 {
                     var faceId = i < faceIds.Length ? faceIds[i] : i;
-                    materials[i] = valid ? Resolve(root, FaceEntry(root, faceId), state.MaterialJson + "#" + faceId) : _opaque;
+                    var over = valid ? FaceEntry(root, faceId) : null; materials[i] = valid ? Resolve(root, over, ValueKey(root, over)) : _opaque;
                 }
                 return materials;
             }
@@ -607,6 +641,21 @@ namespace LifeVerse.Unity.World
         }
 
         public static Color ColorOf(string hex, Color fallback) => hex != null && hex.Length == 7 && hex[0] == '#' && ColorUtility.TryParseHtmlString(hex, out var color) ? color : fallback;
+
+        private static readonly string[] LookTexts = { "color", "alphaMode", "emission", "texture", "normalMap", "ormMap", "emissiveMap", "builtin" };
+        // with the value each one has when it is not written, so "not written" and "written as the default" are the same look
+        private static readonly (string Name, float Default)[] LookNumbers = { ("roughness", .7f), ("metallic", 0f), ("transparency", 1f), ("emissionStrength", 1f), ("normalStrength", 1f), ("aoStrength", 1f), ("uvRepeatX", 1f), ("uvRepeatY", 1f), ("uvOffsetX", 0f), ("uvOffsetY", 0f) };
+        private static readonly string[] LookFlags = { "doubleSided", "fullBright", "noTexture", "flipU", "flipV" };
+
+        /// <summary>What a face looks like, as a key: two faces (of any objects) that look the same share one material, however their JSON was written.</summary>
+        private static string ValueKey(JsonElement layer, JsonElement? over)
+        {
+            var key = new System.Text.StringBuilder(96);
+            foreach (var name in LookTexts) key.Append(Text(layer, over, name)).Append('|');
+            foreach (var (name, fallback) in LookNumbers) key.Append(Number(layer, over, name, fallback).ToString("R", CultureInfo.InvariantCulture)).Append('|');
+            foreach (var name in LookFlags) key.Append(Flag(layer, over, name) ? '1' : '0');
+            return key.ToString();
+        }
 
         private Material Resolve(JsonElement layer, JsonElement? over, string cacheKey)
         {
@@ -649,38 +698,16 @@ namespace LifeVerse.Unity.World
         {
             var (scale, offset) = Placement(layer, over);
             var strength = Mathf.Clamp(Number(layer, over, "normalStrength", 1f), 0f, 2f);
-            if (AssetOf(layer, over, "texture") is { } baseMap) Fetch(baseMap, true, texture => { material.SetTexture("_BaseColorMap", texture); material.SetTextureScale("_BaseColorMap", scale); material.SetTextureOffset("_BaseColorMap", offset); });
-            if (AssetOf(layer, over, "normalMap") is { } normalMap) Fetch(normalMap, false, texture => { material.SetTexture("_NormalMap", texture); material.SetFloat("_NormalScale", strength); });
+            if (AssetOf(layer, over, "texture") is { } baseMap) Use(baseMap, PictureKind.Colour, material, texture => { material.SetTexture("_BaseColorMap", texture); material.SetTextureScale("_BaseColorMap", scale); material.SetTextureOffset("_BaseColorMap", offset); });
+            if (AssetOf(layer, over, "normalMap") is { } normalMap) Use(normalMap, PictureKind.Data, material, texture => { material.SetTexture("_NormalMap", texture); material.SetFloat("_NormalScale", strength); });
+            var occlusion = 1f - Mathf.Clamp01(Number(layer, over, "aoStrength", 1f));   // read now: the JSON is gone when the picture arrives
             if (AssetOf(layer, over, "ormMap") is { } ormMap)
-                Fetch(ormMap, false, texture => { var mask = OrmToMask(texture); if (mask != null) { material.SetTexture("_MaskMap", mask); material.SetFloat("_MetallicRemapMin", 0f); material.SetFloat("_MetallicRemapMax", 1f); material.SetFloat("_SmoothnessRemapMin", 0f); material.SetFloat("_SmoothnessRemapMax", 1f); material.SetFloat("_AORemapMin", 1f - Mathf.Clamp01(Number(layer, over, "aoStrength", 1f))); } });
-            if (AssetOf(layer, over, "emissiveMap") is { } emissiveMap) Fetch(emissiveMap, true, texture =>
+                Use(ormMap, PictureKind.Mask, material, texture => { material.SetTexture("_MaskMap", texture); material.SetFloat("_MetallicRemapMin", 0f); material.SetFloat("_MetallicRemapMax", 1f); material.SetFloat("_SmoothnessRemapMin", 0f); material.SetFloat("_SmoothnessRemapMax", 1f); material.SetFloat("_AORemapMin", occlusion); });
+            if (AssetOf(layer, over, "emissiveMap") is { } emissiveMap)
             {
-                material.SetTexture("_EmissiveColorMap", texture);
-                if (!glows) material.SetColor("_EmissiveColor", new Color(1f, 1f, 1f) * Mathf.Clamp(Number(layer, over, "emissionStrength", 1f), 0f, 16f) * 25f);
-            });
-        }
-
-        private void Fetch(Guid asset, bool srgb, Action<Texture2D> apply) => _ = FetchAsync(asset, srgb, apply);
-
-        private async Task FetchAsync(Guid asset, bool srgb, Action<Texture2D> apply)
-        {
-            try
-            {
-                var key = asset; if (!TextureCache.TryGetValue(key, out var task)) { task = LoadTextureAsync(asset); TextureCache[key] = task; }
-                var texture = await task; if (texture == null) return;
-                // the same bytes serve base (sRGB) and the data maps (linear): a data map must not be gamma-corrected
-                apply(srgb ? texture : Linear(texture)); TexturesApplied++;
+                var emission = Mathf.Clamp(Number(layer, over, "emissionStrength", 1f), 0f, 16f);
+                Use(emissiveMap, PictureKind.Colour, material, texture => { material.SetTexture("_EmissiveColorMap", texture); if (!glows) material.SetColor("_EmissiveColor", new Color(1f, 1f, 1f) * emission * 25f); });
             }
-            catch (Exception exception) { Debug.LogWarning("[LifeVerse] textura " + asset + ": " + exception.Message); }
-        }
-
-        private async Task<Texture2D> LoadTextureAsync(Guid asset)
-        {
-            var bytes = await AssetLoader(asset); if (bytes == null || bytes.Length < 12) return null;
-            var texture = new Texture2D(2, 2, TextureFormat.RGBA32, true, false) { wrapMode = TextureWrapMode.Repeat, filterMode = FilterMode.Trilinear, anisoLevel = 4 };
-            if (!await Pictures.LoadAsync(texture, bytes)) { Destroy(texture); return null; } // PNG, JPEG and WebP
-            if (Mathf.Max(texture.width, texture.height) > MaxTextureSize) texture = Shrink(texture, MaxTextureSize);
-            texture.Apply(true); return texture;
         }
 
         private static Texture2D Shrink(Texture2D source, int limit)
@@ -690,23 +717,6 @@ namespace LifeVerse.Unity.World
             var previous = RenderTexture.active; RenderTexture.active = target;
             var result = new Texture2D(width, height, TextureFormat.RGBA32, true, false) { wrapMode = TextureWrapMode.Repeat, filterMode = FilterMode.Trilinear, anisoLevel = 4 };
             result.ReadPixels(new Rect(0, 0, width, height), 0, 0); result.Apply(true); RenderTexture.active = previous; RenderTexture.ReleaseTemporary(target); Destroy(source); return result;
-        }
-
-        private static readonly Dictionary<Texture2D, Texture2D> LinearCopies = new Dictionary<Texture2D, Texture2D>();
-        private static Texture2D Linear(Texture2D srgb)
-        {
-            if (LinearCopies.TryGetValue(srgb, out var copy) && copy != null) return copy;
-            copy = new Texture2D(srgb.width, srgb.height, TextureFormat.RGBA32, true, true) { wrapMode = srgb.wrapMode, filterMode = FilterMode.Trilinear, anisoLevel = 4 };
-            copy.SetPixels32(srgb.GetPixels32(0)); copy.Apply(true); LinearCopies[srgb] = copy; return copy;
-        }
-
-        /// <summary>glTF packs occlusion (red), roughness (green) and metal (blue); HDRP's mask map wants metal (red), occlusion (green) and smoothness (alpha).</summary>
-        private static Texture2D OrmToMask(Texture2D orm)
-        {
-            if (orm == null) return null;
-            var pixels = orm.GetPixels32(0); for (var i = 0; i < pixels.Length; i++) { var p = pixels[i]; pixels[i] = new Color32(p.b, p.r, 0, (byte)(255 - p.g)); }
-            var mask = new Texture2D(orm.width, orm.height, TextureFormat.RGBA32, true, true) { wrapMode = TextureWrapMode.Repeat, filterMode = FilterMode.Trilinear, anisoLevel = 4 };
-            mask.SetPixels32(pixels); mask.Apply(true); return mask;
         }
 
         // ---- imported models (glTF / GLB), normalised so the longest side is one metre and centred on the origin; the object's scale then sets the real size ----
@@ -753,11 +763,9 @@ namespace LifeVerse.Unity.World
         {
             try
             {
-                var bytes = await AssetLoader(asset);
-                if (entry.Object == null || entry.Generation != generation) return;
-                if (bytes == null) { if (renderer != null) renderer.sharedMaterials[0].SetColor("_BaseColor", new Color(.9f, .3f, .3f, .4f)); return; }
-                var holder = await ImportModel(bytes);
-                if (entry.Object == null || entry.Generation != generation) { if (holder != null) Destroy(holder); return; }
+                // read and imported once for all the objects that use the same file
+                var loader = AssetLoader; var holder = await SharedCopy(asset, 0, () => loader(asset));
+                if (entry.Object == null || entry.Generation != generation) { DropModel(holder); return; }
                 if (holder == null) { if (renderer != null) renderer.sharedMaterials[0].SetColor("_BaseColor", new Color(.9f, .3f, .3f, .4f)); return; }
                 var renderers = holder.GetComponentsInChildren<Renderer>(true);
                 var bounds = renderers[0].bounds; foreach (var r in renderers) bounds.Encapsulate(r.bounds);
@@ -791,6 +799,8 @@ namespace LifeVerse.Unity.World
         private void Update()
         {
             Interpolate(Time.time);
+            DrainQueue(Camera != null ? Camera : UnityEngine.Camera.main, Time.unscaledDeltaTime);
+            TickPictures(); TickModels(); AdaptiveBudget.Tick(Time.unscaledDeltaTime);
             _cullClock += Time.deltaTime; if (_cullClock < .25f) return; _cullClock = 0f;
             Cull(Camera != null ? Camera : UnityEngine.Camera.main);
         }
@@ -810,7 +820,7 @@ namespace LifeVerse.Unity.World
             if (entry.Model == null || far == entry.LowShown) return;
             if (far && entry.Lods == null)
             {
-                entry.Lods = new List<(MeshFilter, Mesh, Mesh)>(); foreach (var filter in entry.Model.GetComponentsInChildren<MeshFilter>(true)) { var low = MeshSimplifier.Simplify(filter.sharedMesh, .25f); if (low != null) entry.Lods.Add((filter, filter.sharedMesh, low)); }
+                entry.Lods = new List<(MeshFilter, Mesh, Mesh)>(); foreach (var filter in entry.Model.GetComponentsInChildren<MeshFilter>(true)) { var low = LowCopyOf(filter.sharedMesh); if (low != null) entry.Lods.Add((filter, filter.sharedMesh, low)); }
                 if (entry.Lods.Count > 0) LodObjects++;
             }
             if (entry.Lods == null) return;
@@ -837,17 +847,32 @@ namespace LifeVerse.Unity.World
             }
         }
 
+        /// <summary>The share of the screen's height below which an object is not drawn (about two pixels of a 1080-line screen).</summary>
+        public static float TinyShare = .002f;
+        /// <summary>Objects drawn at each level of detail (0 full … 3 lightest) and objects too small to draw, at the last culling (for the panel).</summary>
+        public readonly int[] LodCounts = new int[4];
+        public int TinyCount { get; private set; }
+
         public void Cull(Camera camera)
         {
-            if (camera == null) return; var origin = camera.transform.position; var culled = 0;
-            foreach (var entry in _objects.Values)
+            if (camera == null) return; var origin = camera.transform.position; var culled = 0; var fov = camera.fieldOfView; var pinned = Pinned != null ? new HashSet<Guid>(Pinned()) : null;
+            Array.Clear(LodCounts, 0, LodCounts.Length); TinyCount = 0;
+            foreach (var pair in _objects)
             {
+                var entry = pair.Value; if (entry.Pending || entry.State == null) continue;
                 var distance = Vector3.Distance(origin, entry.Object.transform.position); var range = LimitRange(entry.Range);
+                var held = pinned != null && pinned.Contains(pair.Key);   // selected or edited: full detail wherever it is
+                var radius = Mathf.Max(entry.State.ScaleX, Mathf.Max(entry.State.ScaleY, entry.State.ScaleZ)) * .87f; var share = ContentPriority.ScreenShare(radius, distance, fov);
+                if (held) distance = 0f;
+                // too small on screen to be seen (below about two pixels): not drawn, however near its range says it may be
+                var tiny = !held && share < TinyShare;
                 // a model with stored levels is drawn with them; the others, with lighter copies made here
-                if (!ByStoredLevels(entry, distance / Mathf.Max(range, .01f))) SetLod(entry, entry.LowShown ? distance > range * LodAt * .9f : distance > range * LodAt);
-                var hide = entry.Culled ? distance > range * .9f : distance > range;
+                if (!ByStoredLevels(entry, distance / Mathf.Max(range * AdaptiveBudget.LodScale, .01f))) SetLod(entry, entry.LowShown ? distance > range * LodAt * AdaptiveBudget.LodScale * .9f : distance > range * LodAt * AdaptiveBudget.LodScale);
+                var hide = entry.Culled ? distance > range * .9f || share < TinyShare * .8f && !held : distance > range || tiny;
                 if (hide != entry.Culled) { entry.Culled = hide; foreach (var r in entry.Renderers) if (r != null) r.enabled = !hide && !(entry.Model != null && r == entry.Object.GetComponent<MeshRenderer>()); }
-                if (entry.Culled) culled++;
+                if (entry.Culled) { culled++; if (tiny) TinyCount++; continue; }
+                LodCounts[Mathf.Clamp(entry.Levels != null ? entry.Levels.Shown : entry.LowShown ? 1 : 0, 0, 3)]++;
+                WantPictures(entry, share, held);
             }
             CulledCount = culled;
         }

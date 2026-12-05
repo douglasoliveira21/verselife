@@ -48,7 +48,7 @@ namespace LifeVerse.Unity.World
         private void DropLevels(Entry entry)
         {
             if (entry.Levels == null) return;
-            for (var i = 1; i < 4; i++) if (entry.Levels.Models[i] != null) Destroy(entry.Levels.Models[i]);
+            for (var i = 1; i < 4; i++) if (entry.Levels.Models[i] != null) DropModel(entry.Levels.Models[i]);
             entry.Levels = null;
         }
 
@@ -91,10 +91,8 @@ namespace LifeVerse.Unity.World
             state.Loading = true; _levelsComing++;
             try
             {
-                var bytes = await LevelLoader(state.Asset, level);
-                if (entry.Object == null || entry.Levels != state) return;
-                var holder = bytes != null ? await ImportModel(bytes) : null;
-                if (entry.Object == null || entry.Levels != state) { if (holder != null) Destroy(holder); return; }
+                var loader = LevelLoader; var holder = await SharedCopy(state.Asset, level, () => loader(state.Asset, level));
+                if (entry.Object == null || entry.Levels != state) { DropModel(holder); return; }
                 if (holder == null) { state.Stored.Remove(level); return; }   // it cannot be had: the level above is shown in its place
                 // the same place and size as the model's own file, whose box set them
                 holder.name = "Level " + level; holder.transform.SetParent(entry.Object.transform, false); holder.transform.localRotation = Quaternion.identity; holder.transform.localScale = Vector3.one * state.Factor; holder.transform.localPosition = -state.Centre * state.Factor;

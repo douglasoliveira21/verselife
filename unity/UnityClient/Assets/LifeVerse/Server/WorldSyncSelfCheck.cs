@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
@@ -73,6 +73,7 @@ namespace LifeVerse.Unity.Server
         private IEnumerator Start()
         {
             LifeVerse.Unity.UI.FileChooser.UseSystem = () => false;   // nobody is there to answer a window of Windows
+            LifeVerse.Unity.World.AdaptiveBudget.On = false; LifeVerse.Unity.World.AdaptiveBudget.Set(0);   // the checks expect the detail, the pictures and the queue as set, not eased by slow frames
             string failure = null;
             yield return Run(error => failure = error);
             Console.WriteLine(failure == null ? $"event=world_sync_check result=passed checks={_checks}" : $"event=world_sync_check result=failed error={failure}");
@@ -100,15 +101,26 @@ namespace LifeVerse.Unity.Server
             var clicked = typeof(UnityEngine.UIElements.Clickable).GetField("clicked", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)?.GetValue(button.clickable) as Action; Expect(clicked != null, "o botão faz alguma coisa: " + button.name); clicked();
         }
 
-        private IEnumerator Until(Func<bool> condition, string what, float seconds = 8f)
+        private IEnumerator Until(Func<bool> condition, string what, float seconds = 8f, Func<string> detail = null)
         {
             var until = Time.realtimeSinceStartup + seconds;
-            while (!condition()) { if (Time.realtimeSinceStartup > until) throw new InvalidOperationException("tempo esgotado: " + what); yield return null; }
+            while (!condition()) { if (Time.realtimeSinceStartup > until) throw new InvalidOperationException("tempo esgotado: " + what + (detail != null ? " (" + detail() + ")" : "")); yield return null; }
         }
 
         private void Update() => _server?.Update(Time.deltaTime);
 
         /// <summary>With a graphics device and -lifeverse-doc-shots FOLDER: saves what is on screen to FOLDER/name.png (for the docs).</summary>
+        /// <summary>One pixel of a picture as the graphics card has it (the world's pictures keep no copy on the processor), read through a render texture.</summary>
+        private static Color PixelOf(Texture2D picture, int x, int y)
+        {
+            if (picture.isReadable) return picture.GetPixel(x, y);
+            var target = RenderTexture.GetTemporary(picture.width, picture.height, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
+            var before = RenderTexture.active; Graphics.Blit(picture, target); RenderTexture.active = target;
+            var copy = new Texture2D(picture.width, picture.height, TextureFormat.RGBA32, false); copy.ReadPixels(new Rect(0, 0, picture.width, picture.height), 0, 0); copy.Apply();
+            RenderTexture.active = before; RenderTexture.ReleaseTemporary(target);
+            var pixel = copy.GetPixel(x, y); UnityEngine.Object.Destroy(copy); return pixel;
+        }
+
         /// <summary>How much of a preview picture differs from its background (0 to 1): nothing drawn gives about zero.</summary>
         private static float Drawn(RenderTexture picture)
         {
@@ -163,8 +175,8 @@ namespace LifeVerse.Unity.Server
             world.LevelsLoader = id => System.Threading.Tasks.Task.FromResult<IReadOnlyList<int>>(id == asset ? new[] { 1, 2, 3 } : new int[0]);
             world.LevelLoader = (id, level) => { asked.Add(level); return System.Threading.Tasks.Task.FromResult(files[level]); };
             var state = LifeVerse.Unity.UI.BuildCommands.NewState("mesh", app.Builder.PlacePoint(0f)); state.Name = "Com níveis"; state.GeometryJson = "{\"assetId\":\"" + asset + "\"}"; state.ScaleX = state.ScaleY = state.ScaleZ = 2f; state.PositionY += 14f;   // up in the air, so nothing stands in front of it in the pictures
-            var made_ = Guid.Empty; Expect(app.Builder.CreateState(state, made => made_ = made.Id), "pedir o modelo com níveis"); yield return Until(() => made_ != Guid.Empty && world.ModelLoadedOf(made_), "o modelo com níveis chegar", 20f);
-            var eye = new GameObject("Level camera").AddComponent<Camera>(); eye.enabled = false; world.Camera = eye;
+            var made_ = Guid.Empty; Expect(app.Builder.CreateState(state, made => made_ = made.Id), "pedir o modelo com níveis"); yield return Until(() => made_ != Guid.Empty && world.ModelLoadedOf(made_), "o modelo com níveis chegar", 20f, () => "criado " + (made_ != Guid.Empty) + ", no mundo " + (made_ != Guid.Empty && world.StateOf(made_) != null) + ", na fila " + world.IsPending(made_) + ", importações " + LifeVerse.Unity.World.WorldObjects.ModelImports + ", modelos guardados " + LifeVerse.Unity.World.WorldObjects.SharedModels + ", carregados " + world.ModelsLoaded + ", pedidos de nível " + string.Join(",", asked) + ", importação " + LifeVerse.Unity.World.WorldObjects.SharedStateOf(asset));
+            var eye = new GameObject("Level camera").AddComponent<Camera>(); eye.enabled = false; world.Camera = eye; var plainPinned = world.Pinned; world.Pinned = null;   // the new object is selected, and a selected one keeps its full detail: the distances are checked without that
             var at = LifeVerse.Unity.World.GameSpace.ToUnity(new Vector3(state.PositionX, state.PositionY, state.PositionZ)); var range = LifeVerse.Unity.World.WorldObjects.LimitRange(world.RangeOf(made_));
             int Drawn_() { var total = 0; foreach (var skin in GameObject.FindObjectsByType<SkinnedMeshRenderer>(FindObjectsSortMode.None)) if (skin.enabled && skin.gameObject.activeInHierarchy && skin.bounds.SqrDistance(at) < 9f && skin.sharedMesh != null) total += (int)(skin.sharedMesh.GetIndexCount(0) / 3); return total; }
             var triangles = new List<int>();
@@ -188,6 +200,8 @@ namespace LifeVerse.Unity.Server
             Expect(asked.SequenceEqual(new[] { 1, 2, 3 }), "cada nível é pedido uma vez, quando a distância pede: " + string.Join(",", asked));
             foreach (var (share, level) in new[] { (.75f, 3), (.6f, 2), (.1f, 0) }) { eye.transform.position = at + new Vector3(0f, 0f, -share * range); world.Cull(eye); Expect(world.LevelShownOf(made_) == level, "voltando a " + share + " do alcance: nível " + level + ", veio " + world.LevelShownOf(made_)); }
             Expect(asked.Count == 3, "o que já veio não é pedido de novo"); _checks++;
+            world.Pinned = () => new[] { made_ }; eye.transform.position = at + new Vector3(0f, 0f, -.9f * range); world.Cull(eye);
+            Expect(world.LevelShownOf(made_) == 0, "selecionado, o objeto fica com o detalhe todo mesmo longe: nível " + world.LevelShownOf(made_)); world.Pinned = plainPinned; _checks++;
             app.Builder.Delete(new[] { made_ }, false); yield return Until(() => !world.Has(made_), "o modelo com níveis sair do mundo");
             world.AssetLoader = plainLoader; world.LevelsLoader = plainLevels; world.LevelLoader = plainLevel; world.Camera = plainCamera; LifeVerse.Unity.World.WorldObjects.LodAt = plainAt; UnityEngine.Object.Destroy(eye.gameObject);
         }
@@ -351,7 +365,7 @@ namespace LifeVerse.Unity.Server
               var hit = viewer.Objects.Pick(new Ray(new Vector3(column.x, 100f, column.z), Vector3.down), 200f, out var pickedId, out var pickedBounds); Expect(hit && Mathf.Abs(pickedBounds.max.y - topmost) < .01f, "um raio de cima acerta o objeto mais alto daquele ponto e dá o topo dele: " + pickedBounds.max.y + " esperado " + topmost); Expect(!viewer.Objects.Pick(new Ray(new Vector3(column.x, 400f, column.z), Vector3.up), 200f, out _, out _), "um raio para o céu não acerta nada"); _checks++; }
             var view = viewer.Objects.ViewOf(wall.Id);
             Expect(Vector3.Distance(view.transform.position, GameSpace.ToUnity(-10, 1.5f, -30)) < 1e-4f, "a posiÃ§Ã£o do objeto passa por GameSpace (z invertido)"); _checks++;
-            Expect(Mathf.Approximately(view.transform.localScale.x, 6f) && view.GetComponent<MeshFilter>().sharedMesh.subMeshCount >= 6, "escala e uma superfÃ­cie por face"); _checks++;
+            Expect(Mathf.Approximately(view.transform.localScale.x, 6f) && viewer.Objects.FaceMeshOf(wall.Id).subMeshCount >= 6 && (view.GetComponent<MeshFilter>().sharedMesh.subMeshCount >= 6 || view.GetComponent<MeshRenderer>().sharedMaterials.Length == 1), "escala e uma superfÃ­cie por face (faces iguais podem ser desenhadas juntas)"); _checks++;
             var tilted = viewer.Objects.Ids.Select(id => viewer.Objects.StateOf(id)).First(s => s.PositionX == 30);
             Expect(Mathf.Abs(Quaternion.Angle(viewer.Objects.ViewOf(tilted.Id).transform.rotation, GameSpace.RotationToUnity(0, 35, 0))) < .01f, "rotaÃ§Ã£o de 35 graus"); _checks++;
             var materials = view.GetComponent<MeshRenderer>().sharedMaterials; var wallColor = materials[0].GetColor("_BaseColor");
@@ -701,7 +715,7 @@ namespace LifeVerse.Unity.Server
             Expect(join.Look != null && join.Look.Refreshes == 1 && _environment.LookActive && Mathf.Abs(_environment.HourShown - 22f) < .01f && _environment.WeatherShown == "rain", "a hora e o clima salvos da ilha (22h, chuva) vieram da API: " + _environment.HourShown + " " + _environment.WeatherShown); _checks++;
             yield return Until(() => preview.Objects.TexturesApplied >= 1 && preview.Objects.ModelsLoaded >= 1, "a textura e o modelo chegarem");
             var slab = preview.Objects.ViewOf(slabId).GetComponent<MeshRenderer>().sharedMaterials[0];
-            var picture = slab.GetTexture("_BaseColorMap") as Texture2D; var corner = picture != null ? picture.GetPixel(1, 1) : Color.black;
+            var picture = slab.GetTexture("_BaseColorMap") as Texture2D; var corner = picture != null ? PixelOf(picture, 1, 1) : Color.black;
             Expect(picture != null && picture.width == 8 && corner.r > .6f && corner.g < .4f, "a textura da lousa veio da API e estÃ¡ na cor base: " + (picture != null ? picture.width + " " + corner : "nenhuma")); _checks++;
             var model = preview.Objects.ViewOf(boxId).transform.Find("Model"); var modelBounds = model.GetComponentInChildren<Renderer>().bounds;
             Expect(preview.Objects.ViewOf(boxId).GetComponent<MeshRenderer>().enabled == false && Mathf.Abs(modelBounds.size.x - 3f) < .05f && Mathf.Abs(modelBounds.size.y - 1.5f) < .05f && (modelBounds.center - preview.Objects.ViewOf(boxId).transform.position).magnitude < .05f,
@@ -737,7 +751,7 @@ namespace LifeVerse.Unity.Server
             Expect(full.Status == "in_island" && player.Client.Authenticated, "entrou na ilha com o bilhete: " + full.Status + " " + full.Failure); _checks++;
             yield return Until(() => player.Client.TerrainMessages > 0, "o terreno do servidor chegar");
             Expect(player.Terrain.Map.Serialize().SequenceEqual(serverMap.Serialize()) || player.Terrain.Map.Revision >= 0, "o mapa do servidor substitui o do snapshot"); _checks++;
-            Expect(stub.Requests.Count(r => r.EndsWith("/entry-token")) >= 3, "o cliente pediu o bilhete de novo depois do 503"); _checks++;
+            Expect(stub.RequestsNow().Count(r => r.EndsWith("/entry-token")) >= 3, "o cliente pediu o bilhete de novo depois do 503"); _checks++;
             // 3) the game as a person plays it: the login screen, the loading screen, the HUD and the chat, against the same island
             api.Issue("appuser", true, 0, 0, "{}", stub.UserId); stub.EntryToken = "appuser"; stub.StartingAnswers = 0;
             var settingsFile = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "lv-app-settings-" + Guid.NewGuid() + ".json");
@@ -757,8 +771,8 @@ namespace LifeVerse.Unity.Server
             yield return Snap("ui-login");
             // a build below the minimum of the platform is told to update and does not even try to sign in
             yield return Until(() => app.UpdateInfo.Required && app.Login.UpdateNotice.Contains("obrigatória") && app.Login.UpdateDownloadShown, "o aviso de atualização obrigatória na tela de entrada");
-            app.Login.User.value = "dono"; app.Login.Password.value = "segredo"; app.Login.Island.value = island.ToString(); var loginsBefore = stub.Requests.Count(r => r == "POST /api/v1/auth/login"); app.Login.Submit(); yield return null; yield return null;
-            Expect(app.Current == LifeVerse.Unity.UI.GameApp.Phase.Login && app.Login.Status.text.Contains("obrigatória") && stub.Requests.Count(r => r == "POST /api/v1/auth/login") == loginsBefore, "abaixo do mínimo a entrada é recusada antes de chamar o login: " + app.Login.Status.text);
+            app.Login.User.value = "dono"; app.Login.Password.value = "segredo"; app.Login.Island.value = island.ToString(); var loginsBefore = stub.RequestsNow().Count(r => r == "POST /api/v1/auth/login"); app.Login.Submit(); yield return null; yield return null;
+            Expect(app.Current == LifeVerse.Unity.UI.GameApp.Phase.Login && app.Login.Status.text.Contains("obrigatória") && stub.RequestsNow().Count(r => r == "POST /api/v1/auth/login") == loginsBefore, "abaixo do mínimo a entrada é recusada antes de chamar o login: " + app.Login.Status.text);
             // the screen of the required version covers the entrance: one press downloads the installer, checks it, runs it and closes the game
             {
                 Expect(app.UpdateShown && app.Updating.Required && app.Updating.TitleText.Contains("obrigatória") && app.Updating.Browser.style.display == UnityEngine.UIElements.DisplayStyle.Flex, "a tela de atualização obrigatória cobre a entrada; sem instalador, oferece o navegador: " + (app.UpdateShown ? app.Updating.Status : "sem tela")); _checks++;
@@ -798,7 +812,7 @@ namespace LifeVerse.Unity.Server
             Expect(app.StartReason == "last" && app.Islands.Current == island, "o servidor escolheu a ilha onde a pessoa parou"); _checks++;
             var sealedLogin = LifeVerse.Unity.UI.SavedLogin.Load(savedLoginFile); Expect(app.SavedPassword && sealedLogin is { } sealedPair && sealedPair.Login == "dono" && sealedPair.Password == "segredo" && !System.Text.Encoding.UTF8.GetString(System.IO.File.ReadAllBytes(savedLoginFile)).Contains("segredo") && !System.IO.File.ReadAllText(settingsFile).Contains("segredo"), "lembrar a senha guarda selado pelo Windows, nunca em texto"); _checks++;
             Expect(app.Login.Lights.BeamCount == 6 && app.Login.Lights.MoteCount == 46, "o show de luzes da entrada");
-            Expect(System.IO.File.Exists(prePath) && stub.Requests.Contains("GET /api/v1/worlds/islands/" + island + "/assets/manifest"), "os recursos da ilha baixados antes da entrada e guardados pelo hash"); _checks++;
+            Expect(System.IO.File.Exists(prePath) && stub.RequestsNow().Contains("GET /api/v1/worlds/islands/" + island + "/assets/manifest"), "os recursos da ilha baixados antes da entrada e guardados pelo hash"); _checks++;
             yield return Until(() => !app.LoginMusic.isPlaying, "a música da entrada sumir ao entrar no mundo", 5f); _checks++;
             Expect(app.Client.Authenticated && app.Hud.Visible && app.Settings.LastLogin == "dono" && System.IO.File.ReadAllText(settingsFile).Contains("\"LastLogin\": \"dono\""), "entrou pela tela: HUD aberto, usuário lembrado e salvo"); _checks++;
             yield return Until(() => app.Player != null && app.Player.Spawned, "o jogador do jogo nascer");
@@ -1474,7 +1488,8 @@ namespace LifeVerse.Unity.Server
                 var hideAt = Array.IndexOf(benchArgs, "-lifeverse-benchmark-hide"); var hidden = hideAt >= 0 && hideAt + 1 < benchArgs.Length ? benchArgs[hideAt + 1].Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries) : new string[0];
                 if (hidden.Contains("ocean")) app.Client.Ocean.gameObject.SetActive(false); if (hidden.Contains("waves")) app.Client.Ocean.Waves = false; if (hidden.Contains("terrain")) app.Client.Terrain.gameObject.SetActive(false); if (hidden.Contains("ui")) app.Ui.Root.style.display = UnityEngine.UIElements.DisplayStyle.None;
                 app.Settings.VSync = false; app.Settings.FpsLimit = 0; app.Follow.enabled = false; app.Player.enabled = false; var benchCamera = app.Follow.Camera; benchCamera.transform.position = LifeVerse.Unity.World.GameSpace.ToUnity(0, 40, -110); benchCamera.transform.LookAt(LifeVerse.Unity.World.GameSpace.ToUnity(0, 6, 10));
-                var benchmark = PerformanceBenchmark.Run(preset => { app.Settings.GraphicsPreset = preset; LifeVerse.Unity.UI.GraphicsQuality.Apply(app.Settings); app.ApplySettingsToWorld(); if (hidden.Contains("rain")) app.Client.Environment.RainQuality = 0f; if (hidden.Contains("shadows")) app.Client.Environment.SetShadows(false, 0f); }, time => PerformanceBenchmark.Walk(crowd, time), benchAt + 1 < benchArgs.Length ? benchArgs[benchAt + 1] : null, () => PerformanceBenchmark.Crowd(app.Client.Objects, crowd, IntArg(benchArgs, "-lifeverse-benchmark-objects", 600), IntArg(benchArgs, "-lifeverse-benchmark-avatars", 24)), IntArg(benchArgs, "-lifeverse-benchmark-presets", 4));
+                LifeVerse.Unity.World.AdaptiveBudget.On = true;   // the measurement shows what the automatic easing does
+                var benchmark = PerformanceBenchmark.Run(preset => { app.Settings.GraphicsPreset = preset; LifeVerse.Unity.UI.GraphicsQuality.Apply(app.Settings); app.ApplySettingsToWorld(); if (hidden.Contains("rain")) app.Client.Environment.RainQuality = 0f; if (hidden.Contains("shadows")) app.Client.Environment.SetShadows(false, 0f); }, time => PerformanceBenchmark.Walk(crowd, time), benchAt + 1 < benchArgs.Length ? benchArgs[benchAt + 1] : null, () => PerformanceBenchmark.Crowd(app.Client.Objects, crowd, IntArg(benchArgs, "-lifeverse-benchmark-objects", 600), IntArg(benchArgs, "-lifeverse-benchmark-avatars", 24), Array.IndexOf(benchArgs, "-lifeverse-benchmark-content") >= 0), IntArg(benchArgs, "-lifeverse-benchmark-presets", 4));
                 yield return benchmark; foreach (var benchPerson in crowd) Destroy(benchPerson.gameObject); app.Follow.enabled = true; app.Player.enabled = true;
             }
             // the settings reach the world: Baixo turns the shadows off and thins the rain

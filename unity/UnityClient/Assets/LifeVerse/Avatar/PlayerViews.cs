@@ -31,6 +31,8 @@ namespace LifeVerse.Unity.Avatar
         private float _planClock;
 
         public int Count => _views.Count;
+        /// <summary>How many bodies are drawn at each detail (Hidden, Basic, Reduced, Full), for the rendering panel.</summary>
+        public int[] DetailCounts() { var counts = new int[4]; foreach (var view in _views.Values) if (view != null) counts[Mathf.Clamp((int)view.Detail, 0, 3)]++; return counts; }
         public int CustomBodiesLoaded { get; private set; }
         public AvatarView ViewOf(int peerId) => _views.TryGetValue(peerId, out var view) ? view : null;
         public IReadOnlyCollection<int> Peers => _views.Keys;
