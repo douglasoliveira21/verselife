@@ -13,8 +13,8 @@ namespace LifeVerse.Unity.Avatar
         public const float ProneFrom = 1.5f, ProneFull = 6f;
         /// <summary>From this speed the arms start to reach ahead, and are fully ahead at the second.</summary>
         public const float ArmsFrom = 8.5f, ArmsFull = 12.5f;
-        /// <summary>Slowing down harder than this (m/s²) while going forward is braking.</summary>
-        public const float BrakeFrom = 6f, BrakeFull = 25f;
+        /// <summary>Slowing down harder than this (m/s²) while going forward is braking: letting go of the keys (<see cref="AuthoritativeMovement.Deceleration"/>, 16) is a full flare.</summary>
+        public const float BrakeFrom = 4f, BrakeFull = 13f;
         /// <summary>This long before reaching the ground the legs come down.</summary>
         public const float ReachSeconds = .4f;
         public const float TakeOffSeconds = .45f;

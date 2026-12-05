@@ -25,8 +25,11 @@ public static class AuthoritativeMovement
     public const float FlySpeed = 7.5f;
     /// <summary>Flying with the run key held. Climbing and sinking stay at <see cref="FlySpeed"/>.</summary>
     public const float FlyFastSpeed = 14f;
-    public const float Acceleration = 40f;
-    public const float Deceleration = 60f;
+    /// <summary>How fast the speed on the ground (and in the air, flying or swimming) grows, m/s². 14 takes a walk from still in about a quarter of a second and a run
+    /// in about half: the body leans into the first steps. It was 40 (a walk in .08 s) and the start looked like a switch.</summary>
+    public const float Acceleration = 14f;
+    /// <summary>How fast the speed falls when the keys are let go, m/s²: a walk stops in about .2 s, a run in .4 s, sliding a hand's width further. It was 60 (.05 s).</summary>
+    public const float Deceleration = 16f;
     public const float JumpVelocity = 5.2f;
     public const float CrouchSpeed = 1.4f;
     // The avatar origin is at its feet, so it rests exactly on the terrain surface; StepDown is the largest

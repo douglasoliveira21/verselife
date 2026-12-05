@@ -83,7 +83,7 @@ namespace LifeVerse.Unity.Avatar
                 {
                     const float dt = 1f / Rate; heading += part.Turning * dt;
                     // speed is gained and lost as in the game
-                    velocity = Vector2.MoveTowards(velocity, new Vector2(part.Ahead, part.Side), AuthoritativeMovement.Acceleration * dt);
+                    var aim = new Vector2(part.Ahead, part.Side); velocity = Vector2.MoveTowards(velocity, aim, (aim.magnitude > velocity.magnitude ? AuthoritativeMovement.Acceleration : AuthoritativeMovement.Deceleration) * dt);
                     var turn = Quaternion.Euler(0f, heading, 0f); var moving = turn * new Vector3(velocity.y, 0f, velocity.x); centre += moving * dt;
                     for (var i = 0; i < 3; i++)
                     {
@@ -103,7 +103,7 @@ namespace LifeVerse.Unity.Avatar
                             if (step == 0 && part.Name == "parado") ankle = foot.y;
                             var over = new Vector2(foot.x - watched[i, side].x, foot.z - watched[i, side].z).magnitude; var when = step < ChangingSeconds * Rate ? 0 : 1;
                             if ((step > 0 || part.Name != "parado") && foot.y < ankle + .035f && watched[i, side].y < ankle + .035f) { slid[i, when] += over; grounded[i, when] += dt; }
-                            if (part.Name == _trace && i > 0 && step >= 30 && step < 50) Console.WriteLine(FormattableString.Invariant($"event=locomotion_foot step={step} body={i} side={side} height={foot.y - ankle:0.000} moved_ms={over / dt:0.00} held={bodies[i].Holds(side)}"));
+                            if (part.Name == _trace && i > 0 && step < 50) Console.WriteLine(FormattableString.Invariant($"event=locomotion_foot step={step} body={i} side={side} height={foot.y - ankle:0.000} moved_ms={over / dt:0.00} held={bodies[i].Holds(side)} speed={velocity.magnitude:0.00} move={bodies[i].Pace.Move:0.00}"));
                             watched[i, side] = foot;
                         }
                     var picture = Read(target); File.WriteAllBytes(Path.Combine(Folder, $"frame-{frame++:0000}.jpg"), picture.EncodeToJPG(92)); Destroy(picture);

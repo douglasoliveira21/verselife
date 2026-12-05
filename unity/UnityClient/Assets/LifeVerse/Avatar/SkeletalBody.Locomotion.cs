@@ -247,9 +247,11 @@ namespace LifeVerse.Unity.Avatar
                     || Vector3.Distance(thigh.T.position + Vector3.down * .1f, new Vector3(state.At.x, animated.y + ground, state.At.z)) > length * TwoBoneIk.Reach);
                 // stopped or just down from a jump, the feet may be apart as in a stride: one at a time they step back to the stand
                 var settle = state.Locked && _unsettled > 0f && speed == 0f && Landing == Airtime.Landing.None && _stepping <= 0f && !_feet[1 - i].Settling && new Vector2(animated.x - state.At.x, animated.z - state.At.z).magnitude > SettleBeyond;
-                if (speed > 0f) state.Settling = false;
-                if (state.Locked && (!down || left || settle)) { state.Locked = false; state.Settling = settle; state.Spent = down && speed > 0f; state.Offset = state.At - animated; state.Offset.y = 0f; state.Release = 1f; }
-                else if (HoldFeet && !state.Locked && down && !state.Spent && state.Release < (state.Settling ? .001f : .35f)) { state.Locked = true; state.At = state.Release > 0f ? animated + state.Offset * state.Release : animated; state.Release = 0f; }
+                // slowing to a stop (or setting off), the walk fades into the stand and the foot it leaves behind steps over, lifted, as when stopped: it used to glide on the ground
+                var slow = pace.Move < 1f;
+                if (speed > 0f && !slow) state.Settling = false;
+                if (state.Locked && (!down || left || settle)) { state.Locked = false; state.Settling = settle || slow && left && down; state.Spent = down && speed > 0f && !state.Settling; state.Offset = state.At - animated; state.Offset.y = 0f; state.Release = 1f; }
+                else if (HoldFeet && !state.Locked && down && !state.Spent && state.Release < (state.Settling ? .001f : slow ? 1.01f : .35f)) { state.Locked = true; state.At = state.Release > 0f ? animated + state.Offset * state.Release : animated; state.Release = 0f; }
                 if (state.Locked) { target.x = state.At.x; target.z = state.At.z; }
                 else if (state.Release > 0f) { state.Release = Mathf.Max(0f, state.Release - delta / (state.Settling ? SettleSeconds : .11f)); target += state.Offset * state.Release; if (state.Release <= 0f) state.Settling = false; }
                 target.y = root.position.y + height + ground + (i == 0 ? lift.x : lift.y) + (state.Settling ? Mathf.Sin(state.Release * Mathf.PI) * SettleLift : 0f);
