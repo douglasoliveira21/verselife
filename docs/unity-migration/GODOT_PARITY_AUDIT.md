@@ -858,3 +858,29 @@ A pedido do dono, a interface do cliente Unity **deixou de imitar a do Godot** e
 - Gravações: `assets/audio/steps` (32 `.wav`, CC0), licenças em `assets/licenses/Steps-CC0.txt`.
 - **Verificado:** EditMode 443 de 445 (0 falhas). Autoteste 443 (as 32 pisadas lidas no build; pisada por passo, mais na corrida, rocha e grama, água rasa; vento no voo pela velocidade; braçadas; pulo).
 - **Não verificado:** ouvir no jogo de verdade (volumes e escolha de cada gravação para cada chão foram decididos por medição, não de ouvido).
+
+### Feito: tutorial grande na primeira entrada (5/12/2026, sem commit)
+- `UI/WelcomeWindow.cs` (sai de `PersonalWindows.cs`): "Primeiros passos" virou uma tela que cobre o jogo, com o mundo escurecido atrás. É um cartão grande (1260×700, até 96% × 94% da tela). À esquerda, um cartaz colorido com o desenho do capítulo, o nome e o número ("05 de 10"); à direita, o título, uma frase e os comandos, cada um com as teclas desenhadas como teclas de verdade. As teclas mostradas são as que a pessoa usa agora.
+- **10 capítulos:**
+  - Bem-vindo, sobre a imagem da tela de entrada;
+  - Andar e correr;
+  - Câmera;
+  - Voar e nadar;
+  - Conversar;
+  - Gestos;
+  - Comprar (VerseCoin, Mercado, Carteira, Mercado imobiliário);
+  - Construir;
+  - Inventário e visual;
+  - Explorar.
+- **Navegação:** uma fileira com os ícones dos capítulos leva direto a qualquer um. Também há "Pular tutorial", Voltar, Próximo e "Começar a jogar", e a caixa "Não mostrar ao entrar". Abre com uma animação curta, que some com "reduzir movimento".
+- **O que não mudou:** continua abrindo sozinho na primeira entrada e em Ajuda > Primeiros passos. Continua deixando de abrir quando a pessoa lê até o fim ou marca a caixa. A API usada pelo `GameApp` e pelo autoteste é a mesma.
+- **Estilos e prévia:**
+  - Estilos no fim de `Theme.uss` (`lv-tutorial-*`).
+  - `UiPreview` tira 6 fotos (`tutorial-*`) e confere, página por página, que tudo cabe no cartão e, na escala 1:1, que nenhum texto transborda.
+  - A conferência de texto não vale reduzida (1280×720), porque nessa escala a medição dá o dobro da altura para todos os textos da tela, os do HUD também, embora a foto mostre tudo certo.
+- **Verificado:**
+  - EditMode: 443 aprovados de 445, 0 falhas.
+  - Prévia da interface no editor: aprovada em 1920×1080; fotos em 1080p e 720p, de dia e de noite.
+  - Autoteste do mundo no build: aprovado, 443 verificações em 1280×720; em 1920×1080, com foto do tutorial sobre a ilha (`-lifeverse-doc-shots`).
+- **Não verificado:** jogar com teclado e mouse de verdade com o tutorial aberto. As teclas do jogo continuam valendo por trás dele; ele não bloqueia o andar.
+

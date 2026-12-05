@@ -559,3 +559,88 @@ TextField:focus .unity-base-text-field__input, .unity-base-text-field:focus > .u
 .lv-meter.lv-update-meter { height: 10px; margin-top: 6px; flex-shrink: 0; }
 .lv-update-buttons { flex-direction: row; flex-wrap: wrap; align-items: center; flex-shrink: 0; margin-top: 8px; padding-top: 10px; border-top-width: 2px; border-color: var(--lv-sand); }
 .lv-btn.lv-update-now { min-width: 150px; min-height: 36px; }
+
+/* ------------------------------------------------ tutorial da primeira entrada (WelcomeWindow) ------------------------------------------------ */
+/* Um cartão grande sobre o mundo escurecido: à esquerda um cartaz colorido com o desenho e o número do capítulo, à direita o título, as teclas desenhadas e a navegação. */
+.lv-window.lv-tutorial { background-color: rgba(0, 0, 0, 0); border-width: 0; border-radius: 0; min-width: 0; min-height: 0; }
+.lv-tutorial > .lv-window-body.lv-tutorial-veil {
+    padding: 24px; align-items: center; justify-content: center;
+    background-color: rgba(24, 15, 10, 0); transition-property: background-color; transition-duration: 260ms;
+}
+.lv-tutorial-shown > .lv-window-body.lv-tutorial-veil { background-color: rgba(24, 15, 10, 0.72); }
+.lv-tutorial-card {
+    flex-direction: row; width: 1260px; height: 700px; max-width: 96%; max-height: 94%; flex-shrink: 1;
+    background-color: var(--lv-paper); border-radius: 20px; border-bottom-width: 7px; border-color: var(--lv-wood); overflow: hidden;
+    opacity: 0; translate: 0 26px; scale: 0.96;
+    transition-property: opacity, translate, scale; transition-duration: 300ms; transition-timing-function: ease-out-back;
+}
+.lv-tutorial-shown .lv-tutorial-card { opacity: 1; translate: 0 0; scale: 1; }
+
+.lv-tutorial-poster {
+    width: 35%; flex-shrink: 0; padding: 30px 30px 26px 32px; justify-content: space-between;
+    background-color: #146B64; -unity-background-scale-mode: scale-and-crop;
+    transition-property: background-color; transition-duration: 220ms;
+}
+.lv-tutorial-poster.lv-tone-sea { background-color: #146B64; }
+.lv-tutorial-poster.lv-tone-clay { background-color: #B4472F; }
+.lv-tutorial-poster.lv-tone-wood { background-color: #8A5A36; }
+.lv-tutorial-poster.lv-tone-dusk { background-color: #3A2C26; }
+.lv-tutorial-poster.lv-tone-sun { background-color: #C27417; }
+.lv-tutorial-poster.lv-tone-hero { background-color: #2E2420; background-image: resource("LifeVerse/Login/background"); }
+.lv-root .lv-tutorial-eyebrow { color: #FFF8EC; font-size: 13px; letter-spacing: 3px; opacity: 0.9; margin: 0; padding: 0; text-shadow: 0px 1px 3px rgba(20, 10, 4, 0.6); }
+.lv-tutorial-medal {
+    width: 220px; height: 220px; border-radius: 110px; align-self: center; align-items: center; justify-content: center;
+    background-color: rgba(255, 248, 236, 0.14); border-width: 4px; border-color: rgba(255, 248, 236, 0.6);
+}
+.lv-tone-hero .lv-tutorial-medal { background-color: rgba(46, 36, 32, 0.62); }
+.lv-tutorial-art { color: #FFF8EC; --lv-icon-ink: #FFF8EC; --lv-icon-accent: #F6C56C; --lv-icon-surface: #146B64; }
+.lv-tone-clay .lv-tutorial-art { --lv-icon-accent: #FFD58A; --lv-icon-surface: #B4472F; }
+.lv-tone-wood .lv-tutorial-art { --lv-icon-surface: #8A5A36; }
+.lv-tone-dusk .lv-tutorial-art { --lv-icon-surface: #3A2C26; }
+.lv-tone-sun .lv-tutorial-art { --lv-icon-accent: #FFF8EC; --lv-icon-ink: #FFF8EC; --lv-icon-surface: #C27417; }
+.lv-tone-hero .lv-tutorial-art { --lv-icon-surface: #2E2420; }
+.lv-tutorial-count { flex-direction: row; align-items: flex-end; }
+.lv-root .lv-tutorial-number { font-size: 82px; color: #FFF8EC; -unity-font: resource("LifeVerse/UI/Fonts/Fraunces-SemiBold"); margin: 0 10px -14px 0; padding: 0; text-shadow: 0px 2px 8px rgba(20, 10, 4, 0.45); }
+.lv-root .lv-tutorial-of { font-size: 16px; color: #FFF8EC; opacity: 0.85; margin: 0 0 6px 0; padding: 0; text-shadow: 0px 1px 3px rgba(20, 10, 4, 0.6); }
+
+.lv-tutorial-content { flex-grow: 1; flex-shrink: 1; padding: 30px 40px 24px 40px; }
+.lv-btn.lv-round.lv-tutorial-close { position: absolute; right: 18px; top: 18px; width: 34px; height: 34px; min-height: 34px; border-radius: 17px; margin: 0; background-color: var(--lv-sand); }
+.lv-btn.lv-round.lv-tutorial-close:hover { background-color: var(--lv-clay); --lv-icon-ink: var(--lv-on-fill); }
+.lv-root .lv-tutorial-kicker { flex-shrink: 0; color: var(--lv-clay-text); font-size: 14px; letter-spacing: 1px; margin: 0; padding: 0; }
+.lv-root .lv-tutorial-title { flex-shrink: 0; font-size: 40px; color: var(--lv-ink); -unity-font: resource("LifeVerse/UI/Fonts/Fraunces-SemiBold"); white-space: normal; margin: 4px 44px 8px 0; padding: 0; }
+.lv-root .lv-tutorial-lead { flex-shrink: 0; font-size: 18px; color: var(--lv-soft); white-space: normal; margin: 0 0 16px 0; padding: 0; }
+
+.lv-tutorial-steps { flex-shrink: 1; opacity: 0; translate: 16px 0; }
+.lv-tutorial-turn .lv-tutorial-steps { opacity: 1; translate: 0 0; transition-property: opacity, translate; transition-duration: 220ms; transition-timing-function: ease-out; }
+.lv-tutorial-step {
+    flex-direction: row; align-items: center; flex-shrink: 0; min-height: 60px; padding: 8px 16px; margin-bottom: 8px;
+    background-color: var(--lv-raised); border-radius: 12px; border-bottom-width: 3px; border-color: var(--lv-sand);
+}
+.lv-tutorial-keys { flex-direction: row; flex-wrap: wrap; align-items: center; width: 236px; flex-shrink: 0; margin-right: 14px; }
+.lv-root .lv-tutorial-cap {
+    min-width: 40px; height: 40px; padding: 0 9px; margin: 2px 3px 2px 0; -unity-text-align: middle-center; font-size: 16px; color: var(--lv-ink);
+    background-color: var(--lv-paper); border-width: 2px; border-bottom-width: 5px; border-color: var(--lv-line); border-bottom-color: var(--lv-wood); border-radius: 8px;
+}
+.lv-root .lv-tutorial-mouse { font-size: 14px; color: var(--lv-sea-text); background-color: var(--lv-sand); border-radius: 15px; padding: 6px 13px; margin: 2px 4px 2px 0; }
+.lv-root .lv-tutorial-join { font-size: 15px; color: var(--lv-faint); margin: 0 5px 0 2px; padding: 0; }
+.lv-tutorial-spot { width: 44px; height: 44px; border-radius: 22px; background-color: var(--lv-sand); align-items: center; justify-content: center; color: var(--lv-clay-text); }
+.lv-root .lv-tutorial-what { font-size: 18px; color: var(--lv-ink); white-space: normal; flex-grow: 1; flex-shrink: 1; margin: 0; padding: 0; }
+
+.lv-tutorial-rail { flex-direction: row; align-items: center; flex-shrink: 0; margin: 14px 0 12px 0; padding-left: 4px; }
+.lv-btn.lv-tutorial-chapter {
+    width: 42px; height: 42px; min-height: 42px; padding: 0; margin: 0 8px 0 0; border-radius: 21px; align-items: center; justify-content: center;
+    background-color: var(--lv-sand); color: var(--lv-faint);
+}
+.lv-tutorial-chapter > .lv-icon { --lv-icon-surface: var(--lv-sand); }
+.lv-btn.lv-tutorial-chapter:hover { background-color: var(--lv-sand-strong); color: var(--lv-ink); }
+.lv-btn.lv-tutorial-chapter.lv-tutorial-chapter-seen { color: var(--lv-sea-text); }
+.lv-btn.lv-tutorial-chapter.lv-tutorial-chapter-now { background-color: var(--lv-sea); color: var(--lv-on-fill); scale: 1.14; }
+.lv-tutorial-chapter-now > .lv-icon { --lv-icon-accent: #F6C56C; --lv-icon-surface: var(--lv-sea); }
+.lv-tutorial-foot { flex-direction: row; align-items: center; flex-shrink: 0; padding-top: 14px; border-top-width: 2px; border-color: var(--lv-sand); }
+.lv-btn.lv-tutorial-nav { flex-shrink: 0; white-space: nowrap; min-height: 48px; padding: 0 22px; border-radius: 23px; font-size: 16px; margin-left: 8px; }
+.lv-btn.lv-tutorial-go { padding: 0 30px; font-size: 17px; -unity-font: resource("LifeVerse/UI/Fonts/NunitoSans-ExtraBold"); }
+.lv-tutorial-steps.lv-tutorial-icons-only .lv-tutorial-keys { width: 58px; }
+.lv-btn.lv-tutorial-skip { flex-shrink: 0; white-space: nowrap; min-height: 48px; font-size: 15px; color: var(--lv-soft); }
+.lv-tutorial-foot > .unity-toggle { flex-shrink: 0; }
+.lv-tutorial-stage { flex-grow: 1; align-items: center; justify-content: center; }
+.lv-root .lv-tutorial-poster-name { font-size: 30px; color: #FFF8EC; -unity-font: resource("LifeVerse/UI/Fonts/Fraunces-SemiBold"); -unity-text-align: middle-center; white-space: normal; margin: 22px 0 0 0; padding: 0; text-shadow: 0px 2px 6px rgba(20, 10, 4, 0.5); }

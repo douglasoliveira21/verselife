@@ -165,6 +165,17 @@ namespace LifeVerse.Unity.UI
             var build = new BuildWindow(context, builder, new BuildLinks { Terrain = terrainTools }); build.Open(); build.SetMode(BuildMode.Create); yield return null; yield return null; yield return Shot("build-create");
             build.SetMode(BuildMode.Edit); build.Show("Objeto"); yield return null; yield return Shot("build-object"); Expect(build.resolvedStyle.width > 300f, "a janela de construção abre e desenha");
             build.SetMode(BuildMode.Land); build.Terrain.Select(LifeVerse.Shared.Terrain.TerrainTool.Paint); yield return null; yield return null; yield return Shot("terrain-paint"); Expect(build.Terrain.PaintVisible && build.Terrain.LayerButtons == 8, "o terreno mostra os oito materiais ao pintar"); _checks++; build.Close();           
+            // (scaled down, as at 1280x720, the measure of every text of the screen comes out twice as tall, the HUD's included, so the words are checked only at the size they are drawn)
+            // the tutorial of the first entry over the whole screen: the welcome, a page of keys, flying, buying, the last page and one at night; every page fits its card
+            var guide = new WelcomeWindow(ui, false, _ => { }); guide.Open();
+            foreach (var (page, name) in new[] { (0, "tutorial-welcome"), (1, "tutorial-walk"), (3, "tutorial-fly"), (6, "tutorial-buy"), (9, "tutorial-explore") }) { guide.Show(page); yield return Shot(name); }
+            for (var page = 0; page < guide.PageCount; page++)
+            {
+                guide.Show(page); yield return null; yield return null; var card = guide.Card.worldBound; var foot = guide.Q(null, "lv-tutorial-foot").worldBound; var stepList = guide.Q("tutorial-steps"); var steps = stepList.childCount > 0 ? stepList[stepList.childCount - 1].worldBound : stepList.worldBound; var rail = guide.Q("tutorial-rail").worldBound;
+                Expect(card.width > 500f && card.yMax <= ui.Root.worldBound.yMax + 1f && foot.yMax <= card.yMax + 1f && steps.yMax <= rail.yMin + 1f && rail.yMax <= foot.yMin + 1f, "a página " + page + " do tutorial cabe no cartão: " + card + " " + steps + " " + foot);
+                var spilled = Overflowing(guide); Expect(spilled.Count == 0 || Mathf.Abs(ui.Root.layout.height - Screen.height) > 1f, "nenhum texto do tutorial transborda (página " + page + "): " + string.Join("; ", spilled));
+            }
+            _checks++; ui.SetNight(true); guide.Show(4); yield return Shot("tutorial-night"); ui.SetNight(false); guide.Close();
         }
     }
 }
