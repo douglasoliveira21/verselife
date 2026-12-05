@@ -475,7 +475,7 @@ Pedido em 8 fases. Estado atual, problemas, os 55 estados, recursos gratuitos e 
 **Fases 2 a 12 feitas (5/12/2026), sem commit:** [LIRSS_RESULTADOS.md](../performance/LIRSS_RESULTADOS.md). 10.000 objetos: 27,7 → 53,4 FPS (59,5 com o GPU Resident Drawer); 5.000: 44,3 → 73,6; chamadas de desenho cortadas pela metade; objetos entram aos poucos, os de perto primeiro, sem travar. EditMode 442/444 (0 falhas), autoteste 440 verificações.
 
 **Falta:**
-- **0.9.6 montada (5/12/2026)** a partir de `18b82cb`, em `artifacts/unity-0.9.6/` ([passo a passo](../performance/PUBLICAR-0.9.6.md)); autoteste no pacote 440; GPU Resident Drawer ligado e **aprovado pelo dono**. Só o jogo muda (API e ilha seguem as da 0.9.5). Falta o dono enviar o instalador no painel.
+- **0.9.6 montada (5/12/2026)** a partir de `18b82cb`, em `artifacts/unity-0.9.6/` ([passo a passo](../performance/PUBLICAR-0.9.6.md)); autoteste no pacote 440; GPU Resident Drawer ligado e **aprovado pelo dono**. Só o jogo muda (API e ilha seguem as da 0.9.5). **Publicada em 5/12/2026:** a API responde `latest` e `minimum` 0.9.6 (atualização obrigatória) com o SHA-256 e o tamanho do instalador iguais aos do pacote; o texto de "o que mudou" ficou vazio.
 - Transição suave entre níveis de detalhe (hoje troca instantânea, com folga contra piscar).
 - Oclusão (o que está atrás de paredes): possível agora com o GPU Resident Drawer; medir antes de ligar.
 - Ilhas muito grandes levam mais tempo para ficar completas (10.000 objetos: 28 s, antes 8 s com o jogo travado).
