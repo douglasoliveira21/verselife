@@ -837,3 +837,16 @@ A pedido do dono, a interface do cliente Unity **deixou de imitar a do Godot** e
 - `UI/GameApp.cs`: ao abrir a ilha, as outras câmeras marcadas como principais são desligadas (voltam ao sair); `AvatarView.Viewer` é a câmera do jogo e os nomes medem dela.
 - **Verificado:** EditMode 443 de 445 (0 falhas; `NameTagTests` com o caso da outra câmera longe); autoteste 442 (2 novos: só a câmera do jogo é a principal e só ela ouve; o próprio nome fica com a câmera girando em volta, de cima e de baixo).
 - **Não verificado:** no jogo de verdade; o ganho de desempenho de não desenhar a ilha duas vezes não foi medido. A 0.9.7 foi montada de novo a partir de `4699fb4` ([passo a passo](../performance/PUBLICAR-0.9.7.md)); autoteste no pacote 442.
+
+### Feito: descer voando com Ctrl e andar ao mesmo tempo; o corpo vira suave (5/12/2026, sem commit)
+- `Avatar/KeyBindings.cs` (`CtrlGoingDown`, `IsWalkingKey`) e `UI/GameApp.Menus.cs`: com o Ctrl segurado para descer, W/A/S/D, as setas e o espaço andam e não disparam atalhos (Ctrl+W fechava a janela e parava o avatar no ar).
+- `Avatar/LocalPlayer.cs`: o corpo desenhado gira até a direção nova (`BodyTurnRate` 9/s) em vez de virar de uma vez; sentado e dirigindo continua imediato.
+- **Verificado:** EditMode 443 de 445 (0 falhas); autoteste 442 (verificação nova: Ctrl segurado e depois W anda, continua descendo e não fecha a janela); filme de locomoção sem mudança na passada (os números iguais aos de antes).
+- **Não verificado:** no jogo de verdade, voando e andando.
+
+### Feito: começar e parar de andar com aceleração natural (5/12/2026, sem commit)
+- `shared/Networking/AuthoritativeMovement.cs` (cliente e servidor da ilha): `Acceleration` 40→14 m/s², `Deceleration` 60→16 m/s². Andar leva ~0,23 s para começar e ~0,2 s para parar; correr, ~0,46 s e ~0,4 s.
+- `Avatar/SkeletalBody.Locomotion.cs`: andando devagar (a passada sumindo ou começando), o pé que pousa fica preso onde tocou o chão e o que é solto ainda no chão dá um passinho levantado, em vez de deslizar.
+- `Avatar/Flight.cs`: a pose de frear no ar começa com 4 m/s² e é total com 13 (era 6 e 25), pela frenagem nova. `Avatar/LocomotionShots.cs`: o filme usa a frenagem do jogo ao perder velocidade e o rastreio (`-lifeverse-locomotion-trace`) mostra os quadros desde o começo.
+- **Verificado:** testes .NET da API 2868 e do servidor 85 aprovados; as falhas que apareceram (`GlobalSearchTests` sob carga, que passa sozinho, e `LatencyTests`, o chat em rede ruim) acontecem igual com a física antiga. EditMode 443 de 445 (0 falhas). Autoteste 442 (andar: 0 correções do servidor). Na primeira rodada o autoteste parou em "ela toca com o nome e o volume que o dono pôs" (música da ilha, sem relação com o movimento) e passou na segunda: instabilidade a investigar. Filme de locomoção: parando 0,004 (antes 0,028), demais números na FALTA_FAZER §9.
+- **Não verificado:** no jogo de verdade; o servidor da ilha com a física nova não foi implantado.
