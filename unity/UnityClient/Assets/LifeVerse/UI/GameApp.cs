@@ -536,6 +536,10 @@ namespace LifeVerse.Unity.UI
             _world = new GameObject("World");
             var camera = new GameObject("Camera") { tag = "MainCamera" }.GetComponent<Transform>(); camera.SetParent(_world.transform);
             var cam = camera.gameObject.AddComponent<Camera>(); cam.nearClipPlane = .2f; cam.farClipPlane = 6000f; cam.fieldOfView = 62f; camera.gameObject.AddComponent<HDAdditionalCameraData>(); camera.gameObject.AddComponent<AudioListener>();
+            // the camera of the first scene stays behind while one plays: it would draw the island a second time, hear for the player and be the Camera.main
+            // that the names over the heads measured from (one's own name went away 45 m from it)
+            _sceneCameras.Clear(); foreach (var other in Camera.allCameras) if (other != cam && other.CompareTag("MainCamera")) { _sceneCameras.Add(other.gameObject); other.gameObject.SetActive(false); }
+            AvatarView.Viewer = cam;
             var terrain = new GameObject("Terrain").AddComponent<TerrainView>(); terrain.transform.SetParent(_world.transform); terrain.Apply(new TerrainMap());
             var ocean = new GameObject("Ocean").AddComponent<OceanView>(); ocean.transform.SetParent(_world.transform); ocean.Camera = cam;
             var objects = new GameObject("Objects").AddComponent<WorldObjects>(); objects.transform.SetParent(_world.transform); objects.Camera = cam;
@@ -664,7 +668,10 @@ namespace LifeVerse.Unity.UI
             window.Open(); if (mode != window.Mode) window.SetMode(mode);
         }
 
-        private void TearDownWorld() { Plates?.Clear(); Plates = null; if (Follow != null && _island != Guid.Empty) Settings.IslandYaw[_island.ToString("N")] = Follow.Yaw; Effects = null; Texts = null; HudWorn?.Clear(); HudWorn = null; Ambient = null; Sounds = null; ParcelMusic = null; Voice = null; Hearing = null; _buildTool?.Close(); _buildTool = null; _chatFolded = false; Builder?.SetActive(false); TerrainTools?.SetActive(false); Builder = null; TerrainTools = null; ScriptDialogs?.Clear(); ScriptPanels?.Clear(); if (_world != null) Destroy(_world); _world = null; Client = null; Player = null; Follow = null; }
+        /// <summary>The cameras of the first scene put away while the world is open (back when it closes).</summary>
+        private readonly List<GameObject> _sceneCameras = new List<GameObject>();
+
+        private void TearDownWorld() { foreach (var other in _sceneCameras) if (other != null) other.SetActive(true); _sceneCameras.Clear(); AvatarView.Viewer = null; Plates?.Clear(); Plates = null; if (Follow != null && _island != Guid.Empty) Settings.IslandYaw[_island.ToString("N")] = Follow.Yaw; Effects = null; Texts = null; HudWorn?.Clear(); HudWorn = null; Ambient = null; Sounds = null; ParcelMusic = null; Voice = null; Hearing = null; _buildTool?.Close(); _buildTool = null; _chatFolded = false; Builder?.SetActive(false); TerrainTools?.SetActive(false); Builder = null; TerrainTools = null; ScriptDialogs?.Clear(); ScriptPanels?.Clear(); if (_world != null) Destroy(_world); _world = null; Client = null; Player = null; Follow = null; }
 
         // ---- while playing ----
 

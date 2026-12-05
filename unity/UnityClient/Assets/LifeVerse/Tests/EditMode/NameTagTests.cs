@@ -29,8 +29,14 @@ namespace LifeVerse.Unity.Tests.EditMode
 
                 view.External = false; eye.transform.position = tag + new Vector3(0f, -.35f, -.5f); Tick(view);
                 Assert.IsFalse(view.NameShown, "somebody else's name still hides with the camera at their head, as before");
+
+                // the names measure from the camera the player looks through, not from another main camera left far away (the one of the first scene did that: 45 m from it, one's own name went)
+                view.External = true; eye.transform.position = tag + new Vector3(0f, 0f, 100f);
+                var player = new GameObject("Player camera").AddComponent<Camera>(); player.transform.position = tag + new Vector3(0f, 1f, -4f);
+                try { AvatarView.Viewer = player; Tick(view); Assert.IsTrue(view.NameShown, "with the player's camera 4 m away the name shows, wherever the other main camera is"); }
+                finally { Object.DestroyImmediate(player.gameObject); }
             }
-            finally { foreach (var other in elsewhere) if (other != null) other.tag = "MainCamera"; AvatarView.ShowOwnName = own; AvatarView.ShowNames = others; Object.DestroyImmediate(view.gameObject); Object.DestroyImmediate(eye); }
+            finally { AvatarView.Viewer = null; foreach (var other in elsewhere) if (other != null) other.tag = "MainCamera"; AvatarView.ShowOwnName = own; AvatarView.ShowNames = others; Object.DestroyImmediate(view.gameObject); Object.DestroyImmediate(eye); }
         }
     }
 }

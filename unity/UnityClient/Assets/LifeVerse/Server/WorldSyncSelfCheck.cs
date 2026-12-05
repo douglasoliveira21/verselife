@@ -1952,6 +1952,20 @@ namespace LifeVerse.Unity.Server
             var inventoryWindow = app.Hud.Toggle("inventory", () => new LifeVerse.Unity.UI.InventoryManagerWindow(app.Context, app.Store)); yield return null;
             Expect(UnityEngine.UIElements.UQueryExtensions.Q<UnityEngine.UIElements.Button>(app.Hud.BottomBar, "btn-inventory").ClassListContains("lv-btn-open-orange"), "o botão do inventário aberto fica laranja"); inventoryWindow?.Close(); Expect(!UnityEngine.UIElements.UQueryExtensions.Q<UnityEngine.UIElements.Button>(app.Hud.BottomBar, "btn-inventory").ClassListContains("lv-btn-open-orange"), "fechado, volta ao normal");
             yield return null; yield return null; Expect(app.Plates != null && app.Plates.Shown >= 1, "as placas de nome sobre os avatares: " + (app.Plates != null ? app.Plates.Shown : -1)); _checks++; yield return Snap("ui-plates");
+            {   // one's own name stays over the head while the camera goes all the way round, from above and from below; the camera of the first scene is put away while
+                // one plays, because the names measured from it (Camera.main) and one's own went away 45 m from where it stood
+                var self = app.PeopleViews.ViewOf(app.Client.SelfPeerId); var lost = new List<string>(); float yaw0 = app.Follow.Yaw, pitch0 = app.Follow.Pitch;
+                var main = Camera.main; var listeners = FindObjectsByType<AudioListener>(FindObjectsSortMode.None).Count(l => l.isActiveAndEnabled);
+                Expect(main == app.Follow.Camera && listeners == 1, "jogando, a câmera principal é a do jogo e só ela ouve: " + (main == null ? "nenhuma" : main.name + "@" + main.transform.position) + ", ouvidos " + listeners); _checks++;
+                foreach (var pitch in new[] { 25f, 5f, -20f })
+                    for (var turn = 0; turn < 360; turn += 30)
+                    {
+                        app.Follow.Yaw = yaw0 + turn; app.Follow.Pitch = pitch; for (var f = 0; f < 4; f++) yield return null;
+                        if (!self.NameShown || app.Plates.Shown < 1) lost.Add(turn + "°/" + pitch + "°");
+                    }
+                app.Follow.Yaw = yaw0; app.Follow.Pitch = pitch0;
+                Expect(lost.Count == 0, "o próprio nome fica sobre a cabeça com a câmera girando em volta: sumiu em " + string.Join(", ", lost)); _checks++;
+            }
             app.Store.Set("interface.mode", "compact"); app.ApplyInterface(); Expect(app.Hud.Mode == "compact" && app.Hud.Map.style.display == UnityEngine.UIElements.DisplayStyle.None && app.Hud.Chat.style.display == UnityEngine.UIElements.DisplayStyle.None && app.Hud.BottomBar.style.display == UnityEngine.UIElements.DisplayStyle.Flex, "o modo compacto deixa só as barras"); _checks++; yield return Snap("ui-compact");
             app.Store.Set("interface.mode", "immersive"); app.ApplyInterface(); Expect(app.Hud.TopBar.style.display == UnityEngine.UIElements.DisplayStyle.None && app.Hud.BottomBar.style.display == UnityEngine.UIElements.DisplayStyle.None, "o modo imersivo esconde a interface");
             app.Hud.ToggleReveal(); Expect(app.Hud.Revealed && app.Hud.TopBar.style.display == UnityEngine.UIElements.DisplayStyle.Flex && app.Hud.Map.style.display == UnityEngine.UIElements.DisplayStyle.Flex, "F10 mostra a interface no modo imersivo"); app.Hud.ToggleReveal(); _checks++;

@@ -826,7 +826,14 @@ A pedido do dono, a interface do cliente Unity **deixou de imitar a do Godot** e
 - **Verificado:** EditMode 442 de 444 (0 falhas, 2 medições manuais puladas); autoteste do mundo no jogo montado 440; medições no jogo montado: 10.000 objetos de 27,7 para 53,4 FPS (59,5 com o GPU Resident Drawer).
 - **Não verificado:** girar a câmera rápido, correr e teleportar com números de FPS; outra placa de vídeo; IL2CPP. O GPU Resident Drawer precisa da aprovação do dono antes de publicar.
 
-### Feito: o seu nome não some mais da cabeça (5/12/2026, sem commit)
+### Feito: o seu nome não some mais da cabeça (5/12/2026, em `73dbe8d`)
 - `Avatar/AvatarView.cs`: o seu nome e o grupo só se escondem em primeira pessoa ou com a câmera dentro do nome (`OwnNameNear` 0,25 m); antes sumiam com a câmera a menos de 0,9 m, o que acontece em terceira pessoa quando o chão atrás puxa a câmera para perto. O dos outros continua sumindo a 0,9 m (`NameNear`).
 - **Verificado:** EditMode 443 de 445 (0 falhas, 2 medições manuais puladas; teste novo `NameTagTests`); autoteste do mundo no jogo montado 440.
+- **0.9.7 montada** com esta correção (`artifacts/unity-0.9.7/`, [passo a passo](../performance/PUBLICAR-0.9.7.md)); autoteste no pacote 440.
 - **Não verificado:** no jogo de verdade, andando pela ilha; não publicado.
+
+### Feito: a câmera da cena inicial não fica mais ligada durante a partida (5/12/2026, sem commit)
+- Causa real do nome sumindo: a "Main Camera" de `Bootstrap.unity` continuava ligada; o `Camera.main` era ela, e os nomes (e os textos sobre objetos) mediam a distância daquele ponto fixo, então o seu sumia a 45 m dele. Ela também desenhava a ilha de novo e tinha um segundo ouvido de áudio.
+- `UI/GameApp.cs`: ao abrir a ilha, as outras câmeras marcadas como principais são desligadas (voltam ao sair); `AvatarView.Viewer` é a câmera do jogo e os nomes medem dela.
+- **Verificado:** EditMode 443 de 445 (0 falhas; `NameTagTests` com o caso da outra câmera longe); autoteste 442 (2 novos: só a câmera do jogo é a principal e só ela ouve; o próprio nome fica com a câmera girando em volta, de cima e de baixo).
+- **Não verificado:** no jogo de verdade; o ganho de desempenho de não desenhar a ilha duas vezes não foi medido. O pacote 0.9.7 de `73dbe8d` não tem esta correção.
