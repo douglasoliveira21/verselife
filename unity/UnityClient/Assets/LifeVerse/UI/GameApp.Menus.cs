@@ -423,6 +423,7 @@ namespace LifeVerse.Unity.UI
             var board = Keyboard.current; if (board == null || Hud == null || Current != Phase.Playing || TypingNow()) return false;
             if (board.fKey.isPressed && InventoryHasFocus()) return false;   // Ctrl+F is the inventory's own search while it has the focus
             var entry = MenuShortcuts.Find(Hud.AllEntries, board); if (entry == null) return false;
+            if (entry.Shortcut.Ctrl && !entry.Shortcut.Shift && !entry.Shortcut.Alt && KeyBindings.IsWalkingKey(entry.Shortcut.Key) && KeyBindings.CtrlGoingDown()) return false;   // Ctrl held to come down, then W: that is walking
             KeyBindings.ChordUsed(); if (Hud.Sheet.IsOpen) Hud.CloseSheet();
             if (!entry.TryRun() && !string.IsNullOrEmpty(entry.WhyGrey)) Notices.Show(entry.WhyGrey, NoticeKind.Info);
             return true;

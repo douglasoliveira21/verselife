@@ -119,6 +119,18 @@ namespace LifeVerse.Unity.Avatar
             return !_ctrlChord && now - _ctrlSince >= CtrlAloneSeconds;
         }
 
+        /// <summary>The left Ctrl is going down now (held alone past <see cref="CtrlAloneSeconds"/>, flying, swimming or crouching): a walking key pressed then walks
+        /// and is no shortcut. Holding Ctrl to come down and then W used to be Ctrl+W, "close the window": that ended the Ctrl going down and the W walking, and the
+        /// avatar stopped in the air.</summary>
+        public static bool CtrlGoingDown() { var board = Board; return board != null && !Typing && CtrlAlone(board); }
+        /// <summary>A key that moves the avatar (forward, back, the sides, up, and their arrows).</summary>
+        public static bool IsWalkingKey(Key key)
+        {
+            foreach (var action in new[] { GameAction.Forward, GameAction.Back, GameAction.Left, GameAction.Right, GameAction.Jump })
+                if (Current[action] == key || Extra.TryGetValue(action, out var more) && more.Contains(key)) return true;
+            return false;
+        }
+
         private static bool WithModifier(Keyboard board) => board != null && (Down(board, Key.LeftCtrl) || Down(board, Key.RightCtrl) || Down(board, Key.LeftAlt) || Down(board, Key.RightAlt));
         private static bool IsModifier(Key key) => key == Key.LeftCtrl || key == Key.RightCtrl || key == Key.LeftAlt || key == Key.RightAlt;
     }
