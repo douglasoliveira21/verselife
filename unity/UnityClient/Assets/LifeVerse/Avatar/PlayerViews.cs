@@ -64,7 +64,7 @@ namespace LifeVerse.Unity.Avatar
         private void OnSpawn(SpawnPlayerMessage spawn)
         {
             if (_views.TryGetValue(spawn.PeerId, out var existing)) { existing.PlaceAt(new Vector3(spawn.X, spawn.Y, spawn.Z)); return; }
-            var view = AvatarView.Create(spawn.PeerId, spawn.DisplayName, ColorOf(spawn.DisplayName)); view.transform.SetParent(transform, false); view.Ground = GroundUnder;
+            var view = AvatarView.Create(spawn.PeerId, spawn.DisplayName, ColorOf(spawn.DisplayName)); view.transform.SetParent(transform, false); view.Ground = GroundUnder; var sounds = view.GetComponent<AvatarSounds>(); if (sounds != null) sounds.SurfaceAt = SurfaceUnder;
             view.PlaceAt(new Vector3(spawn.X, spawn.Y, spawn.Z)); view.External = spawn.PeerId == Client.SelfPeerId && SelfIsExternal; _views[spawn.PeerId] = view;
             if (!string.IsNullOrWhiteSpace(spawn.AppearanceJson) && spawn.AppearanceJson != "{}") ApplyAppearance(spawn.PeerId, spawn.AppearanceJson);
         }
@@ -76,6 +76,20 @@ namespace LifeVerse.Unity.Avatar
             var game = GameSpace.ToGame(point); var ground = map.SampleHeight(game.x, game.z);
             var solid = Client.Objects != null && Client.Objects.Obstacles != null ? Client.Objects.Obstacles.SupportHeight(game.x, game.y, game.z) : float.NegativeInfinity;
             return float.IsNegativeInfinity(solid) ? ground : Mathf.Max(ground, solid);
+        }
+
+        /// <summary>What a foot comes down on at a place of the game: something built (a floor), shallow water, or the paint of the terrain there (grass, rock, gravel…). Decides the sound of a step.</summary>
+        public string SurfaceUnder(Vector3 game)
+        {
+            var map = Client != null && Client.Terrain != null ? Client.Terrain.Map : null; if (map == null) return LifeVerse.Unity.Audio.StepSet.Floor;
+            var ground = map.SampleHeight(game.x, game.z);
+            var solid = Client.Objects != null && Client.Objects.Obstacles != null ? Client.Objects.Obstacles.SupportHeight(game.x, game.y + .1f, game.z) : float.NegativeInfinity;
+            if (!float.IsNegativeInfinity(solid) && solid > ground + .05f && game.y - solid < .3f) return LifeVerse.Unity.Audio.StepSet.Floor;
+            if (map.SeaLevel > ground + .05f) return LifeVerse.Unity.Audio.StepSet.Water;
+            // the paint at the nearest point of the grid: the layer with the most weight there
+            var x = Mathf.RoundToInt((game.x + map.HalfExtent) / map.CellSize); var z = Mathf.RoundToInt((game.z + map.HalfExtent) / map.CellSize); var best = 0; var weight = -1;
+            for (var layer = 0; layer < LifeVerse.Shared.Terrain.TerrainMap.LayerCount; layer++) { var w = map.SplatAt(x, z, layer); if (w > weight) { weight = w; best = layer; } }
+            return AvatarSounds.SetOfLayer(best);
         }
 
         /// <summary>True when the local player's prediction places its own body (set by <see cref="LocalPlayer"/>).</summary>

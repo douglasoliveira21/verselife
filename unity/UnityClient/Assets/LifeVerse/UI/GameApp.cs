@@ -619,7 +619,7 @@ namespace LifeVerse.Unity.UI
             if (off != null && !Voice.Off) Notices.Show(LifeVerse.Unity.Audio.VoiceChat.BlockedWords(off), NoticeKind.Info);
         }
         private MicTest _micTest;
-        private float _nextSplash, _footprintClock = 2f;
+        private float _footprintClock = 2f;
 
         /// <summary>Puts the volumes and the voice settings on the sound system (called at the start and whenever the settings change).</summary>
         public void ApplyAudio()
@@ -752,7 +752,6 @@ namespace LifeVerse.Unity.UI
             {
                 var spot = Player.GamePosition; var edge = Client.Terrain.Map.HalfExtent - Mathf.Max(Mathf.Abs(spot.x), Mathf.Abs(spot.z)); var weather = Client.Environment != null ? Client.Environment.WeatherShown : "clear";
                 Ambient.SetTargets(AmbientLevels.Compute(edge, Player.State.Swimming, spot.y, weather));
-                if (Player.State.Swimming && new Vector2(Player.State.VelocityX, Player.State.VelocityZ).magnitude > .5f && Time.unscaledTime > _nextSplash) { _nextSplash = Time.unscaledTime + 1.05f; Ambient.Splash(); }
             }
             if (Voice != null) { Voice.TalkHeld = KeyBindings.Held(GameAction.Talk); ApplyLandVoice(); }
             if (Hearing != null && PeopleViews != null) foreach (var peer in PeopleViews.Peers) { var view = PeopleViews.ViewOf(peer); if (view != null) view.SetSpeaking(SpeakingIndicators && (peer == Client.SelfPeerId ? Voice != null && Voice.Talking : Hearing.IsSpeaking(peer))); }

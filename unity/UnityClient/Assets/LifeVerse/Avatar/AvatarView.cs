@@ -319,6 +319,10 @@ namespace LifeVerse.Unity.Avatar
         public float LandingWeight { get; private set; }
         public float LandingSpeed { get; private set; }
         public int Landings { get; private set; }
+        /// <summary>How many jumps (leaving the ground going up) were seen; the sounds count them.</summary>
+        public int Jumps { get; private set; }
+        /// <summary>The speed of the body in the game's axes (m/s), as the island last told it.</summary>
+        public Vector3 GameVelocity => _velocityGame;
         /// <summary>Whether landings raise dust (off for a body drawn only to compare).</summary>
         public bool Dust = true;
         /// <summary>How far the head is down for the landing now (metres), for a view that should not dip.</summary>
@@ -341,7 +345,7 @@ namespace LifeVerse.Unity.Avatar
             _lastAt = GamePosition;
             if (Airborne)
             {
-                if (!_airborne) { _airborne = true; _jumped = _velocityGame.y > 1f; _fallSpeed = 0f; _highest = GamePosition.y; EndLanding(); }
+                if (!_airborne) { _airborne = true; _jumped = _velocityGame.y > 1f; if (_jumped) Jumps++; _fallSpeed = 0f; _highest = GamePosition.y; EndLanding(); }
                 _fallSpeed = Mathf.Max(_fallSpeed, -_velocityGame.y); _highest = Mathf.Max(_highest, GamePosition.y);
             }
             else if (_airborne)

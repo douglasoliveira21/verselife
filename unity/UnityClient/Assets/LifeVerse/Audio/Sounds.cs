@@ -33,7 +33,67 @@ namespace LifeVerse.Unity.Audio
             var clip = DownloadHandlerAudioClip.GetContent(request); if (clip != null) { clip.name = name; Clips[name] = clip; }
         }
 
-        public static IEnumerator LoadAll() { foreach (var name in Files.Keys) yield return Load(name); }
+        public static IEnumerator LoadAll() { foreach (var name in Files.Keys) yield return Load(name); yield return LoadSteps(); }
+
+        // ---- single steps, by ground (CC0 recordings: Fantozzi, TinyWorlds and Kenney; see assets/licenses/Steps-CC0.txt) ----
+        /// <summary>The sets of single sounds in StreamingAssets/audio/steps ("soft_1.wav" …) and how many each has.</summary>
+        public static readonly (string Name, int Count)[] StepSets = { (StepSet.Soft, 7), (StepSet.Hard, 7), (StepSet.Gravel, 1), (StepSet.Mud, 1), (StepSet.Floor, 12), (StepSet.Cloth, 4) };
+        private static readonly Dictionary<string, List<AudioClip>> Sets = new Dictionary<string, List<AudioClip>>();
+        private static readonly List<AudioClip> NoClips = new List<AudioClip>();
+        /// <summary>The clips of a set (empty until loaded, or when its files are missing).</summary>
+        public static IReadOnlyList<AudioClip> Set(string name) => Sets.TryGetValue(name, out var clips) ? clips : NoClips;
+        /// <summary>Puts clips in place of a set (tests give short synthetic ones).</summary>
+        public static void OverrideSet(string name, List<AudioClip> clips) { if (clips == null) Sets.Remove(name); else Sets[name] = clips; }
+
+        public static IEnumerator LoadSteps()
+        {
+            foreach (var (name, count) in StepSets)
+            {
+                if (Set(name).Count > 0) continue; var clips = new List<AudioClip>();
+                for (var i = 1; i <= count; i++)
+                {
+                    var path = Path.Combine(Folder, "steps", name + "_" + i + ".wav"); if (!File.Exists(path)) continue;
+                    using var request = UnityWebRequestMultimedia.GetAudioClip(new Uri(path).AbsoluteUri, AudioType.WAV);
+                    yield return request.SendWebRequest();
+                    if (request.result != UnityWebRequest.Result.Success) { Debug.LogWarning("[LifeVerse] passo " + name + "_" + i + ": " + request.error); continue; }
+                    var clip = DownloadHandlerAudioClip.GetContent(request); if (clip != null) { clip.name = name + "_" + i; clips.Add(clip); }
+                }
+                if (clips.Count > 0) Sets[name] = clips;
+            }
+        }
+
+        private static AudioClip _rush, _splash;
+        /// <summary>The air rushing past a body in flight, made here: two seconds of soft noise that loops without a seam (its end fades into its start).</summary>
+        public static AudioClip Rush()
+        {
+            if (_rush != null) return _rush;
+            const int rate = 22050; const int length = rate * 2, overlap = rate / 4; var raw = new float[length + overlap]; var random = new System.Random(77); float low = 0f, lower = 0f, gust = 0f;
+            for (var i = 0; i < raw.Length; i++)
+            {
+                var white = (float)(random.NextDouble() * 2.0 - 1.0); low = Mathf.Lerp(low, white, .09f); lower = Mathf.Lerp(lower, low, .2f);   // the hiss taken off: a dark rush
+                gust = .75f + .25f * Mathf.Sin(i * 2f * Mathf.PI / length * 3f);   // a slow swell, whole periods across the loop
+                raw[i] = (lower * 2.4f + (low - lower) * .5f) * gust;
+            }
+            var data = new float[length];
+            for (var i = 0; i < length; i++) data[i] = i < overlap ? Mathf.Lerp(raw[length + i], raw[i], i / (float)overlap) : raw[i];
+            _rush = AudioClip.Create("flight-rush", length, 1, rate, false); _rush.SetData(data, 0); return _rush;
+        }
+
+        /// <summary>A stroke in the water, made here: a short slap and the wash after it.</summary>
+        public static AudioClip Splash()
+        {
+            if (_splash != null) return _splash;
+            const int rate = 22050; var data = new float[(int)(rate * .55f)]; var random = new System.Random(53); float low = 0f, band = 0f;
+            for (var i = 0; i < data.Length; i++)
+            {
+                var t = i / (float)rate; var white = (float)(random.NextDouble() * 2.0 - 1.0); low = Mathf.Lerp(low, white, .35f); band = Mathf.Lerp(band, low, .5f);
+                var slap = Mathf.Exp(-t * 38f) * (white - low) * .9f; var wash = Mathf.Exp(-Mathf.Pow((t - .12f) / .13f, 2f)) * band * 1.1f;
+                var bubbles = Mathf.Exp(-t * 6f) * Mathf.Sin(2f * Mathf.PI * (380f + 160f * Mathf.Sin(t * 41f)) * t) * .08f;
+                data[i] = (slap + wash + bubbles) * Mathf.Clamp01(t / .003f) * Mathf.Clamp01((.55f - t) / .06f);
+            }
+            _splash = AudioClip.Create("swim-stroke", data.Length, 1, rate, false); _splash.SetData(data, 0); return _splash;
+        }
+
 
         private static AudioClip _thud;
         /// <summary>The thud of feet coming down, made here (no recording needed): a low knock that dies at once under a short scuff.</summary>
@@ -57,6 +117,22 @@ namespace LifeVerse.Unity.Audio
             var frames = Mathf.Max(1, (int)(seconds * rate)); var data = new float[frames]; for (var i = 0; i < frames; i++) data[i] = Mathf.Sin(2f * Mathf.PI * hertz * i / rate) * volume;
             var clip = AudioClip.Create(name, frames, 1, rate, false); clip.SetData(data, 0); return clip;
         }
+    }
+
+    /// <summary>The names of the sets of single sounds.</summary>
+    public static class StepSet
+    {
+        /// <summary>Grass, earth, sand, snow, dry grass.</summary>
+        public const string Soft = "soft";
+        /// <summary>Rock.</summary>
+        public const string Hard = "hard";
+        public const string Gravel = "gravel", Mud = "mud";
+        /// <summary>Anything built: a floor, a deck, a box.</summary>
+        public const string Floor = "floor";
+        /// <summary>Clothes rustling, for a jump.</summary>
+        public const string Cloth = "cloth";
+        /// <summary>Shallow water: the stroke sound, made here.</summary>
+        public const string Water = "water";
     }
 
     /// <summary>Turning the bytes of a sound file (wav, mp3 or ogg) into a clip, and fetching a sound from the internet under the same rules as the island: https, no machine inside a network, no redirects, a size limit.</summary>

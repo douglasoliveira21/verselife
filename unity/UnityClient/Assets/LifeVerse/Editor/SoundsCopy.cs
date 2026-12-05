@@ -19,6 +19,13 @@ namespace LifeVerse.Unity.EditorTools
             if (!Directory.Exists(source)) { Debug.LogWarning("[LifeVerse] sons do jogo não encontrados: " + source); return; }
             var copied = 0; Directory.CreateDirectory(target);
             foreach (var file in Directory.GetFiles(source, "*.mp3")) { var to = Path.Combine(target, Path.GetFileName(file)); if (File.Exists(to) && new FileInfo(to).Length == new FileInfo(file).Length) continue; File.Copy(file, to, true); copied++; }
+            // the single steps, by ground (assets/audio/steps, about 1 MB)
+            var steps = Path.Combine(source, "steps");
+            if (Directory.Exists(steps))
+            {
+                var stepsTarget = Path.Combine(target, "steps"); Directory.CreateDirectory(stepsTarget);
+                foreach (var file in Directory.GetFiles(steps, "*.wav")) { var to = Path.Combine(stepsTarget, Path.GetFileName(file)); if (File.Exists(to) && new FileInfo(to).Length == new FileInfo(file).Length) continue; File.Copy(file, to, true); copied++; }
+            }
             if (copied > 0) { AssetDatabase.Refresh(); Debug.Log("[LifeVerse] " + copied + " som(ns) do jogo copiado(s) para o build."); }
         }
     }

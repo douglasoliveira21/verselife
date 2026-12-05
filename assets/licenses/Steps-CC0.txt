@@ -1,0 +1,28 @@
+Sons de pisadas e de roupa (assets/audio/steps)
+================================================
+
+Todos em domínio público: CC0 1.0 Universal
+https://creativecommons.org/publicdomain/zero/1.0/
+Podem ser usados, mudados e vendidos sem pedir licença e sem dar crédito. O crédito abaixo é cortesia.
+
+Baixados em 5/12/2026. Cortados no início (para o som bater com o pé), passados para mono 44,1 kHz
+e com o volume igualado; nada mais foi mudado.
+
+soft_1 a soft_6, hard_1 a hard_6
+  "Fantozzi's Footsteps (Grass/Sand & Stone)", de Fantozzi (freesound.org/people/Fantozzi),
+  publicados por qubodup no OpenGameArt.
+  https://opengameart.org/content/fantozzis-footsteps-grasssand-stone
+  (Fantozzi-SandL1..3 / SandR1..3 e Fantozzi-StoneL1..3 / StoneR1..3)
+
+soft_7, hard_7, gravel_1, mud_1, floor_11, floor_12
+  "Different steps on wood, stone, leaves, gravel and mud", de TinyWorlds, no OpenGameArt.
+  https://opengameart.org/content/different-steps-on-wood-stone-leaves-gravel-and-mud
+  (leaves01, stone01, gravel, mud02, wood01, wood03)
+
+floor_1 a floor_10, cloth_1 a cloth_4
+  "RPG Audio", de Kenney Vleugels (www.kenney.nl).
+  https://www.kenney.nl/assets/rpg-audio
+  (footstep00..09 e cloth1..4)
+
+O vento do voo, a braçada na água e o baque da queda não são gravações: são feitos pelo próprio
+jogo (LifeVerse.Unity.Audio.SoundLibrary.Rush, Splash e Thud).
