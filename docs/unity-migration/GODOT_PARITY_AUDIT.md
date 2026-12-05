@@ -832,8 +832,8 @@ A pedido do dono, a interface do cliente Unity **deixou de imitar a do Godot** e
 - **0.9.7 montada** com esta correção (`artifacts/unity-0.9.7/`, [passo a passo](../performance/PUBLICAR-0.9.7.md)); autoteste no pacote 440.
 - **Não verificado:** no jogo de verdade, andando pela ilha; não publicado.
 
-### Feito: a câmera da cena inicial não fica mais ligada durante a partida (5/12/2026, sem commit)
+### Feito: a câmera da cena inicial não fica mais ligada durante a partida (5/12/2026, em `4699fb4`)
 - Causa real do nome sumindo: a "Main Camera" de `Bootstrap.unity` continuava ligada; o `Camera.main` era ela, e os nomes (e os textos sobre objetos) mediam a distância daquele ponto fixo, então o seu sumia a 45 m dele. Ela também desenhava a ilha de novo e tinha um segundo ouvido de áudio.
 - `UI/GameApp.cs`: ao abrir a ilha, as outras câmeras marcadas como principais são desligadas (voltam ao sair); `AvatarView.Viewer` é a câmera do jogo e os nomes medem dela.
 - **Verificado:** EditMode 443 de 445 (0 falhas; `NameTagTests` com o caso da outra câmera longe); autoteste 442 (2 novos: só a câmera do jogo é a principal e só ela ouve; o próprio nome fica com a câmera girando em volta, de cima e de baixo).
-- **Não verificado:** no jogo de verdade; o ganho de desempenho de não desenhar a ilha duas vezes não foi medido. O pacote 0.9.7 de `73dbe8d` não tem esta correção.
+- **Não verificado:** no jogo de verdade; o ganho de desempenho de não desenhar a ilha duas vezes não foi medido. A 0.9.7 foi montada de novo a partir de `4699fb4` ([passo a passo](../performance/PUBLICAR-0.9.7.md)); autoteste no pacote 442.
