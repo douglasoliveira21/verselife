@@ -569,6 +569,7 @@ namespace LifeVerse.Unity.UI
             Context.ObjectChosen = () => Builder != null && Builder.Selection.Count > 0;
             Context.ApplyTexture = item => Builder != null && Builder.Selection.Count > 0 && Builder.Edit(Builder.Selection.ToList(), s => s.MaterialJson = InventoryDrop.WithTexture(s.MaterialJson, item.AssetId), "textura " + item.Name);
             Context.AttachmentsChanged = OwnAttachmentsChanged;
+            Context.OpenAppearance = item => OpenAppearance("corpo", item);
             Context.OpenAttachments = () => ShowWindow("attachments", () => new AttachmentsWindow(Context, OwnAttachmentsChanged, EditAttachment, () => OwnAttachments));
             Context.DropInWorld = (item, ctrl) => UnityEngine.InputSystem.Mouse.current != null && DropFromInventory(item, ctrl, UnityEngine.InputSystem.Mouse.current.position.ReadValue());
             // sound: the soundscape, what scripts play, the music of the parcel, and proximity voice
@@ -925,6 +926,12 @@ namespace LifeVerse.Unity.UI
                 {
                     ContextTarget = "self";
                     items.Add(new RadialItem("Meu perfil", () => new ProfileHubWindow(Context, Api.UserId).Open())); items.Add(new RadialItem("Avatar", () => OpenAvatarStudio().Open()));
+                    items.Add(new RadialItem("Editar aparência", () => OpenAppearance("corpo"), true, "Forma, pele, olhos e cabelo, diante do espelho."));
+                    items.Add(new RadialItem("Editar forma", () => OpenAppearance("cabeca"), true, "Os controles de corpo e rosto do Second Life: cabeça, olhos, nariz, boca, tronco, pernas…"));
+                    items.Add(new RadialItem("Editar pele", () => OpenAppearance("pele"), true, "A cor da pele de todo o corpo."));
+                    items.Add(new RadialItem("Editar roupa", () => ShowSection("avatar-studio", OpenAvatarStudio, "roupas"), true, "As roupas que você está vestindo e as suas próprias."));
+                    items.Add(new RadialItem("Editar corpo", () => ShowSection("avatar-studio", OpenAvatarStudio, "corpo"), true, "O corpo do avatar: o do jogo ou um modelo seu (GLB)."));
+                    items.Add(new RadialItem("Compatibilidade do corpo", () => OpenAppearance("compat"), true, "O que a forma consegue mudar no corpo que você usa (útil para corpos importados)."));
                     items.Add(new RadialItem("Gestos", () => OpenRadial(UiPoint(screen)))); items.Add(new RadialItem("Sentar no chão", () => Player?.StartGesture("sitfloor")));
                     items.Add(new RadialItem("Primeira pessoa", () => Follow?.Toggle())); items.Add(new RadialItem("Inventário", () => Hud.Toggle("inventory", () => new InventoryManagerWindow(Context, Store))));
                 }
@@ -984,6 +991,28 @@ namespace LifeVerse.Unity.UI
 
         /// <summary>The menu of the right button for a point of the screen (nothing when there is nothing there).</summary>
         public bool OpenContextMenu(Vector2 screen) { var items = ContextItems(screen); if (items.Count == 0) return false; Hud.Radial.Open(Ui, items, UiPoint(screen)); return true; }
+
+        /// <summary>The appearance editor's view of the game: the person's own avatar, the mirror camera, and what follows a save (the avatar drawn again from the platform, the island told).</summary>
+        private AppearanceHost OwnAppearance() => new AppearanceHost
+        {
+            Self = () => Client != null ? PeopleViews?.ViewOf(Client.SelfPeerId) : null,
+            Mirror = on => { if (Follow != null) Follow.Mirror = on; },
+            Look = (at, distance) => { if (Follow != null) { Follow.MirrorLook = at; Follow.MirrorDistance = distance; } },
+            Saved = RefreshOwnAvatar,
+        };
+
+        /// <summary>
+        /// "Aparência" (Edit Appearance): the editor at a page (a group of the shape, "pele" or "cabelo"), or at a shape or skin of the inventory, which "Salvar" then writes too. Only inside an island,
+        /// where the mirror shows the edit on the avatar.
+        /// </summary>
+        public AppearanceEditorWindow OpenAppearance(string section = "corpo", Guid? item = null)
+        {
+            if (Current != Phase.Playing) { Notices.Show("A aparência se edita dentro de uma ilha, diante do espelho.", NoticeKind.Info); return null; }
+            if (Hud.WindowOf("appearance") is AppearanceEditorWindow open && (item != null || open.OpenedItem != null) && open.OpenedItem != item) open.Close();
+            var window = ShowWindow("appearance", () => new AppearanceEditorWindow(Context, OwnAppearance(), section, item)) as AppearanceEditorWindow;
+            if (window != null && window.Session != null && window.Section != section) window.Show(section);
+            return window;
+        }
 
         private FloatingWindow OpenAvatarStudio() => new AvatarStudioWindow(Context, () => OpenCharacter()?.Open(), on => { if (Follow != null) Follow.Mirror = on; }, RefreshOwnAvatar);
 

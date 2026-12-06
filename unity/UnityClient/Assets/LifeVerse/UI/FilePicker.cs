@@ -69,6 +69,27 @@ namespace LifeVerse.Unity.UI
     {
         public static readonly string[] ImageFilter = { ".png", ".jpg", ".jpeg", ".webp" };
         public static readonly string[] ModelFilter = { ".glb", ".gltf", ".dae", ".obj" };
+        /// <summary>The pictures a skin can be painted from: what the platform keeps, and TGA (turned into PNG here before it is sent).</summary>
+        public static readonly string[] SkinFilter = { ".png", ".jpg", ".jpeg", ".tga" };
+
+        /// <summary>Sends a picture to the inventory; a TGA is read here and sent as a PNG of the same name (the platform keeps PNG, JPEG and WebP).</summary>
+        public static void SendPicture(ApiContext context, string path, Action<UploadResult> done)
+        {
+            if (!path.EndsWith(".tga", StringComparison.OrdinalIgnoreCase)) { Send(context, path, "textures", done); return; }
+            byte[] png; try { png = TgaToPng(File.ReadAllBytes(path), out var why); if (png == null) { done(new UploadResult { Message = "Não consegui ler o TGA (" + why + "): use TGA de 24 ou 32 bits, ou PNG." }); return; } }
+            catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException) { done(new UploadResult { Message = "Não foi possível ler o arquivo: " + exception.Message }); return; }
+            var name = Path.GetFileNameWithoutExtension(path) + ".png"; context.Notices.Show("Enviando " + name + "…", NoticeKind.Info, 3f);
+            context.Ui.Root.Then(context.Api.UploadAsync(name, png, "textures"), r => done(Read(r.Status, r.Body)));
+        }
+
+        /// <summary>A TGA picture as PNG bytes, or null with the reason.</summary>
+        public static byte[] TgaToPng(byte[] tga, out string why)
+        {
+            var image = LifeVerse.Shared.Avatar.TgaImage.Decode(tga, out why); if (image == null) return null;
+            var (width, height, rgba) = image.Value; var texture = new Texture2D(width, height, TextureFormat.RGBA32, false);
+            try { texture.SetPixelData(rgba, 0); texture.Apply(false); return texture.EncodeToPNG(); }
+            finally { UnityEngine.Object.DestroyImmediate(texture); }
+        }
 
         /// <summary>Lets the person pick a file and sends it to the platform; <paramref name="done"/> gets the identifier of the new asset (and its storage key), or the reason it failed.</summary>
         public static void PickAndUpload(ApiContext context, string title, string[] filter, string category, Action<UploadResult> done, string start = null)

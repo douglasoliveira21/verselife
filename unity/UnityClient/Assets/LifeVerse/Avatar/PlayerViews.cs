@@ -95,12 +95,25 @@ namespace LifeVerse.Unity.Avatar
         /// <summary>True when the local player's prediction places its own body (set by <see cref="LocalPlayer"/>).</summary>
         public bool SelfIsExternal;
 
+        // what each person's skeletal body was made from (the id of their own model, or the base model of the game)
+        private readonly Dictionary<int, string> _bodySource = new Dictionary<int, string>();
+        /// <summary>Times a new look was put on a body already there instead of loading it again (for the tests).</summary>
+        public int BodiesReshaped { get; private set; }
+
         /// <summary>Dresses one person from the JSON the server sent and starts loading their custom body when they have one.</summary>
         public void ApplyAppearance(int peerId, string json)
         {
             if (!_views.TryGetValue(peerId, out var view)) return;
             var appearance = AvatarAppearance.Parse(json); view.ApplyAppearance(appearance);
             var generation = _bodyGeneration.TryGetValue(peerId, out var g) ? g + 1 : 1; _bodyGeneration[peerId] = generation;
+            // the same body as before (only the shape, the skin or the clothes changed): put the change on it instead of loading it again
+            var source = appearance.CustomModelId is { } own ? own.ToString() : appearance.BaseModel == LifeVerse.Shared.Avatar.AvatarRules.DefaultMan && BuiltInBodies.Available ? appearance.BaseModel : null;
+            if (source != null && view.Skeleton != null && _bodySource.TryGetValue(peerId, out var had) && had == source)
+            {
+                if (appearance.CustomModelId == null) view.Skeleton.TintSkin(appearance.Skin);
+                view.Skeleton.ApplySkin(appearance.SkinSettings, appearance.CustomModelId); view.Skeleton.ApplyShape(appearance.Body, appearance.Face); Dress(view, appearance); BodiesReshaped++; return;
+            }
+            _bodySource.Remove(peerId);
             if (appearance.CustomModelId is { } model && (AssetLoader ?? Client?.AssetLoader) != null) _ = LoadBodyAsync(view, model, generation, appearance);
             else if (appearance.BaseModel == LifeVerse.Shared.Avatar.AvatarRules.DefaultMan && BuiltInBodies.Available) _ = LoadBuiltInAsync(view, appearance, generation);
             else if (view.Skeleton != null) { Destroy(view.Skeleton.gameObject); view.UseSkeleton(null); }
@@ -114,8 +127,8 @@ namespace LifeVerse.Unity.Avatar
                 _ = DefaultClips.Preload(); var import = await BuiltInBodies.ImportAsync(); if (import == null || view == null || _bodyGeneration[view.PeerId] != generation) return;
                 var skeleton = await SkeletalBody.CreateAsync(view.transform, import); if (skeleton == null) return;
                 if (view == null || _bodyGeneration[view.PeerId] != generation) { Destroy(skeleton.gameObject); return; }
-                skeleton.TintSkin(appearance.Skin); skeleton.ApplyShape(appearance.Body); appearance.CustomModelTriangles = skeleton.Triangles;
-                if (view.Skeleton != null) Destroy(view.Skeleton.gameObject); view.UseSkeleton(skeleton); CustomBodiesLoaded++; Dress(view, appearance);
+                skeleton.TintSkin(appearance.Skin); skeleton.ApplySkin(appearance.SkinSettings, null); skeleton.ApplyShape(appearance.Body, appearance.Face); appearance.CustomModelTriangles = skeleton.Triangles;
+                if (view.Skeleton != null) Destroy(view.Skeleton.gameObject); view.UseSkeleton(skeleton); _bodySource[view.PeerId] = appearance.BaseModel; CustomBodiesLoaded++; Dress(view, appearance);
             }
             catch (Exception exception) { Debug.LogWarning("[LifeVerse] corpo do jogo: " + exception.Message); }
         }
@@ -130,7 +143,7 @@ namespace LifeVerse.Unity.Avatar
                 if (skeleton == null) return;
                 if (view == null || _bodyGeneration[view.PeerId] != generation) { Destroy(skeleton.gameObject); return; }
                 if (view.Skeleton != null) Destroy(view.Skeleton.gameObject);
-                skeleton.ApplyShape(appearance.Body); view.UseSkeleton(skeleton); CustomBodiesLoaded++; Dress(view, appearance);
+                skeleton.ApplySkin(appearance.SkinSettings, model); skeleton.ApplyShape(appearance.Body, appearance.Face); view.UseSkeleton(skeleton); _bodySource[view.PeerId] = model.ToString(); CustomBodiesLoaded++; Dress(view, appearance);
             }
             catch (Exception exception) { Debug.LogWarning("[LifeVerse] corpo personalizado: " + exception.Message); }
         }
@@ -147,7 +160,7 @@ namespace LifeVerse.Unity.Avatar
         private void OnDespawn(DespawnPlayerMessage gone)
         {
             if (!_views.TryGetValue(gone.PeerId, out var view)) return;
-            Destroy(view.gameObject); _views.Remove(gone.PeerId); _latest.Remove(gone.PeerId); _bodyGeneration.Remove(gone.PeerId);
+            Destroy(view.gameObject); _views.Remove(gone.PeerId); _latest.Remove(gone.PeerId); _bodyGeneration.Remove(gone.PeerId); _bodySource.Remove(gone.PeerId);
         }
 
         private void OnSnapshot(WorldSnapshot snapshot)

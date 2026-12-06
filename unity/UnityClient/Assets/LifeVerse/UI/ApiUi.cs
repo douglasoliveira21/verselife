@@ -26,6 +26,8 @@ namespace LifeVerse.Unity.UI
         public Func<DroppedItem, bool> ApplyTexture; public Func<bool> ObjectChosen = () => false;
         /// <summary>The attachments of the body changed outside its window (the avatar shown is brought up to date); and opening that window.</summary>
         public Action AttachmentsChanged, OpenAttachments;
+        /// <summary>Opens a shape or a skin of the inventory in the appearance editor (set by the game inside an island).</summary>
+        public Action<Guid> OpenAppearance;
         /// <summary>Opens a private or group conversation as a tab of the chat (null outside the game).</summary>
         public Action<Guid, string, bool> OpenConversation;
         /// <summary>Leaves the island and enters another one.</summary>

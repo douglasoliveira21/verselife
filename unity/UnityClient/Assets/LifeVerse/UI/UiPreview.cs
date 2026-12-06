@@ -176,6 +176,16 @@ namespace LifeVerse.Unity.UI
                 var spilled = Overflowing(guide); Expect(spilled.Count == 0 || Mathf.Abs(ui.Root.layout.height - Screen.height) > 1f, "nenhum texto do tutorial transborda (página " + page + "): " + string.Join("; ", spilled));
             }
             _checks++; ui.SetNight(true); guide.Show(4); yield return Shot("tutorial-night"); ui.SetNight(false); guide.Close();
+            // "Aparência": the shape by groups, the skin and the compatibility of the body, as the person sees them before saving
+            var looks = new AppearanceEditorWindow(context, new AppearanceHost(), "corpo"); looks.Open();
+            looks.Preview("{\"displayName\":\"Douglas\",\"baseModel\":\"lifeverse_man\",\"skinColor\":\"#C89878\",\"hairColor\":\"#2A1A10\",\"hairStyle\":\"short\",\"eyeColor\":\"#3A5A40\",\"beardStyle\":\"none\",\"bodySettingsJson\":\"{\\\"belly\\\":40}\",\"faceSettingsJson\":\"{}\",\"skinSettingsJson\":\"{\\\"gloss\\\":55}\",\"equippedItems\":[]}");
+            foreach (var (section, name) in new[] { ("corpo", "appearance-body"), ("nariz", "appearance-nose"), ("tronco", "appearance-torso"), ("pele", "appearance-skin"), ("compat", "appearance-compat") })
+            {
+                looks.Show(section); yield return Shot(name);
+                Expect(looks.resolvedStyle.width > 300f, "o editor de aparência abre e desenha (" + section + ")");
+                Expect(section is "pele" or "compat" || looks.Sliders.Count > 0, "a página " + section + " tem controles: " + looks.Sliders.Count);
+            }
+            _checks++; looks.Close();
         }
     }
 }

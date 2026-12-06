@@ -42,6 +42,7 @@ namespace LifeVerse.Unity.UI
             Hud.AddMenu("Eu", new List<MenuEntry>
             {
                 Do("me.profile", "Perfil…", "user", () => ShowWindow("profile", () => new ProfileHubWindow(Context, _api.UserId))),
+                Do("me.appearance", "Aparência…", "avatar", () => OpenAppearance("corpo")).GreyWhen(NoIsland),
                 Do("me.inventory", "Inventário", "bag", () => Hud.Toggle("inventory", () => new InventoryManagerWindow(Context, Store))).Keys(Key.I).Mark(() => Hud.IsOpen("inventory")),
                 Do("me.places", "Marcos…", "pin", () => ShowDiscovery("Marcos")),
                 Sub("me.visited", "Lugares visitados", "history", VisitedEntries),
@@ -71,7 +72,10 @@ namespace LifeVerse.Unity.UI
             {
                 Do("av.wearing", "O que estou vestindo…", "avatar", () => ShowSection("avatar-studio", OpenAvatarStudio, "roupas")).Keys(Key.O),
                 Do("av.outfits", "Meus visuais…", "avatar", () => ShowSection("avatar-studio", OpenAvatarStudio, "visuais")),
-                Do("av.shape", "Editar forma…", "user", () => OpenCharacter()?.Open()),
+                Do("av.appearance", "Editar aparência…", "avatar", () => OpenAppearance("corpo")).GreyWhen(NoIsland),
+                Do("av.shape", "Editar forma…", "user", () => OpenAppearance("cabeca")).GreyWhen(NoIsland),
+                Do("av.skin", "Editar pele…", "image", () => OpenAppearance("pele")).GreyWhen(NoIsland),
+                Do("av.character", "Personagem (nome, corpo, roupas do jogo)…", "user", () => OpenCharacter()?.Open()),
                 Do("av.parts", "Corpo, roupas e animações…", "avatar", () => ShowSection("avatar-studio", OpenAvatarStudio, "corpo")),
                 Do("av.attachments", "Anexos do corpo…", "pin", () => ShowWindow("attachments", () => new AttachmentsWindow(Context, OwnAttachmentsChanged, EditAttachment, () => OwnAttachments))),
                 Sub("av.takeoff", "Tirar", "minus", TakeOffEntries).GreyWhen(NoIsland),

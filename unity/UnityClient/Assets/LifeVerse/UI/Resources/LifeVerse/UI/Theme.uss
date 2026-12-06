@@ -644,3 +644,17 @@ TextField:focus .unity-base-text-field__input, .unity-base-text-field:focus > .u
 .lv-tutorial-foot > .unity-toggle { flex-shrink: 0; }
 .lv-tutorial-stage { flex-grow: 1; align-items: center; justify-content: center; }
 .lv-root .lv-tutorial-poster-name { font-size: 30px; color: #FFF8EC; -unity-font: resource("LifeVerse/UI/Fonts/Fraunces-SemiBold"); -unity-text-align: middle-center; white-space: normal; margin: 22px 0 0 0; padding: 0; text-shadow: 0px 2px 6px rgba(20, 10, 4, 0.5); }
+
+/* the appearance editor (Aparência): one control per row, the number and "padrão" on the right, the words of each end under the bar */
+.lv-root .lv-shape-group { margin: 2px 0 8px 0; padding-bottom: 6px; border-bottom-width: 1px; border-color: var(--lv-line); }
+.lv-root .lv-shape-row { padding: 6px 8px 4px 8px; margin-bottom: 4px; border-radius: 6px; background-color: var(--lv-raised); }
+.lv-root .lv-shape-row:hover { background-color: var(--lv-sand); }
+.lv-root .lv-shape-label { font-size: 14px; color: var(--lv-ink); -unity-font-style: bold; }
+.lv-root .lv-shape-number { font-size: 14px; color: var(--lv-sea-text); -unity-font-style: bold; min-width: 30px; -unity-text-align: middle-right; margin-right: 6px; }
+.lv-root .lv-shape-reset { font-size: 12px; padding: 1px 8px; margin: 0; min-height: 0; }
+.lv-root .lv-shape-slider { margin: 2px 0 0 0; }
+.lv-root .lv-shape-off { opacity: 0.55; }
+.lv-root .lv-appearance-bar { flex-direction: row; align-items: center; flex-shrink: 0; padding-top: 8px; margin-top: 6px; border-top-width: 1px; border-color: var(--lv-line); }
+.lv-root .lv-appearance-bar > .lv-btn { margin-left: 4px; flex-shrink: 0; white-space: nowrap; }
+.lv-root .lv-skin-buttons { flex-direction: row; flex-wrap: wrap; margin-top: 2px; margin-bottom: 4px; }
+.lv-root .lv-skin-buttons > .lv-btn { flex-shrink: 0; white-space: nowrap; margin-right: 6px; }

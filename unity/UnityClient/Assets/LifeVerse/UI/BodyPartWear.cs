@@ -20,14 +20,16 @@ namespace LifeVerse.Unity.UI
                 using var avatarDoc = JsonDocument.Parse(avatarJson ?? ""); using var partDoc = JsonDocument.Parse(partJson ?? "");
                 var a = avatarDoc.RootElement; var part = partDoc.RootElement; if (a.ValueKind != JsonValueKind.Object || part.ValueKind != JsonValueKind.Object) { error = "invalid"; return null; }
                 string Text(string name, string fallback = "") => a.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? fallback : fallback;
-                var skin = Text("skinColor"); var hairColor = Text("hairColor"); var hairStyle = Text("hairStyle"); var eye = Text("eyeColor"); var body = Text("bodySettingsJson", "{}"); var face = Text("faceSettingsJson", "{}");
+                var skin = Text("skinColor"); var hairColor = Text("hairColor"); var hairStyle = Text("hairStyle"); var eye = Text("eyeColor"); var body = Text("bodySettingsJson", "{}"); var face = Text("faceSettingsJson", "{}"); var skinSettings = a.TryGetProperty("skinSettingsJson", out var ss) && ss.ValueKind == JsonValueKind.String ? ss.GetString() : null;
                 string Color() => part.TryGetProperty("color", out var c) && c.ValueKind == JsonValueKind.String ? c.GetString() : null;
                 switch (part.TryGetProperty("part", out var kind) && kind.ValueKind == JsonValueKind.String ? kind.GetString() : "")
                 {
-                    case "skin": skin = Color() ?? skin; break;
+                    case "skin": skin = Color() ?? skin; skinSettings = part.TryGetProperty("settings", out var settings) && settings.ValueKind == JsonValueKind.Object ? settings.GetRawText() : "{}"; break;   // a skin is whole: without pictures it takes them off
                     case "eyes": eye = Color() ?? eye; break;
                     case "hair": hairStyle = part.TryGetProperty("style", out var style) && style.ValueKind == JsonValueKind.String ? style.GetString() : hairStyle; hairColor = Color() ?? hairColor; break;
                     case "shape":
+                        // a whole shape (saved by the appearance editor, "complete") takes the place of the one worn, as in Second Life; an older part only changes the controls it names
+                        var whole = part.TryGetProperty("complete", out var complete) && complete.ValueKind == JsonValueKind.True; if (whole) { body = "{}"; face = "{}"; }
                         if (part.TryGetProperty("body", out var b) && b.ValueKind == JsonValueKind.Object) body = Overlay(body, b);
                         if (part.TryGetProperty("face", out var f) && f.ValueKind == JsonValueKind.Object) face = Overlay(face, f);
                         break;
@@ -41,7 +43,7 @@ namespace LifeVerse.Unity.UI
                 {
                     displayName = Text("displayName"), baseModel = Text("baseModel"), skinColor = skin, hairColor, hairStyle, cameraSensitivity = Num("cameraSensitivity", 1f),
                     invertCameraY = a.TryGetProperty("invertCameraY", out var inv) && inv.ValueKind == JsonValueKind.True, equippedItems = equipped, eyeColor = eye, beardStyle = Text("beardStyle", "none"),
-                    bodySettingsJson = body, faceSettingsJson = face, outfitsJson = Text("outfitsJson", "[]"), attachmentsJson = Text("attachmentsJson", "[]"),
+                    bodySettingsJson = body, faceSettingsJson = face, outfitsJson = Text("outfitsJson", "[]"), attachmentsJson = Text("attachmentsJson", "[]"), skinSettingsJson = skinSettings,
                 });
             }
             catch (JsonException) { error = "invalid"; return null; }
@@ -78,6 +80,7 @@ namespace LifeVerse.Unity.UI
                     displayName = Text("displayName"), baseModel, skinColor = Text("skinColor"), hairColor = Text("hairColor"), hairStyle = Text("hairStyle"), cameraSensitivity = Num("cameraSensitivity", 1f),
                     invertCameraY = a.TryGetProperty("invertCameraY", out var inv) && inv.ValueKind == JsonValueKind.True, equippedItems = equipped, eyeColor = Text("eyeColor"), beardStyle = Text("beardStyle", "none"),
                     bodySettingsJson = Text("bodySettingsJson", "{}"), faceSettingsJson = Text("faceSettingsJson", "{}"), outfitsJson = Text("outfitsJson", "[]"), attachmentsJson = Text("attachmentsJson", "[]"),
+                    skinSettingsJson = a.TryGetProperty("skinSettingsJson", out var skinSettings) && skinSettings.ValueKind == JsonValueKind.String ? skinSettings.GetString() : null,
                 });
             }
             catch (JsonException) { error = "invalid"; return null; }

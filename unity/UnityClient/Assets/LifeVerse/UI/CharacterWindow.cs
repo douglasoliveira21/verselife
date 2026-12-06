@@ -23,6 +23,8 @@ namespace LifeVerse.Unity.UI
         public Dictionary<string, (string Item, string Tint)> Worn = new Dictionary<string, (string, string)>();
         /// <summary>Kept as the API sent them: the custom body and wearables, outfits and attachments are not edited here.</summary>
         public string OutfitsJson = "[]", AttachmentsJson = "[]"; public Guid? CustomModelId;
+        /// <summary>The skin beyond its colour (gloss, pictures by region), as the platform keeps it; null when the platform did not send it (an older one): then it is not sent back either.</summary>
+        public string SkinSettingsJson;
 
         public static readonly string[] SkinPresets = { "#F2D2B6", "#E0AC82", "#C98F65", "#A56B45", "#7A4B2D", "#4E2F1D" };
         public static readonly string[] HairPresets = { "#0F0A08", "#2B1B14", "#5A3620", "#9A6B3A", "#D6B25A", "#B83A2E", "#8A8F96" };
@@ -46,7 +48,7 @@ namespace LifeVerse.Unity.UI
             using var document = JsonDocument.Parse(json); var root = document.RootElement;
             string Text(string name, string fallback) => root.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? fallback : fallback;
             draft.DisplayName = Text("displayName", ""); draft.BaseModel = Text("baseModel", "human_a"); draft.SkinColor = Text("skinColor", draft.SkinColor); draft.HairColor = Text("hairColor", draft.HairColor); draft.EyeColor = Text("eyeColor", draft.EyeColor);
-            draft.HairStyle = Text("hairStyle", "short"); draft.BeardStyle = Text("beardStyle", "none"); draft.Body = a.Body; draft.Face = a.Face; draft.OutfitsJson = Text("outfitsJson", "[]"); draft.AttachmentsJson = Text("attachmentsJson", "[]"); draft.CustomModelId = a.CustomModelId;
+            draft.HairStyle = Text("hairStyle", "short"); draft.BeardStyle = Text("beardStyle", "none"); draft.Body = a.Body; draft.Face = a.Face; draft.OutfitsJson = Text("outfitsJson", "[]"); draft.AttachmentsJson = Text("attachmentsJson", "[]"); draft.CustomModelId = a.CustomModelId; draft.SkinSettingsJson = root.TryGetProperty("skinSettingsJson", out var skinJson) && skinJson.ValueKind == JsonValueKind.String ? skinJson.GetString() : null;
             if (root.TryGetProperty("cameraSensitivity", out var cs) && cs.TryGetSingle(out var sens)) draft.CameraSensitivity = sens; if (root.TryGetProperty("invertCameraY", out var inv) && inv.ValueKind == JsonValueKind.True) draft.InvertCameraY = true;
             foreach (var pair in a.Worn) draft.Worn[pair.Key] = (pair.Value.Item, "#" + ColorUtility.ToHtmlStringRGB(pair.Value.Tint));
             return draft;
@@ -58,7 +60,7 @@ namespace LifeVerse.Unity.UI
         public string ToRequest() => JsonSerializer.Serialize(new
         {
             displayName = DisplayName.Trim(), baseModel = BaseModel, skinColor = SkinColor, hairColor = HairColor, hairStyle = HairStyle, cameraSensitivity = CameraSensitivity, invertCameraY = InvertCameraY,
-            equippedItems = Worn.Select(w => new { slot = w.Key, itemKey = w.Value.Item, tintColor = w.Value.Tint }).ToArray(), eyeColor = EyeColor, beardStyle = BeardStyle, bodySettingsJson = BodyJson, faceSettingsJson = FaceJson, outfitsJson = OutfitsJson, attachmentsJson = AttachmentsJson,
+            equippedItems = Worn.Select(w => new { slot = w.Key, itemKey = w.Value.Item, tintColor = w.Value.Tint }).ToArray(), eyeColor = EyeColor, beardStyle = BeardStyle, bodySettingsJson = BodyJson, faceSettingsJson = FaceJson, outfitsJson = OutfitsJson, attachmentsJson = AttachmentsJson, skinSettingsJson = SkinSettingsJson,
         });
 
         public string ToAppearanceJson() => JsonSerializer.Serialize(new

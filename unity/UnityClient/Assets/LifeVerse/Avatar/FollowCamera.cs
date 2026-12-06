@@ -38,6 +38,8 @@ namespace LifeVerse.Unity.Avatar
         public float FieldOfView = 75f, FirstPersonFieldOfView = 75f, ZoomStep = .6f, HeightOffset, Shoulder, Smoothing = 18f; public bool Collide = true, WheelToFirstPerson;
         /// <summary>The mirror of the avatar editor: the third person camera stands in front of the avatar and looks back at it.</summary>
         public bool Mirror;
+        /// <summary>In the mirror, the point looked at (the face, the whole body) and from how far: the appearance editor moves it with the group being edited. Null keeps the usual view.</summary>
+        public Vector3? MirrorLook; public float MirrorDistance = 3f;
         /// <summary>Flying fast, the view opens a little (not when asked to reduce motion).</summary>
         public bool Speeding, SpeedWidening = true; private float _widened; public const float SpeedWiden = 9f;
         /// <summary>How many degrees the view is open beyond the chosen field of view.</summary>
@@ -255,6 +257,7 @@ namespace LifeVerse.Unity.Avatar
             _lowered = snap ? 0f : Mathf.Lerp(_lowered, Crouched ? CrouchLower : 0f, 1f - Mathf.Exp(-8f * dt));
             Focus = ZoomTarget ?? GameSpace.ToUnity(gamePosition) + Vector3.up * (HeadHeight + HeightOffset - _lowered) + Quaternion.Euler(0f, Yaw, 0f) * Vector3.right * Shoulder; Roll = 0f;
             var back = -(Quaternion.Euler(Pitch, Yaw, 0f) * Vector3.forward); if (Mirror && !ZoomTarget.HasValue) back = new Vector3(-back.x, back.y, -back.z); var distance = ZoomTarget.HasValue ? ZoomDistance : Distance;
+            if (Mirror && !ZoomTarget.HasValue && MirrorLook is { } look) { Focus = look; distance = Mathf.Max(.4f, MirrorDistance); }
             if (Collide && Terrain != null && Terrain.Map != null && Terrain.Raycast(new Ray(Focus, back), distance) is { } hit) distance = Mathf.Max(MinDistance * .5f, Vector3.Distance(Focus, hit) - .25f);
             var wanted = Focus + back * distance;
             if (Terrain != null && Terrain.Map != null) { var game = GameSpace.ToGame(wanted); var ground = Terrain.Map.SampleHeight(game.x, game.z) + ClearGround; if (wanted.y < ground && Terrain.Map.SeaLevel < ground) wanted.y = ground; }

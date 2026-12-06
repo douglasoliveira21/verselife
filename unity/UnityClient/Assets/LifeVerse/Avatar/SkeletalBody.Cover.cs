@@ -72,6 +72,12 @@ namespace LifeVerse.Unity.Avatar
             }
         }
 
+        /// <summary>The mesh a part of the body shows when no skin is hidden (what <see cref="ShapeDeformer"/> reads at rest).</summary>
+        public Mesh BareMeshOf(SkinnedMeshRenderer skin) => skin != null && _bareMeshes.TryGetValue(skin, out var bare) ? bare : skin != null ? skin.sharedMesh : null;
+
+        /// <summary>Whether a renderer is one of the body's own parts (not a garment tied to it).</summary>
+        public bool IsOwnPart(Renderer renderer) => System.Array.IndexOf(_renderers, renderer) >= 0;
+
         /// <summary>Shows all the skin again (the clothes came off).</summary>
         public void ShowSkin()
         {

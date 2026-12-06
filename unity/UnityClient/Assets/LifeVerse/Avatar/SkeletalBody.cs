@@ -125,6 +125,27 @@ namespace LifeVerse.Unity.Avatar
             inContent = Matrix4x4.identity; return false;
         }
 
+        /// <summary>Where a standard bone rests, in the space of the content (the point the shape's landmarks are measured from).</summary>
+        public bool RestPoint(string standard, out Vector3 at)
+        {
+            if (_byName.TryGetValue(standard, out var bone)) { at = bone.RestInContent.GetColumn(3); return true; }
+            at = Vector3.zero; return false;
+        }
+
+        /// <summary>The eye bones of the rig at rest, in the space of the content, by side ("l" or "r"): the face's landmarks start from them when the rig has them.</summary>
+        public IEnumerable<(string Side, Vector3 At)> EyePoints()
+        {
+            var seen = new HashSet<string>();
+            foreach (var kv in _extra)
+            {
+                var name = kv.Key.ToLowerInvariant(); if (!name.Contains("eye") || name.Contains("lash") || name.Contains("brow") || name.Contains("lid")) continue;
+                var side = name.Contains("left") || name.Contains("_l_") || name.StartsWith("l_") || name.EndsWith("_l") || name.EndsWith(".l") ? "l"
+                    : name.Contains("right") || name.Contains("_r_") || name.StartsWith("r_") || name.EndsWith("_r") || name.EndsWith(".r") ? "r" : null;
+                if (side == null || !seen.Add(side)) continue;
+                yield return (side, kv.Value.Pose.GetColumn(3));
+            }
+        }
+
         /// <summary>The head (and what is worn on it) shrunk to a speck where it stands, so the camera in its place sees the rest of the body. The neck stays: shrinking it pulled the top of the chest into a dome right under the eyes.</summary>
         public bool HeadHidden { get; private set; }
         private Vector3 _headWas = Vector3.one;
@@ -148,12 +169,22 @@ namespace LifeVerse.Unity.Avatar
         /// The body sliders of the editor on a body of its own, as the Godot client does: the legs and arms stretch along the limb, the torso widens, the head grows evenly, and height and shoulders scale the
         /// whole body. Slider values are factors around 1 (the shared ranges of <c>AvatarRules</c>).
         /// </summary>
-        public void ApplyShape(IReadOnlyDictionary<string, float> body)
+        public void ApplyShape(IReadOnlyDictionary<string, float> body, IReadOnlyDictionary<string, float> face = null)
         {
             float Get(string key) => body != null && body.TryGetValue(key, out var v) && v > 0f ? v : 1f;
+            float Pull(string key) => ShapeCatalog.Find(key) is { } p ? p.Strength(ShapeCatalog.ValueOf(body, face, p)) : 0f;   // −1 to 1 around the default
             float legs = Get("legs"), arms = Get("arms"), torso = Get("torso"), head = Get("head"), height = Get("height"), shoulder = Get("shoulder");
             var hidden = HeadHidden; HideHead(false);
-            foreach (var bone in _bones) bone.T.localScale = Vector3.one;
+            foreach (var bone in _bones) { bone.T.localScale = Vector3.one; if (bone.Name != "hips") bone.T.localPosition = bone.RestLocal; }
+            // lengths without stretching what hangs below: the child bone moves along the rest offset, so nothing is skewed
+            void Lengthen(string child, float factor) { if (_byName.TryGetValue(child, out var c)) c.T.localPosition = c.RestLocal * factor; }
+            Lengthen("head", 1f + .3f * Pull("neckLength"));
+            var torsoLength = 1f + .14f * Pull("torsoLength"); Lengthen("chest", torsoLength); Lengthen("neck", torsoLength);
+            foreach (var side in new[] { "l", "r" })
+            {
+                if (_byName.TryGetValue("hand_" + side, out var hand)) hand.T.localScale = Vector3.one * (1f + .25f * Pull("handSize"));
+                if (_byName.TryGetValue("foot_" + side, out var sole)) sole.T.localScale = Vector3.one * (1f + .22f * Pull("footSize"));
+            }
             transform.localScale = Vector3.one * _unit; transform.localPosition = Vector3.zero;
             var legLength = _byName.TryGetValue("upper_leg_l", out var hip) && _byName.TryGetValue("foot_l", out var foot) ? Mathf.Max(0f, hip.T.position.y - foot.T.position.y) : 0f;
             void Limb(string bone, string child, float along, float across)
@@ -166,9 +197,14 @@ namespace LifeVerse.Unity.Avatar
             var above = _byName.ContainsKey("chest") ? "chest" : _byName.ContainsKey("neck") ? "neck" : null; if (above != null) Limb("spine", above, 1f, torso);
             if (_byName.TryGetValue("head", out var h)) h.T.localScale = Vector3.one * head;
             transform.localScale = new Vector3(_unit * shoulder, _unit * height, _unit * shoulder);
-            LegExtra = (legs - 1f) * legLength * height; transform.localPosition = new Vector3(0f, LegExtra, 0f);
+            LegExtra = (legs - 1f) * legLength * height; Hover = .2f * Pull("hover"); transform.localPosition = new Vector3(0f, LegExtra + Hover, 0f);
             if (hidden) HideHead(true);
+            // the surface (fat, belly, the face…): fields on the meshes of the body and of the clothes bound to it
+            ShapeDeformer.For(this).Set(ShapeCatalog.Strengths(body, face));
         }
+
+        /// <summary>How far above the ground the shape's "hover" draws the body (metres; the Second Life slider of the same name).</summary>
+        public float Hover { get; private set; }
 
         /// <summary>Shows or hides every part of the body.</summary>
         public void SetShown(bool shown) { foreach (var renderer in _renderers) if (renderer != null) renderer.enabled = shown; }

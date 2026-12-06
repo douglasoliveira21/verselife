@@ -79,6 +79,7 @@ namespace LifeVerse.Unity.UI
             ["reinicio"] = "power", ["auditoria"] = "history", ["regras"] = "doc", ["terrenos"] = "grid", ["propriedade"] = "home", ["mapa"] = "map", ["demarcacao"] = "grid-dots", ["lista"] = "list", ["vendas"] = "coin", ["alugueis"] = "calendar",
             ["contratos"] = "doc", ["prims"] = "cube", ["historico"] = "history", ["opcoes"] = "settings", ["perto"] = "target", ["amigos"] = "people", ["feed"] = "chat-dots", ["galeria"] = "image", ["conquistas"] = "star",
             ["estatisticas"] = "chart", ["acoes"] = "dots", ["perfis"] = "copy",
+            ["cabeca"] = "user", ["olhos"] = "eye", ["orelhas"] = "volume", ["nariz"] = "target", ["boca"] = "chat", ["queixo"] = "user", ["tronco"] = "avatar", ["bracos"] = "hand", ["pernas"] = "run", ["pele"] = "image", ["cabelo"] = "star", ["compat"] = "settings",
             ["General"] = "settings", ["Graphics"] = "monitor", ["Audio"] = "volume", ["Voice"] = "mic", ["Chat"] = "chat", ["Interface"] = "layers", ["Controls"] = "pointer", ["Camera"] = "camera", ["World"] = "globe", ["Avatar"] = "avatar",
             ["Build"] = "hammer", ["Building"] = "hammer", ["Inventory"] = "bag", ["Scripts"] = "code", ["Network"] = "wifi", ["Privacy"] = "lock", ["Account"] = "user", ["Accessibility"] = "eye", ["Notifications"] = "bell", ["Metrics"] = "chart", ["Language"] = "globe",
         };
