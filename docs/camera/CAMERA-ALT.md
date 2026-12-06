@@ -45,7 +45,7 @@ Pedido de 6/12/2026. Este documento traz a auditoria, o plano, os conflitos de t
 Nenhuma câmera nova foi criada: o modo ALT é uma parte da própria `FollowCamera` (`FollowCamera.Inspect.cs`). As regras puras ficam em `shared/Camera/CameraInspect.cs`, onde são testadas sem o jogo.
 
 **Conflitos resolvidos:**
-- **Teclas do menu (Alt+Shift+…, Ctrl+Alt+…):** a câmera só **toma o ponto** quando o mouse se mexe, a roda gira ou um botão é apertado com ALT. Se outra tecla é apertada com ALT antes disso, aquele ALT não é da câmera e a vista não se move.
+- **Teclas do menu (Alt+Shift+…, Ctrl+Alt+…):** a câmera só **toma o ponto** quando o botão esquerdo é apertado ou a roda gira com ALT. Se outra tecla é apertada com ALT antes disso, aquele ALT não é da câmera e a vista não se move.
 - **ALT + V (câmera solta):** pelo mesmo motivo, apertar ALT e logo V não mexe a vista.
 - **Arraste sem passo (construção e anexos):** ALT apertado **durante** um arraste continua sendo do arraste, porque a câmera não começa com um botão já apertado. ALT **antes** do clique é da câmera, como no Second Life. A ajuda do editor de anexos foi atualizada para dizer isso.
 - **Seleção na construção:** com a câmera ALT ativa, o clique não seleciona nem coloca objetos (`FollowCamera.AltCameraActive`), e a seleção fica como estava.
@@ -53,19 +53,19 @@ Nenhuma câmera nova foi criada: o modo ALT é uma parte da própria `FollowCame
 - **Sobre uma janela:** ALT sobre a interface não liga a câmera.
 - **Primeira pessoa e câmera solta:** ALT não liga a câmera nesses modos (o Second Life também não faz inspeção na visão em primeira pessoa).
 - **Andar:** com ALT segurado as teclas de andar já não andam (`KeyBindings`). A câmera não muda nada do avatar.
-- **Menu do botão direito:** com a câmera ALT ativa, o clique rápido do botão direito não abre o menu; o botão direito gira.
+- **Menu do botão direito:** com a câmera ALT ativa, o clique rápido do botão direito não abre o menu.
 
 ## 3. Como funciona
 
 | Ação | O que acontece |
 |---|---|
 | Segurar ALT sobre o mundo | O cursor vira uma lupa. O ponto sob ela é achado uma vez: uma pessoa (o osso do corpo mais perto do raio: cabeça, mão, peito…), a superfície de um objeto (a peça atingida), o chão, ou um ponto 10 m à frente se não houver nada. A câmera não se move ainda. |
-| Mover o mouse (sem clicar) | A câmera toma o ponto, sem pular de lugar, e vira para ele deslizando. O mouse gira em volta do ponto nos dois sentidos, sem CTRL. O cursor fica parado e a lupa é desenhada onde ALT foi apertado. |
+| Mover o mouse só com ALT (sem clicar) | Nada gira: a lupa só acompanha o mouse. |
+| ALT + botão esquerdo, arrastando | A câmera toma o ponto sob a lupa, sem pular de lugar, e vira para ele deslizando. Enquanto o botão está apertado, o mouse gira em volta do ponto nos dois sentidos, sem CTRL. O cursor fica parado e a lupa é desenhada onde foi o clique. |
+| Soltar o botão esquerdo, ALT ainda apertado | O giro para, a câmera fica onde está e a lupa volta a ser o cursor. Um novo ALT + clique toma o ponto que estiver sob a lupa. |
 | Roda do mouse | Aproxima ou afasta do ponto pela distância de verdade, não pelo FOV. Com CTRL o passo é fino. |
-| ALT + botão esquerdo, arrastando | Como no Second Life: para os lados gira, para cima e para baixo aproxima e afasta. |
 | CTRL + ALT + botão esquerdo | Gira nos dois sentidos. |
 | CTRL + ALT + SHIFT + botão esquerdo | Desliza o ponto, e continua seguindo a coisa que se mexe. |
-| ALT + botão direito, arrastando | Gira nos dois sentidos. |
 | Soltar ALT | A lupa some, o cursor volta para onde estava e **a câmera fica onde está**. |
 | Andar, Esc ou R | A câmera volta para trás do avatar, como no Second Life. |
 
@@ -82,7 +82,7 @@ Nenhuma câmera nova foi criada: o modo ALT é uma parte da própria `FollowCame
 - **Efeito colateral:** esses colliders não são simulados; eles só param a câmera e também os olhos da primeira pessoa (`KeepEyesOutOfWalls`).
 
 **Desempenho:**
-- O ponto é procurado uma vez, quando ALT desce, e de novo no clique só se o mouse andou antes.
+- O ponto é procurado quando ALT desce e de novo a cada clique, se o mouse andou.
 - Por quadro: um `SphereCast`, um raio no terreno e contas simples, sem alocação.
 - Os colliders são feitos aos poucos, só perto do ponto e só quando o ponto andou mais de 2 m.
 - Nada é enviado ao servidor.
@@ -92,7 +92,6 @@ Nenhuma câmera nova foi criada: o modo ALT é uma parte da própria `FollowCame
 | Configuração | Padrão |
 |---|---|
 | Câmera de inspeção com Alt | ligada |
-| Girar só movendo o mouse | ligada (desligada: só os arrastes do Second Life) |
 | Sensibilidade do giro com Alt | 1 (× a sensibilidade do mouse do jogo) |
 | Velocidade de aproximação com Alt | 1 |
 | Suavização da câmera Alt | 0,5 (0 = na hora; "Reduzir movimento" zera) |
@@ -122,14 +121,13 @@ Ficam no `SettingsStore` de cada usuário. Vão para a conta só se "Guardar as 
   - a ligação com a câmera;
   - o clique no mundo e o menu do botão direito respeitam a câmera ALT.
 - `BuildEditor.cs` e `AttachmentEditor.cs`: o clique com a câmera ALT ativa não seleciona nem pega alças.
-- `SettingsCatalog.cs` e `SettingsEffects.cs`: as 9 configurações.
+- `SettingsCatalog.cs` e `SettingsEffects.cs`: as 8 configurações.
 - `Hud.cs`: a ajuda das teclas.
 - `Server/WorldSyncSelfCheck.cs`: os passos da câmera ALT no autoteste.
 
 ## 6. Diferenças em relação ao Second Life
 
-- **Mover o mouse sem clicar gira** (o pedido: "não exigir clique"). No Second Life só o arraste com ALT gira. Quem preferir o jeito do Second Life desliga "Girar só movendo o mouse".
-- **Girar para cima e para baixo sem CTRL.** No Second Life, ALT + arraste vertical aproxima e afasta, e girar para cima e para baixo pede CTRL + ALT. Aqui o movimento sem botão gira nos dois sentidos; o arraste com ALT continua igual ao do Second Life.
+- **Girar para cima e para baixo sem CTRL.** No Second Life, ALT + arraste vertical aproxima e afasta, e girar para cima e para baixo pede CTRL + ALT. Aqui ALT + arraste gira nos dois sentidos; aproximar é com a roda.
 - **A lupa fica parada enquanto a câmera gira.** No Second Life o cursor some durante o arraste.
 - **O ponto acompanha a coisa que se mexe.** No Second Life o ponto da câmera fica parado no mundo.
 - **Tamanho da lupa:** é o cursor do sistema. No Windows ele pode aparecer em 32 px mesmo quando o desenho é maior.
@@ -170,6 +168,31 @@ Ficam no `SettingsStore` de cada usuário. Vão para a conta só se "Guardar as 
 - **Inverter Y:** um passo anterior do autoteste deixa "Inverter o eixo Y" ligado, então o passo da câmera ALT agora leva a inversão em conta.
 - **Ondas:** no autoteste o avatar boia nas ondas e a câmera o acompanha, como deve. Por isso "soltar Alt" mede a câmera em relação ao ponto olhado, não a posição absoluta.
 - **Objeto visível:** o teste da construção agora escolhe um objeto à vista e fora das janelas, porque ALT sobre uma janela, corretamente, não liga a câmera.
+
+## 7.1 Mudança pedida pelo dono (6/12/2026, depois da 0.9.11)
+
+O dono testou e pediu: "o movimento tem que ser feito apenas quando não só apertar alt como o click do mouse botão esquerdo"; ao soltar o botão, nada se move e a lupa continua enquanto ALT estiver apertado.
+
+**O que mudou no código:**
+- Mover o mouse só com ALT não gira mais. A configuração "Girar só movendo o mouse" saiu (são 8 agora; o catálogo foi de 222 para 221).
+- ALT + botão esquerdo toma o ponto sob a lupa e gira enquanto o botão estiver apertado (`InspectDragging`). Soltar o botão chama `ReleaseInspectDrag`: o cursor volta ao lugar do clique e a lupa volta a ser o cursor (`InspectCursor.Unpin`).
+- Cada novo ALT + clique toma o ponto que estiver sob a lupa naquele momento.
+- ALT + arraste vertical agora gira para cima e para baixo; antes aproximava, como no Second Life. A aproximação ficou com a roda.
+- ALT + botão direito deixou de girar.
+- A roda com ALT toma o ponto sem prender o cursor.
+
+**Testes:**
+- **.NET (câmera):** 53 aprovados de 53.
+- **EditMode:** 473 aprovados de 475, 0 falhas (2 medições manuais puladas). Há 2 testes novos: soltar o botão para o giro e devolve a lupa; a roda toma o ponto sem prender o cursor.
+- **Autoteste no jogo compilado:** aprovado, **455 verificações**. Dois passos são novos:
+  - mover o mouse só com Alt não gira;
+  - soltar o botão para o giro e volta a lupa.
+  
+  O passo de girar agora segura o botão esquerdo.
+- **Ajuste no teste da construção:** ele agora escolhe um ponto do objeto em que a lupa realmente acerta o objeto, e não a água ou o chão à frente dele. Antes ele falhou porque a câmera estava mais baixa.
+- **Foto:** [alt-camera.png](alt-camera.png), tirada com o botão segurado; a lupa aparece onde foi o clique.
+
+**Atenção:** o pacote 0.9.11 (`f9ff79b`) ainda tem o comportamento antigo, em que mover o mouse com Alt gira. A 0.9.12 tem o novo; o autoteste no pacote passou com 455 verificações ([PUBLICAR-0.9.12.md](PUBLICAR-0.9.12.md)).
 
 ## 8. O que não foi verificado
 

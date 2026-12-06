@@ -8,8 +8,6 @@ public sealed record InspectOptions
 {
     /// <summary>Holding ALT turns the camera into the inspection camera.</summary>
     public bool Enabled { get; init; } = true;
-    /// <summary>With ALT held, moving the mouse (no button) turns around the point. Off: only the drags of the Second Life viewer (ALT + left button) move it.</summary>
-    public bool OrbitOnMove { get; init; } = true;
     /// <summary>A multiplier of the mouse sensitivity of the game (1 is the same speed as turning the camera with the right button).</summary>
     public float Sensitivity { get; init; } = 1f;
     /// <summary>A multiplier of how much a wheel notch (or a vertical drag with ALT and the left button) brings the camera closer.</summary>

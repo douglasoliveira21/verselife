@@ -14,11 +14,11 @@ namespace LifeVerse.Unity.Avatar
     }
 
     /// <summary>
-    /// The ALT camera, as the inspection camera of the Second Life viewer. Holding ALT (alone) shows the magnifier and finds the point under it (a person, an object, the ground);
-    /// as soon as the mouse moves (or the wheel turns, or a button is pressed) the camera takes that point and turns around it, comes closer and goes away, and follows it
-    /// when it moves. Letting go of ALT leaves the camera where it is; walking (or Esc, or R) brings it back behind the avatar, as in Second Life.
-    /// Moving the mouse with ALT turns around the point both ways (no CTRL needed); the drags of the viewer still work: ALT + left button turns sideways and comes closer
-    /// (up and down), CTRL + ALT + left button turns both ways, CTRL + ALT + SHIFT + left button slides the point. Only this computer moves: nothing is sent to the server.
+    /// The ALT camera, as the inspection camera of the Second Life viewer. Holding ALT (alone) only shows the magnifier: moving the mouse moves the magnifier, nothing else.
+    /// Pressing the left button with ALT takes the point under the magnifier (a person, an object, the ground) and, while the button is held, moving the mouse turns around it
+    /// both ways. Letting go of the button stops the turning and the magnifier is the cursor again (while ALT is held); the next ALT + click takes a new point. The wheel with ALT
+    /// comes closer and goes away. The camera follows the point when it moves. Letting go of ALT leaves the camera where it is; walking (or Esc, or R) brings it back behind
+    /// the avatar, as in Second Life. CTRL + ALT + left button turns both ways too, CTRL + ALT + SHIFT + left button slides the point. Only this computer moves: nothing is sent.
     /// </summary>
     public sealed partial class FollowCamera
     {
@@ -26,8 +26,10 @@ namespace LifeVerse.Unity.Avatar
         public InspectOptions Inspect = new InspectOptions();
         /// <summary>ALT is held and the camera is the inspection camera (the magnifier is showing).</summary>
         public bool Inspecting { get; private set; }
-        /// <summary>The camera has taken the point (the mouse moved, the wheel turned or a button was pressed with ALT): until then nothing moved.</summary>
+        /// <summary>The camera has taken the point (the left button was pressed or the wheel turned with ALT): until then nothing moved.</summary>
         public bool InspectCommitted { get; private set; }
+        /// <summary>The left button is held with ALT: moving the mouse turns around the point, the cursor is held still and the magnifier is drawn where the click was.</summary>
+        public bool InspectDragging { get; private set; }
         /// <summary>True while the ALT camera holds the mouse: the tools (build, attachments) leave the clicks to it. One camera plays at a time.</summary>
         public static bool AltCameraActive { get; private set; }
         /// <summary>What the magnifier is over ("pessoa", "objeto", "chão"…) and where on the screen ALT went down (the magnifier stays there while the camera turns).</summary>
@@ -46,7 +48,7 @@ namespace LifeVerse.Unity.Avatar
         public InspectCursor Magnifier => _magnifier;
 
         private Transform _anchor; private Vector3 _anchorLocal;
-        private InspectTarget? _prepared; private Vector2 _pressAt; private float _moved; private bool _altRefused, _locked; private int _skipInput;
+        private InspectTarget? _prepared; private Vector2 _pressAt; private bool _altRefused, _locked; private int _skipInput;
         private Vector3 _solidsAt = new Vector3(float.NaN, 0f, 0f); private float _solidsTime; private bool _solidsMore;
         private float _orbitYaw, _orbitPitch, _orbitDistance, _orbitClear; private bool _orbitShown;
         private Vector3 _aimFrom; private float _aimTime = 1f, _aimSeconds;
@@ -71,9 +73,9 @@ namespace LifeVerse.Unity.Avatar
                 // another key with ALT before the camera moved (a key of the menu, ALT + V…): the press was for that, the view stays as it was
                 if (ctrl || shift || OtherKeyWentDown(keys)) { EndInspect(); _altRefused = true; return false; }
                 var wheel = mouse.scroll.ReadValue().y;
-                if (mouse.leftButton.wasPressedThisFrame || mouse.rightButton.wasPressedThisFrame || Mathf.Abs(wheel) > .01f) CommitInspect(mouse.position.ReadValue());
-                else if (Inspect.OrbitOnMove) { _moved += mouse.delta.ReadValue().magnitude; if (_moved >= CameraInspectRules.CommitPixels) CommitInspect(_pressAt); }
-                if (!InspectCommitted) return true;   // the magnifier is showing, nothing moved yet
+                if (mouse.leftButton.wasPressedThisFrame) CommitInspect(mouse.position.ReadValue());
+                else if (Mathf.Abs(wheel) > .01f) CommitInspect(mouse.position.ReadValue(), false);   // the wheel comes closer to the point under the magnifier, the cursor stays free
+                if (!InspectCommitted) return true;   // the magnifier is showing and follows the mouse: nothing turns without the click
             }
             if (!_zoomTarget.HasValue) { EndInspect(); _altRefused = true; return false; }   // Esc took the point away
             InspectInput(mouse, ctrl, shift);
@@ -91,29 +93,49 @@ namespace LifeVerse.Unity.Avatar
         public void BeginInspect(Vector2 screen)
         {
             if (Inspecting) return;
-            Inspecting = true; InspectCommitted = false; AltCameraActive = true; InspectCursorAt = screen; _pressAt = screen; _moved = 0f;
+            Inspecting = true; InspectCommitted = false; AltCameraActive = true; InspectCursorAt = screen; _pressAt = screen;
             _prepared = PickInspect(screen); InspectKind = _prepared?.Kind ?? "";
             if (_magnifier == null) _magnifier = gameObject.AddComponent<InspectCursor>();
             _magnifier.Show();
         }
 
         /// <summary>The camera takes the point: it stays where it is and turns to look at it (gliding), and from now on turns around it.</summary>
-        public void CommitInspect(Vector2 screen)
+        public void CommitInspect(Vector2 screen, bool hold = true)
         {
             if (!Inspecting || InspectCommitted) return;
+            TakePoint(screen, hold);
+        }
+
+        /// <summary>ALT + left button (again): the point under the magnifier becomes the camera's point and, with <paramref name="hold"/>, the mouse turns around it until the button is let go.</summary>
+        private void TakePoint(Vector2 screen, bool hold)
+        {
             var target = (screen - _pressAt).sqrMagnitude > CameraInspectRules.CommitPixels * CameraInspectRules.CommitPixels || _prepared == null ? PickInspect(screen) : _prepared;
+            _prepared = null; _pressAt = screen; InspectCursorAt = screen;
             if (target is { } t) { LookAtTarget(t); InspectKind = t.Kind; }
             InspectCommitted = true; _skipInput = 1;
-            if (Interactive) { UnityEngine.Cursor.lockState = CursorLockMode.Locked; _locked = true; }   // the mouse turns the camera without the cursor running off the window
-            _magnifier?.Pin(InspectCursorAt);
+            if (hold)
+            {
+                InspectDragging = true;
+                if (Interactive) { UnityEngine.Cursor.lockState = CursorLockMode.Locked; _locked = true; }   // the mouse turns the camera without the cursor running off the window
+                _magnifier?.Pin(InspectCursorAt);
+            }
             MakeSolid(true);
+        }
+
+        /// <summary>The left button was let go with ALT still held: the turning stops, the cursor comes back where the click was and the magnifier is the cursor again.</summary>
+        public void ReleaseInspectDrag()
+        {
+            if (!InspectDragging) return;
+            InspectDragging = false;
+            if (_locked) { _locked = false; UnityEngine.Cursor.lockState = CursorLockMode.None; Mouse.current?.WarpCursorPosition(InspectCursorAt); }
+            _magnifier?.Unpin();
         }
 
         /// <summary>ALT was let go (or the game lost the focus): the magnifier goes, the cursor comes back where it was, and the camera stays where it is.</summary>
         public void EndInspect()
         {
             if (!Inspecting) return;
-            Inspecting = false; InspectCommitted = false; AltCameraActive = false; _prepared = null; _moved = 0f;
+            Inspecting = false; InspectCommitted = false; InspectDragging = false; AltCameraActive = false; _prepared = null;
             if (_locked) { _locked = false; UnityEngine.Cursor.lockState = CursorLockMode.None; Mouse.current?.WarpCursorPosition(InspectCursorAt); }
             _magnifier?.Hide();
         }
@@ -139,18 +161,18 @@ namespace LifeVerse.Unity.Avatar
             return new InspectTarget(ray.GetPoint(10f), null, "vazio");   // nothing under the cursor: a point 10 m ahead, so the camera still turns
         }
 
-        /// <summary>The mouse while the camera holds the point: moving turns around it (both ways), the drags of the Second Life viewer do what they do there, the wheel comes closer.</summary>
+        /// <summary>The mouse while the camera holds the point: only with the left button held does moving turn around it (both ways); letting go stops it and shows the
+        /// magnifier again; a new click takes a new point. CTRL + SHIFT slides the point instead. The wheel comes closer.</summary>
         private void InspectInput(Mouse mouse, bool ctrl, bool shift)
         {
+            if (!InspectDragging && mouse.leftButton.wasPressedThisFrame) TakePoint(mouse.position.ReadValue(), true);
+            else if (InspectDragging && !mouse.leftButton.isPressed) ReleaseInspectDrag();
             var d = mouse.delta.ReadValue(); if (_skipInput > 0) { _skipInput--; d = Vector2.zero; }
-            if (mouse.leftButton.isPressed)
+            if (InspectDragging)
             {
-                var gesture = ctrl ? (shift ? CameraGesture.Pan : CameraGesture.Orbit) : shift ? CameraGesture.None : CameraGesture.OrbitDolly;   // the viewer's drags with ALT
-                if (gesture == CameraGesture.OrbitDolly) InspectDrag(d.x, 0f, d.y);
-                else if (gesture == CameraGesture.Orbit) InspectDrag(d.x, d.y, 0f);
-                else if (gesture == CameraGesture.Pan) Drag(CameraGesture.Pan, d.x, d.y);
+                if (ctrl && shift) Drag(CameraGesture.Pan, d.x, d.y);
+                else if (!shift) InspectDrag(d.x, d.y, 0f);
             }
-            else if (mouse.rightButton.isPressed || Inspect.OrbitOnMove && !ctrl && !shift) InspectDrag(d.x, d.y, 0f);
             var wheel = mouse.scroll.ReadValue().y;
             if (Mathf.Abs(wheel) > .01f) InspectWheel(Mathf.Sign(wheel) * (ctrl ? FreeOptions.PrecisionZoomSpeed : 1f));
             if (_solidsMore || Time.unscaledTime - _solidsTime > .5f) MakeSolid(false);

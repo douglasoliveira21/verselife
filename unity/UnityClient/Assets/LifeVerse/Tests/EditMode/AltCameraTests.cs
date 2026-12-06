@@ -34,7 +34,7 @@ namespace LifeVerse.Unity.Tests.EditMode
         private float Facing => Vector3.Dot(_cam.transform.forward, (_follow.Focus - _cam.transform.position).normalized);
 
         [Test]
-        public void AltShowsTheMagnifierAndMovesNothingUntilTheMouseMoves()
+        public void AltShowsTheMagnifierAndMovesNothingUntilTheLeftButtonIsPressed()
         {
             _follow.BeginInspect(new Vector2(100, 100));
             Assert.IsTrue(_follow.Inspecting); Assert.IsFalse(_follow.InspectCommitted); Assert.IsTrue(FollowCamera.AltCameraActive); Assert.AreEqual("objeto", _follow.InspectKind);
@@ -51,6 +51,26 @@ namespace LifeVerse.Unity.Tests.EditMode
             _follow.Snap(Vector3.zero); Assert.AreEqual(new Vector3(0, 2, -10), _cam.transform.position, "the camera did not jump");
             _follow.InspectDrag(200f, 0f, 0f); _follow.Snap(Vector3.zero); var turned = _cam.transform.position;
             _follow.EndInspect(); Assert.IsTrue(_follow.ZoomTarget.HasValue, "ALT let go: the camera stays"); _follow.Snap(Vector3.zero); Assert.AreEqual(turned, _cam.transform.position);
+        }
+
+        [Test]
+        public void LettingGoOfTheButtonStopsTurningAndTheMagnifierIsTheCursorAgain()
+        {
+            Commit(); Assert.IsTrue(_follow.InspectDragging, "ALT + left button: turning"); Assert.IsTrue(_follow.Magnifier.Pinned);
+            _follow.InspectDrag(150f, 0f, 0f); _follow.Snap(Vector3.zero); var turned = _cam.transform.position;
+            _follow.ReleaseInspectDrag();
+            Assert.IsFalse(_follow.InspectDragging); Assert.IsTrue(_follow.InspectCommitted, "the point is kept, so the wheel still comes closer to it"); Assert.IsTrue(_follow.Inspecting, "ALT is still held");
+            Assert.IsTrue(_follow.Magnifier.Showing, "the magnifier is the cursor again"); Assert.IsFalse(_follow.Magnifier.Pinned);
+            _follow.Snap(Vector3.zero); Assert.AreEqual(turned, _cam.transform.position, "nothing moved when the button was let go");
+            _follow.EndInspect(); Assert.IsFalse(_follow.Magnifier.Showing);
+        }
+
+        [Test]
+        public void TheWheelTakesThePointWithoutHoldingTheCursor()
+        {
+            _follow.BeginInspect(new Vector2(100, 100)); _follow.CommitInspect(new Vector2(100, 100), false);
+            Assert.IsTrue(_follow.InspectCommitted); Assert.IsFalse(_follow.InspectDragging, "only the left button turns"); Assert.IsFalse(_follow.Magnifier.Pinned); Assert.IsTrue(_follow.Magnifier.Showing);
+            _follow.InspectWheel(1f); Assert.Less(_follow.ZoomDistance, 10f);
         }
 
         [Test]

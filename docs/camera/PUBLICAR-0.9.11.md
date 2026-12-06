@@ -1,5 +1,7 @@
 # Publicar a 0.9.11 (câmera ALT no estilo Second Life)
 
+> **Atenção (6/12/2026):** depois deste pacote, o dono pediu que a câmera só gire com Alt + botão esquerdo segurado. Este pacote ainda gira só movendo o mouse com Alt. A mudança está na 0.9.12 ([PUBLICAR-0.9.12.md](PUBLICAR-0.9.12.md)), que substitui esta.
+
 Preparado em 6/12/2026. O jogo foi compilado a partir do commit `f9ff79b`.
 
 ## O que muda em relação à 0.9.10

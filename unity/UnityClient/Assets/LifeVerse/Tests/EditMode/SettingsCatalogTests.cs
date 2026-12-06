@@ -10,7 +10,7 @@ namespace LifeVerse.Unity.Tests.EditMode
         [Test]
         public void TheCatalogCameFromGodotWhole()
         {
-            var all = SettingsCatalog.All; Assert.AreEqual(222, all.Count, "196 do Godot + 10 do Unity + 4 da câmera livre do Godot + 3 do microfone (ganho, ganho automático, filtro de graves) + 9 da câmera ALT");
+            var all = SettingsCatalog.All; Assert.AreEqual(221, all.Count, "196 do Godot + 10 do Unity + 4 da câmera livre do Godot + 3 do microfone (ganho, ganho automático, filtro de graves) + 8 da câmera ALT");
             Assert.AreEqual(all.Count, all.Select(d => d.Id).Distinct().Count(), "ids repetidos");
             foreach (var (id, _) in SettingsCatalog.Categories) Assert.IsTrue(all.Any(d => d.Category == id), "categoria vazia: " + id);
             Assert.IsTrue(all.All(d => SettingsCatalog.Categories.Any(c => c.Id == d.Category)), "categoria desconhecida");

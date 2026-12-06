@@ -32,6 +32,9 @@ namespace LifeVerse.Unity.Avatar
 
         public void Pin(Vector2 screen) { PinnedAt = screen; Pinned = true; enabled = true; }
 
+        /// <summary>The cursor is free again: the magnifier is the system's cursor once more (it was never taken away), so nothing more is drawn.</summary>
+        public void Unpin() { Pinned = false; enabled = false; }
+
         public void Hide()
         {
             if (Showing) UnityEngine.Cursor.SetCursor(null, Vector2.zero, CursorMode.Auto);

@@ -38,7 +38,7 @@ namespace LifeVerse.Unity.UI
             if (!follow.FreeOptions.AllowDetached) follow.SetDetached(false);
             follow.Inspect = new LifeVerse.Shared.Camera.InspectOptions
             {
-                Enabled = store.Bool("camera.alt_inspect"), OrbitOnMove = store.Bool("camera.alt_orbit_on_move"), Sensitivity = store.Float("camera.alt_sensitivity"), ZoomSpeed = store.Float("camera.alt_zoom_speed"),
+                Enabled = store.Bool("camera.alt_inspect"), Sensitivity = store.Float("camera.alt_sensitivity"), ZoomSpeed = store.Float("camera.alt_zoom_speed"),
                 Smoothing = reduceMotion ? 0f : store.Float("camera.alt_smoothing"), MinDistance = store.Float("camera.alt_min_distance"), MaxDistance = store.Float("camera.alt_max_distance"),
                 InvertH = store.Bool("camera.alt_invert_h"), InvertV = store.Bool("camera.alt_invert_v"),
             }.Clamped();

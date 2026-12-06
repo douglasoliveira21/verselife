@@ -515,10 +515,11 @@ Detalhes em [`docs/camera/CAMERA-ALT.md`](../camera/CAMERA-ALT.md).
 
 **O que faz:**
 - Segurar Alt mostra a lupa e acha o ponto sob ela: pessoa (um osso do corpo), objeto (a peça atingida) ou chão.
-- Mover o mouse gira em volta do ponto nos dois sentidos, sem CTRL; a roda aproxima e afasta.
+- Alt + botão esquerdo segurado gira em volta do ponto nos dois sentidos, sem CTRL. Soltar o botão para o giro e a lupa continua. A roda aproxima e afasta.
+- Pedido do dono depois da 0.9.11: mover o mouse só com Alt não gira mais. Feito; autoteste 455 e EditMode 473/475. Pacote 0.9.12 gerado; o autoteste nele passou com 455 verificações ([`docs/camera/PUBLICAR-0.9.12.md`](../camera/PUBLICAR-0.9.12.md)). Falta o dono publicar a 0.9.12, que substitui a 0.9.11.
 - A câmera segue o que se mexe e não atravessa paredes.
 - Soltar Alt deixa a câmera onde está.
-- Há 9 configurações em Câmera livre › Câmera ALT.
+- Há 8 configurações em Câmera livre › Câmera ALT.
 
 **Verificado:**
 - .NET: 35 testes de câmera, 11 novos.
@@ -530,5 +531,5 @@ Detalhes em [`docs/camera/CAMERA-ALT.md`](../camera/CAMERA-ALT.md).
 - Uma pessoa usar com mouse e teclado de verdade.
 - Ver o tamanho da lupa no Windows.
 - Medir o custo numa ilha cheia de objetos.
-- Publicar a 0.9.11 no painel (feito pelo dono). O pacote está pronto em `artifacts/unity-0.9.11/` e passou no autoteste, com 453 verificações. Passos em [`docs/camera/PUBLICAR-0.9.11.md`](../camera/PUBLICAR-0.9.11.md).
+- (Substituída pela 0.9.12.) Publicar a 0.9.11 no painel (feito pelo dono). O pacote está pronto em `artifacts/unity-0.9.11/` e passou no autoteste, com 453 verificações. Passos em [`docs/camera/PUBLICAR-0.9.11.md`](../camera/PUBLICAR-0.9.11.md).
 
