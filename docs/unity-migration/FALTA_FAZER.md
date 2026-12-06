@@ -551,7 +551,7 @@ Detalhes em [`docs/clima/CLIMA.md`](../clima/CLIMA.md).
 
 **Falta:**
 - **Com autorização do dono:** implantar a API. Até lá a produção recusa o clima "Aleatório".
-- **Pacote:** gerar um pacote novo do jogo.
+- **Pacote:** a 0.9.13 já foi gerada e passou no autoteste, com 461 verificações. Falta você publicá-la no painel, seguindo [`docs/clima/PUBLICAR-0.9.13.md`](../clima/PUBLICAR-0.9.13.md).
 - **Jogar numa ilha com chuva:** com duas pessoas, e medir o custo em quadros por segundo.
 - **Dentro de casas:** chove como antes, e os anéis aparecem no chão debaixo delas.
 - **Objetos e avatares:** não ficam molhados.
