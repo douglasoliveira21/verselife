@@ -66,7 +66,7 @@ namespace LifeVerse.Unity.World
             if (Client.Environment != null)
             {
                 Look = Client.Environment.GetComponent<IslandLookService>() ?? Client.Environment.gameObject.AddComponent<IslandLookService>();
-                Look.Environment = Client.Environment; Look.Api = api; Look.Island = islandId;
+                Look.Environment = Client.Environment; Look.Api = api; Look.Island = islandId; Client.Environment.IslandId = islandId;
                 var refresh = Look.RefreshAsync(); while (!refresh.IsCompleted) yield return null;   // the saved hour and weather are there before the first frame of the island
             }
 

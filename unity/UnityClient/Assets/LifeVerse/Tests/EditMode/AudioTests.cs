@@ -27,7 +27,7 @@ namespace LifeVerse.Unity.Tests.EditMode
         public void TheSoundscapeFollowsThePlaceAndTheWeather()
         {
             Assert.Greater(AmbientLevels.Compute(0f, false, 0f, "clear").Ocean, .99f); Assert.Less(AmbientLevels.Compute(300f, false, 0f, "clear").Ocean, .01f); Assert.Greater(AmbientLevels.Compute(300f, true, 0f, "clear").Ocean, .99f, "na água o mar é inteiro");
-            Assert.Greater(AmbientLevels.Compute(300f, false, 30f, "clear").Wind, AmbientLevels.Compute(300f, false, 0f, "clear").Wind, "o vento sobe com a altura"); Assert.Greater(AmbientLevels.Compute(300f, false, 0f, "storm").Wind, AmbientLevels.Compute(300f, false, 0f, "rain").Wind);
+            Assert.Greater(AmbientLevels.Compute(300f, false, 30f, "cloudy").Wind, AmbientLevels.Compute(300f, false, 0f, "cloudy").Wind, "o vento sobe com a altura"); Assert.AreEqual(0f, AmbientLevels.Compute(300f, false, 30f, "clear").Wind, "tempo limpo: sem vento (pedido do dono, 6/12/2026)"); Assert.Greater(AmbientLevels.Compute(300f, false, 0f, "storm").Wind, AmbientLevels.Compute(300f, false, 0f, "rain").Wind);
             Assert.AreEqual(1f, AmbientLevels.Compute(0f, false, 0f, "storm").Rain); Assert.AreEqual(0f, AmbientLevels.Compute(0f, false, 0f, "fog").Rain);
         }
 

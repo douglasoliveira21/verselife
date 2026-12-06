@@ -100,6 +100,63 @@ namespace LifeVerse.Unity.World
             texture.SetPixels32(pixels); texture.Apply(true); return texture;
         }
 
+        /// <summary>
+        /// A raindrop streak (white, the shape in the alpha): thin and bright in the middle, soft at the sides, a rounder head at the bottom and a tail that fades upwards,
+        /// so a stretched particle reads as a falling drop instead of a flat bar. <paramref name="width"/> across, <paramref name="height"/> along the fall.
+        /// </summary>
+        public static Texture2D RainStreak(int width = 32, int height = 128)
+        {
+            var pixels = new Color32[width * height];
+            for (var y = 0; y < height; y++)
+                for (var x = 0; x < width; x++)
+                {
+                    var u = (x + .5f) / width * 2f - 1f; var v = (y + .5f) / height;   // v: 0 at the bottom (the head), 1 at the top (the tail)
+                    var core = Mathf.Exp(-u * u * 5f); var along = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0f, .12f, v)) * Mathf.Pow(1f - v, .8f);
+                    var head = Mathf.Exp(-(u * u * 6f + (v - .1f) * (v - .1f) * 160f)) * .55f;
+                    var a = Mathf.Clamp01(core * along + head);
+                    pixels[y * width + x] = new Color32(255, 255, 255, (byte)(a * 255f));
+                }
+            var texture = new Texture2D(width, height, TextureFormat.RGBA32, true, false) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Trilinear, name = "RainStreak" };
+            texture.SetPixels32(pixels); texture.Apply(true); return texture;
+        }
+
+        /// <summary>The ring a raindrop makes where it lands (white, the shape in the alpha): a thin bright edge with a faint inside, seen from above.</summary>
+        public static Texture2D SplashRing(int size = 64)
+        {
+            var pixels = new Color32[size * size];
+            for (var y = 0; y < size; y++)
+                for (var x = 0; x < size; x++)
+                {
+                    var dx = (x + .5f) / size * 2f - 1f; var dy = (y + .5f) / size * 2f - 1f; var r = Mathf.Sqrt(dx * dx + dy * dy);
+                    var ring = Mathf.Exp(-(r - .78f) * (r - .78f) * 260f); var inner = Mathf.Exp(-(r - .45f) * (r - .45f) * 120f) * .35f; var a = r > 1f ? 0f : Mathf.Clamp01(ring + inner);
+                    pixels[y * size + x] = new Color32(255, 255, 255, (byte)(a * 255f));
+                }
+            var texture = new Texture2D(size, size, TextureFormat.RGBA32, true, false) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Trilinear, name = "SplashRing" };
+            texture.SetPixels32(pixels); texture.Apply(true); return texture;
+        }
+
+        /// <summary>
+        /// Four puddle shapes in the quarters of one picture (2 by 2), the shape in the alpha with a soft rim: irregular blobs, a round one, a long one, one with a bay,
+        /// so the puddles of an island do not all look alike. The colour stays white; the material gives the dark water.
+        /// </summary>
+        public static Texture2D PuddleShapes(int size = 512, int seed = 7)
+        {
+            var noise = Fbm(size, 8, 4, seed); var pixels = new Color32[size * size]; var half = size / 2;
+            for (var y = 0; y < size; y++)
+                for (var x = 0; x < size; x++)
+                {
+                    var q = (x >= half ? 1 : 0) + (y >= half ? 2 : 0); var px = (x % half + .5f) / half * 2f - 1f; var py = (y % half + .5f) / half * 2f - 1f;
+                    var (sx, sy) = q switch { 1 => (1f, 1f), 2 => (1.55f, .75f), 3 => (1.15f, 1f), _ => (1.2f, .9f) };
+                    var d = Mathf.Sqrt(px * px * sx * sx + py * py * sy * sy);
+                    if (q == 3) d += Mathf.Exp(-((px - .45f) * (px - .45f) + (py + .1f) * (py + .1f)) * 9f) * .45f;   // a bay bitten out of one side
+                    var edge = .72f + (noise[y * size + x] - .5f) * (q == 1 ? .18f : .42f);
+                    var a = 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(edge - .14f, edge, d));   // Unity's SmoothStep blends two values: the edge is the InverseLerp
+                    pixels[y * size + x] = new Color32(255, 255, 255, (byte)(Mathf.Clamp01(a) * 255f));
+                }
+            var texture = new Texture2D(size, size, TextureFormat.RGBA32, true, false) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Trilinear, name = "PuddleShapes" };
+            texture.SetPixels32(pixels); texture.Apply(true); return texture;
+        }
+
         /// <summary>A cloud coverage map for the HDRP cloud layer (red = density).</summary>
         public static Texture2D Clouds(int size, int seed)
         {

@@ -346,7 +346,7 @@ namespace LifeVerse.Unity.UI
 
         // ---- Ambiente ----
 
-        public static readonly (string Id, string Text)[] Weathers = { ("clear", "Limpo"), ("cloudy", "Nublado"), ("fog", "Neblina"), ("rain", "Chuva"), ("storm", "Tempestade") };
+        public static readonly (string Id, string Text)[] Weathers = { ("clear", "Limpo"), ("cloudy", "Nublado"), ("fog", "Neblina"), ("rain", "Chuva"), ("storm", "Tempestade"), ("random", "Aleatório (muda a cada 20 min)") };
 
         /// <summary>The look of the island as the API keeps it (hour 0–24, weather, fog and light 0–1, sky colour). Null and a reason when something is out of range.</summary>
         public static string LookJson(string hour, string weather, string fog, string light, string sky, out string problem)

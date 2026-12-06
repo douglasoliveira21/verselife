@@ -1,4 +1,4 @@
-# O que falta na migração para o Unity (passagem de serviço)
+﻿# O que falta na migração para o Unity (passagem de serviço)
 
 Estado em 27/11/2026. A última rodada (defeitos que só aparecem no PostgreSQL, privacidade e sessões, teste longo, avisos de licença, prévia dos anexos e encaixe de janelas) e a troca para o servidor novo vêm nos commits depois do `8516450`. Este é o documento para quem continuar o trabalho, seja pessoa ou IA. Ele junta tudo o que está aberto. Cada item diz onde fica no Godot, onde entraria no Unity, qual API usa e como saber que acabou.
 
@@ -532,4 +532,27 @@ Detalhes em [`docs/camera/CAMERA-ALT.md`](../camera/CAMERA-ALT.md).
 - Ver o tamanho da lupa no Windows.
 - Medir o custo numa ilha cheia de objetos.
 - (Substituída pela 0.9.12.) Publicar a 0.9.11 no painel (feito pelo dono). O pacote está pronto em `artifacts/unity-0.9.11/` e passou no autoteste, com 453 verificações. Passos em [`docs/camera/PUBLICAR-0.9.11.md`](../camera/PUBLICAR-0.9.11.md).
+
+## Tempo das ilhas: chuva, chão molhado, poças, tempo fixo ou aleatório (pedido de 6/12/2026, sem commit)
+
+Detalhes em [`docs/clima/CLIMA.md`](../clima/CLIMA.md).
+
+**O que faz:**
+- **Tempo da ilha:** o dono escolhe um tempo fixo ou "Aleatório", que muda a cada 20 min, igual para todos (`WeatherCycle`).
+- **Chuva:** gotas com forma e luz do céu, vento na tempestade, anéis onde caem e raios com trovão.
+- **Chão molhado:** o chão de qualquer ilha molha e seca. As poças aparecem em chão plano.
+- **Vento:** some no tempo limpo e é só uma brisa no nublado e na neblina.
+
+**Verificado:**
+- .NET: 2915 testes.
+- EditMode: 481 de 483.
+- Autoteste: 461 verificações.
+- Fotos com GPU: `docs/clima/`.
+
+**Falta:**
+- **Com autorização do dono:** implantar a API. Até lá a produção recusa o clima "Aleatório".
+- **Pacote:** gerar um pacote novo do jogo.
+- **Jogar numa ilha com chuva:** com duas pessoas, e medir o custo em quadros por segundo.
+- **Dentro de casas:** chove como antes, e os anéis aparecem no chão debaixo delas.
+- **Objetos e avatares:** não ficam molhados.
 

@@ -9,7 +9,7 @@ namespace LifeVerse.Unity.World
     /// fixed exposure, and the weather's fog. Hour 6 is sunrise, 12 is noon, 18 is sunset; the light is off while the sun is below the horizon (the rules of the Godot
     /// IslandEnvironmentController). Parcel looks (a parcel changing hour, weather or tint) are applied by <see cref="SetParcelLook"/> and fade over three seconds.
     /// </summary>
-    public sealed class IslandEnvironment : MonoBehaviour
+    public sealed partial class IslandEnvironment : MonoBehaviour
     {
         public const float BlendSeconds = 3f;
         /// <summary>The light levels of the Godot client in HDRP units. At the fixed exposure of the world (EV 13.5) a radiance of <see cref="ExposureNits"/> is white (1), so Godot's sun of energy 1.1 is this many lux.</summary>
@@ -92,7 +92,6 @@ namespace LifeVerse.Unity.World
             _cloudMap = new Texture2D(width, height, TextureFormat.RGBA32, true, true) { wrapModeU = TextureWrapMode.Repeat, wrapModeV = TextureWrapMode.Clamp, filterMode = FilterMode.Trilinear, name = "Clouds" };
             _cloudMap.SetPixels32(pixels); _cloudMap.Apply(true); return _cloudMap;
         }
-        private ParticleSystem _rain;
         /// <summary>0 to 1: how much rain falls now (the player can turn weather effects down in the graphics settings).</summary>
         public float RainQuality = 1f;
         private HDShadowSettings _shadowSettings;
@@ -129,7 +128,6 @@ namespace LifeVerse.Unity.World
         }
         /// <summary>The effects applied last (for the checks).</summary>
         public (bool Fog, bool Volumetric, bool Glow, bool Colour, bool AmbientOcclusion, bool Reflections, int Cascades, string ShadowQuality) Effects { get; private set; } = (true, false, true, true, false, false, 4, "high");
-        public float RainAmount { get; private set; }
         public const float SkyNits = ExposureNits;
         private static readonly Color ZenithDay = new Color(.17f, .42f, .84f), HorizonDay = new Color(.74f, .86f, .97f), ZenithNight = new Color(.004f, .01f, .045f), HorizonNight = new Color(.03f, .045f, .1f);
         private static readonly Color FogGrey = new Color(0x9F / 255f, 0xB5 / 255f, 0xC9 / 255f), FogStorm = new Color(0x46 / 255f, 0x50 / 255f, 0x6A / 255f);
@@ -154,7 +152,10 @@ namespace LifeVerse.Unity.World
         /// <summary>The hour and the weather this person chose to see on their own screen (menu Mundo); they win over the island's and the parcel's. Null: as the island says.</summary>
         public float? LocalHour; public string LocalWeather;
         public float HourShown => LocalHour ?? (_lastLook.Hour is { } target && _blend > 0 ? Mathf.Repeat(Hour + ShortestHourDelta(Hour, target) * _blend, 24f) : Hour);
-        public string WeatherShown => LocalWeather ?? (_lastLook.Weather != null && _blend >= .5f ? _lastLook.Weather : Weather);
+        /// <summary>The weather chosen (by this person, the parcel or the island), which may be "random".</summary>
+        public string WeatherChosen => LocalWeather ?? (_lastLook.Weather != null && _blend >= .5f ? _lastLook.Weather : Weather);
+        /// <summary>The weather on the screen now: the one chosen, or, for "random", the one the island's weather cycle has at this moment (<see cref="LifeVerse.Shared.Land.WeatherCycle"/>).</summary>
+        public string WeatherShown => WeatherChosen == LifeVerse.Shared.Land.WeatherCycle.Random ? LifeVerse.Shared.Land.WeatherCycle.At(IslandId, Clock()) : WeatherChosen;
         public float LightShown => Mathf.Lerp(1f, _lastLook.Light ?? 1f, _blend);
         public Light Sun { get { Create(); return _sun; } }
         public Volume Volume => _volume;
@@ -231,26 +232,6 @@ namespace LifeVerse.Unity.World
             _fogPass.customPasses.Add(new FullScreenCustomPass { name = "Weather fog", fullscreenPassMaterial = _fogMaterial, targetColorBuffer = CustomPass.TargetBuffer.Camera, targetDepthBuffer = CustomPass.TargetBuffer.None });
         }
 
-        private void BuildRain()
-        {
-            var rainObject = new GameObject("Rain"); rainObject.transform.SetParent(transform, false); rainObject.transform.rotation = Quaternion.Euler(90f, 0f, 0f); // a box emits along its forward: down
-            _rain = rainObject.AddComponent<ParticleSystem>(); _rain.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
-            var main = _rain.main; main.loop = true; main.playOnAwake = false; main.simulationSpace = ParticleSystemSimulationSpace.World; main.maxParticles = 9000;
-            main.startLifetime = 1.1f; main.startSpeed = new ParticleSystem.MinMaxCurve(28f, 34f); main.startSize = .018f; main.gravityModifier = .15f;   // thin streaks of about 0.6 m, as Godot's
-            var shape = _rain.shape; shape.shapeType = ParticleSystemShapeType.Box; shape.scale = new Vector3(60f, 60f, .5f);
-            var emission = _rain.emission; emission.rateOverTime = 0f;
-            var renderer = _rain.GetComponent<ParticleSystemRenderer>(); renderer.renderMode = ParticleSystemRenderMode.Stretch; renderer.lengthScale = 3f; renderer.velocityScale = .0176f; renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            var material = Resources.Load<Material>("LifeVerse/RainMaterial"); if (material != null) renderer.sharedMaterial = material;
-        }
-
-        private void UpdateRain(string weather)
-        {
-            var amount = (weather == "storm" ? 1f : weather == "rain" ? .6f : 0f) * RainQuality; RainAmount = amount;
-            var emission = _rain.emission; emission.rateOverTime = 5450f * amount;
-            if (amount > 0f && !_rain.isPlaying) _rain.Play(); else if (amount <= 0f && _rain.isPlaying) _rain.Stop(true, ParticleSystemStopBehavior.StopEmitting);
-            if (_camera != null) _rain.transform.position = _camera.transform.position + Vector3.up * 14f;
-        }
-
         private void Update()
         {
             if (DayNightCycle) Hour = Mathf.Repeat(Hour + Time.deltaTime * TimeScale, 24f);
@@ -297,16 +278,17 @@ namespace LifeVerse.Unity.World
             }
             // a tint chosen for the sky (a parcel or the island) colours it by up to 55 % while the look is in force
             var tint = _lastLook.Sky != null && LifeVerse.Shared.Land.ParcelEnvironment.IsColour(_lastLook.Sky) && ColorUtility.TryParseHtmlString(_lastLook.Sky, out var tintColor) ? tintColor.linear : Color.white; var tintAmount = _lastLook.Sky == null ? 0f : .55f * _blend;
-            _cloudAmount = weather switch { "cloudy" => .72f, "rain" => .85f, "storm" => .95f, "fog" => .8f, _ => .5f };
+            var clouds = weather switch { "cloudy" => .72f, "rain" => .85f, "storm" => .95f, "fog" => .8f, _ => .5f }; _cloudAmount = Mathf.Lerp(_cloudAmount, clouds, Mathf.Clamp01(delta * .5f));   // a change of weather greys the sky gradually
             _sky.sunDirection.value = -_sun.transform.forward; _sky.day.value = day; _sky.cloudCover.value = _cloudAmount;
             _sky.fog.value = new Vector4(fogColour.r, fogColour.g, fogColour.b, cover); _sky.tint.value = new Vector4(tint.r, tint.g, tint.b, tintAmount);
             SunDiscVisibility = above * (1f - cover);
-            var ambient = Mathf.Lerp(AmbientNight, AmbientDay, day) * LightShown; _indirect.indirectDiffuseLightingMultiplier.value = ambient;
+            UpdateLightning(weather, delta);
+            var ambient = Mathf.Lerp(AmbientNight, AmbientDay, day) * LightShown + Flash * 1.4f; _indirect.indirectDiffuseLightingMultiplier.value = ambient;
             // what the sea mirrors: the same sky, without its sun
             Color Tinted(Color c) => Color.Lerp(c, new Color(c.r * tint.r * 1.6f, c.g * tint.g * 1.6f, c.b * tint.b * 1.6f), tintAmount);
             var top = Color.Lerp(Tinted(Color.Lerp(ZenithNight.linear, ZenithDay.linear, day)), fogColour, cover); var horizon = Color.Lerp(Tinted(Color.Lerp(HorizonNight.linear, HorizonDay.linear, day)), fogColour, cover);
             Publish(day, sunLux, ambient, top, horizon, fogColour, cover);
-            UpdateRain(weather);
+            UpdateRain(weather, delta, day);
             if (_camera != null)
             {
                 var target = _camera.transform.position.y < _seaLevel ? 1f : 0f;
@@ -330,7 +312,7 @@ namespace LifeVerse.Unity.World
 
         private void OnDestroy()
         {
-            if (_profile != null) Destroy(_profile); if (_underwaterProfile != null) Destroy(_underwaterProfile); if (_cloudMap != null) Destroy(_cloudMap); if (_noiseTexture != null) Destroy(_noiseTexture); if (_fogMaterial != null) Destroy(_fogMaterial);
+            if (_profile != null) Destroy(_profile); if (_underwaterProfile != null) Destroy(_underwaterProfile); if (_cloudMap != null) Destroy(_cloudMap); if (_noiseTexture != null) Destroy(_noiseTexture); if (_fogMaterial != null) Destroy(_fogMaterial); DestroyRain();
         }
     }
 }

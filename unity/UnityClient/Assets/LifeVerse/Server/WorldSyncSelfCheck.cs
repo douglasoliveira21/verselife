@@ -2041,6 +2041,25 @@ namespace LifeVerse.Unity.Server
                 app.Follow.ZoomTarget = null; UnityEngine.InputSystem.InputSystem.RemoveDevice(altMouse); UnityEngine.InputSystem.InputSystem.RemoveDevice(altKeys); foreach (var real in altReal) UnityEngine.InputSystem.InputSystem.EnableDevice(real);
                 altSettings.editorInputBehaviorInPlayMode = altOldEditor; altSettings.backgroundBehavior = altOldBackground; yield return null;
             }
+            {   // the weather (request of 6/12/2026): the rain fades in and leaves wxRings, the ground soaks, puddles form, a storm has lightning and thunder, no wind when it is clear, the random weather
+                var wxSky = app.Client.Environment; var wxOldWeather = wxSky.LocalWeather; var wxOldHour = wxSky.LocalHour; var wxHeard = app.Ambient.Thunders;
+                Expect(wxSky.IslandId != Guid.Empty && wxSky.Ground == app.Client.Terrain, "o tempo conhece a ilha e o chão: " + wxSky.IslandId); _checks++;
+                var wxPreset = app.Settings.GraphicsPreset; var wxPitch = app.Follow.Pitch; app.Settings.GraphicsPreset = 2; LifeVerse.Unity.UI.GraphicsQuality.Apply(app.Settings); app.ApplySettingsToWorld(); app.Follow.Pitch = 6f;   // "Alto", looking along the sea: an earlier step left "Baixo" (thin rain, no fog)
+                wxSky.LocalHour = 13f; wxSky.LocalWeather = "storm"; yield return new WaitForSeconds(LifeVerse.Unity.World.IslandEnvironment.RainFadeSeconds + .5f);
+                var wxRings = wxSky.Splashes; yield return new WaitForSeconds(1f);
+                Expect(wxSky.RainAmount > .3f && wxSky.Splashes - wxRings > 50 && wxSky.Wetness > .1f, "no temporal a chuva cai, os pingos deixam anéis no chão e o chão começa a molhar: chuva " + wxSky.RainAmount.ToString("0.00") + ", anéis " + (wxSky.Splashes - wxRings) + ", molhado " + wxSky.Wetness.ToString("0.00")); _checks++;
+                yield return Snap("weather-rain");   // the rain as the game's own camera sees it, before the soaking and the lightning
+                wxSky.SetWetness(1f); yield return new WaitForSeconds(.3f);
+                Expect(app.Client.Terrain.Wetness > .99f && wxSky.PuddleAmount > .99f && wxSky.Puddles.Shown >= 0, "o chão encharcado fica escuro e brilhante, e as poças aparecem onde é plano (" + wxSky.Puddles.Shown + " perto)"); _checks++;
+                wxSky.Strike(); yield return null; var wxFlash = wxSky.Flash; yield return Snap("weather-storm");
+                yield return new WaitForSeconds(4.5f);
+                Expect(wxFlash > .3f && app.Ambient.Thunders > wxHeard, "o raio clareia (" + wxFlash.ToString("0.00") + ") e o trovão vem depois (" + (app.Ambient.Thunders - wxHeard) + ")"); _checks++;
+                wxSky.LocalWeather = "clear"; yield return new WaitForSeconds(3f);
+                Expect(app.Ambient.Wind < .01f && LifeVerse.Unity.Audio.AmbientLevels.Compute(300f, false, 0f, "fog").Wind < LifeVerse.Unity.Audio.AmbientLevels.Compute(300f, false, 0f, "rain").Wind, "tempo limpo não tem som de vento, e a neblina só uma brisa: vento " + app.Ambient.Wind.ToString("0.000")); _checks++;
+                wxSky.LocalWeather = LifeVerse.Shared.Land.WeatherCycle.Random; yield return null;
+                Expect(wxSky.WeatherShown == LifeVerse.Shared.Land.WeatherCycle.At(wxSky.IslandId, DateTimeOffset.UtcNow), "o tempo aleatório é o do ciclo da ilha: " + wxSky.WeatherShown); _checks++;
+                wxSky.LocalWeather = wxOldWeather; wxSky.LocalHour = wxOldHour; wxSky.SetWetness(0f); app.Follow.Pitch = wxPitch; app.Settings.GraphicsPreset = wxPreset; LifeVerse.Unity.UI.GraphicsQuality.Apply(app.Settings); app.ApplySettingsToWorld(); yield return null;
+            }
             // the look of the Godot client: the menus of the top bar, the icons of the bar, the open state of a button and the name plates
             Expect(app.Hud.MenuTitles.SequenceEqual(new[] { "Eu", "Avatar", "Comunicar", "Mundo", "Construir", "Ajuda", "Desenvolver" }) && LifeVerse.Unity.UI.UiKit.IconOf(UnityEngine.UIElements.UQueryExtensions.Q<UnityEngine.UIElements.Button>(app.Hud.BottomBar, "btn-build")) == "hammer", "os menus do alto e os ícones da barra"); _checks++;
             UnityEngine.UIElements.UQueryExtensions.Q<UnityEngine.UIElements.Button>(app.Hud.BottomBar, "btn-more").Focus(); app.Hud.OpenSheet(); yield return null;

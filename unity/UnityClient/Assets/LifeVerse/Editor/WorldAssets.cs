@@ -21,7 +21,7 @@ namespace LifeVerse.Unity.EditorTools
         {
             Directory.CreateDirectory(Folder);
             var shader = Shader.Find("HDRP/Lit") ?? throw new InvalidOperationException("O shader HDRP/Lit não foi encontrado: o HDRP está instalado e ativo?");
-            BuildTerrain(shader); BuildOcean(); BuildRain(); BuildEffects(); BuildObjects(shader);
+            BuildTerrain(shader); BuildOcean(); BuildRain(); BuildWeather(shader); BuildEffects(); BuildObjects(shader);
             AssetDatabase.SaveAssets(); AssetDatabase.Refresh();
             Debug.Log("[LifeVerse] Materiais do mundo criados em " + Folder);
         }
@@ -30,6 +30,13 @@ namespace LifeVerse.Unity.EditorTools
         public static void BuildSurfacesBatch()
         {
             try { BuildTerrain(Shader.Find("HDRP/Lit")); BuildOcean(); AssetDatabase.SaveAssets(); AssetDatabase.Refresh(); EditorApplication.Exit(0); }
+            catch (Exception exception) { Debug.LogException(exception); EditorApplication.Exit(1); }
+        }
+
+        /// <summary>Only the materials of the rain: the drops, the rings where they land and the puddles.</summary>
+        public static void BuildWeatherBatch()
+        {
+            try { BuildRain(); BuildWeather(Shader.Find("HDRP/Lit")); AssetDatabase.SaveAssets(); AssetDatabase.Refresh(); EditorApplication.Exit(0); }
             catch (Exception exception) { Debug.LogException(exception); EditorApplication.Exit(1); }
         }
 
@@ -107,8 +114,29 @@ namespace LifeVerse.Unity.EditorTools
         {
             var shader = Shader.Find("HDRP/Unlit") ?? throw new InvalidOperationException("O shader HDRP/Unlit não foi encontrado.");
             var material = Fresh("RainMaterial", shader);
-            material.SetColor("_UnlitColor", new Color(.78f, .85f, .96f, .45f)); material.SetFloat("_SurfaceType", 1f); material.SetFloat("_BlendMode", 0f); material.SetFloat("_ZWrite", 0f);
+            material.SetColor("_UnlitColor", new Color(.78f, .85f, .96f, .55f)); material.SetFloat("_SurfaceType", 1f); material.SetFloat("_BlendMode", 0f); material.SetFloat("_ZWrite", 0f);
+            material.SetTexture("_UnlitColorMap", Attach(material, ProceduralTextures.RainStreak(), "RainStreak"));   // a drop with a head and a fading tail, not a flat bar
             HDShaderUtils.ResetMaterialKeywords(material); EditorUtility.SetDirty(material);
+        }
+
+        /// <summary>
+        /// The rest of the rain. RainSplashMaterial: the ring a drop leaves on the ground or on a puddle (unlit, see-through). PuddleMaterial: the water that gathers on flat ground,
+        /// a dark, almost mirror-smooth see-through surface whose shape comes from the alpha of four puddle pictures (IslandEnvironment fades it in as the ground gets wet).
+        /// </summary>
+        private static void BuildWeather(Shader lit)
+        {
+            var unlit = Shader.Find("HDRP/Unlit") ?? throw new InvalidOperationException("O shader HDRP/Unlit não foi encontrado.");
+            var splash = Fresh("RainSplashMaterial", unlit);
+            splash.SetColor("_UnlitColor", new Color(.85f, .9f, .97f, .6f)); splash.SetFloat("_SurfaceType", 1f); splash.SetFloat("_BlendMode", 0f); splash.SetFloat("_ZWrite", 0f); splash.SetFloat("_DoubleSidedEnable", 1f);
+            splash.SetTexture("_UnlitColorMap", Attach(splash, ProceduralTextures.SplashRing(), "SplashRing"));
+            HDShaderUtils.ResetMaterialKeywords(splash); EditorUtility.SetDirty(splash);
+
+            var puddle = Fresh("PuddleMaterial", lit);
+            puddle.SetFloat("_SurfaceType", 1f); puddle.SetFloat("_BlendMode", 0f); puddle.SetFloat("_ZWrite", 0f); puddle.SetFloat("_TransparentZWrite", 0f); puddle.SetFloat("_EnableFogOnTransparent", 1f);
+            puddle.SetFloat("_EnableBlendModePreserveSpecularLighting", 0f);   // the reflection fades with the shape too: with HDRP's default the sky shone over the whole square
+            puddle.SetColor("_BaseColor", new Color(.035f, .045f, .055f, .9f)); puddle.SetFloat("_Metallic", 0f); puddle.SetFloat("_Smoothness", .96f);
+            puddle.SetTexture("_BaseColorMap", Attach(puddle, ProceduralTextures.PuddleShapes(), "PuddleShapes"));
+            HDShaderUtils.ResetMaterialKeywords(puddle); EditorUtility.SetDirty(puddle);
         }
 
         private static void BuildOcean()

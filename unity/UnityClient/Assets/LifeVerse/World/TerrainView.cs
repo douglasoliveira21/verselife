@@ -66,9 +66,31 @@ namespace LifeVerse.Unity.World
 
         private void ApplyMaterial()
         {
-            _material.SetTexture("_BaseColorMap", _albedo); _material.SetColor("_BaseColor", new Color(GroundTone, GroundTone, GroundTone, 1f));
+            _material.SetTexture("_BaseColorMap", _albedo); ApplyWet();
             // the grain of the ground repeats as the Godot layers do (a tile every 5 m)
             _material.SetTexture("_DetailMap", Grain()); var tiles = _map.Cells * _map.CellSize * TilesPerMeter; _material.SetTextureScale("_DetailMap", new Vector2(tiles, tiles)); _material.SetFloat("_DetailAlbedoScale", GrainStrength);
+        }
+
+        /// <summary>How wet the ground looks, 0 (dry) to 1 (soaked): the rain darkens it and makes it shine like wet soil and stone (<see cref="IslandEnvironment"/> sets it).</summary>
+        public float Wetness { get; private set; }
+        /// <summary>The dry ground's shine, and the soaked ground's: smoother, with the reflection of water (2 %) instead of the dull 0.36 % of dry soil.</summary>
+        public const float DrySmoothness = .06f, WetSmoothness = .55f, DrySpecular = .0036f, WetSpecular = .02f, WetDarkening = .62f;
+
+        public void SetWetness(float wetness)
+        {
+            Create(); wetness = Mathf.Clamp01(wetness);
+            if (Mathf.Abs(wetness - Wetness) < .004f && !(wetness == 0f && Wetness > 0f) && !(wetness == 1f && Wetness < 1f)) return;   // the material is changed only when it shows
+            Wetness = wetness; ApplyWet();
+        }
+
+        /// <summary>The colour multiplier of the ground at a wetness (wet soil is about a third darker).</summary>
+        public static float ToneAt(float wetness) => GroundTone * Mathf.Lerp(1f, WetDarkening, Mathf.Clamp01(wetness));
+
+        private void ApplyWet()
+        {
+            var tone = ToneAt(Wetness); _material.SetColor("_BaseColor", new Color(tone, tone, tone, 1f));
+            _material.SetFloat("_Smoothness", Mathf.Lerp(DrySmoothness, WetSmoothness, Wetness * Wetness * (3f - 2f * Wetness)));
+            var specular = Mathf.Lerp(DrySpecular, WetSpecular, Wetness); _material.SetColor("_SpecularColor", new Color(specular, specular, specular, 1f).gamma);
         }
 
         private void RebuildMesh()

@@ -103,7 +103,7 @@ public sealed class IslandEnvironmentTests : IDisposable
     [Fact]
     public async Task SavedLooksCanBeAddedReplacedAndDeleted_WithinLimits()
     {
-        Assert.Equal(6, (await Get(_owner)).Body.GetProperty("builtIn").GetArrayLength());
+        Assert.Equal(7, (await Get(_owner)).Body.GetProperty("builtIn").GetArrayLength());   // with "Tempo que muda" (random weather)
         Assert.Equal(200, (await Preset(_owner, "Meu pôr do sol", "{\"hour\":19,\"sky\":\"#FF8800\"}")).Status);
         var again = (await Preset(_owner, "meu pôr do sol", "{\"hour\":20}")).Body; Assert.Equal(1, again.GetProperty("custom").GetArrayLength()); Assert.Equal(20, again.GetProperty("custom")[0].GetProperty("look").GetProperty("hour").GetInt32());
         Assert.Equal(409, (await Preset(_owner, "Noite", "{}")).Status); // the name of a look of the game

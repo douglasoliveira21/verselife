@@ -543,7 +543,7 @@ namespace LifeVerse.Unity.UI
             var terrain = new GameObject("Terrain").AddComponent<TerrainView>(); terrain.transform.SetParent(_world.transform); terrain.Apply(new TerrainMap());
             var ocean = new GameObject("Ocean").AddComponent<OceanView>(); ocean.transform.SetParent(_world.transform); ocean.Camera = cam;
             var objects = new GameObject("Objects").AddComponent<WorldObjects>(); objects.transform.SetParent(_world.transform); objects.Camera = cam;
-            var environment = new GameObject("Environment").AddComponent<IslandEnvironment>(); environment.transform.SetParent(_world.transform); environment.Initialize(cam, terrain.Map.SeaLevel);
+            var environment = new GameObject("Environment").AddComponent<IslandEnvironment>(); environment.transform.SetParent(_world.transform); environment.Initialize(cam, terrain.Map.SeaLevel); environment.Ground = terrain;
             Client = _world.AddComponent<WorldClient>(); Client.Terrain = terrain; Client.Ocean = ocean; Client.Objects = objects; Client.Environment = environment; Client.Token = Login.User.value.Trim();
             var views = new GameObject("People").AddComponent<PlayerViews>(); views.transform.SetParent(_world.transform); views.Camera = cam; views.Attach(Client);
             var cars = new GameObject("Vehicles").AddComponent<VehicleViews>(); cars.transform.SetParent(_world.transform); cars.Attach(Client);
@@ -575,7 +575,7 @@ namespace LifeVerse.Unity.UI
             Context.OpenAttachments = () => ShowWindow("attachments", () => new AttachmentsWindow(Context, OwnAttachmentsChanged, EditAttachment, () => OwnAttachments));
             Context.DropInWorld = (item, ctrl) => UnityEngine.InputSystem.Mouse.current != null && DropFromInventory(item, ctrl, UnityEngine.InputSystem.Mouse.current.position.ReadValue());
             // sound: the soundscape, what scripts play, the music of the parcel, and proximity voice
-            Ambient = new GameObject("Ambient").AddComponent<AmbientSound>(); Ambient.transform.SetParent(_world.transform);
+            Ambient = new GameObject("Ambient").AddComponent<AmbientSound>(); Ambient.transform.SetParent(_world.transform); var thunderTo = Ambient; environment.Thunder += (seconds, loudness) => { if (thunderTo != null) thunderTo.ThunderIn(seconds, loudness); };
             Texts = new GameObject("ObjectTexts").AddComponent<ObjectTexts>(); Texts.transform.SetParent(_world.transform); Texts.Attach(Client);
             Sounds = new GameObject("WorldSounds").AddComponent<WorldSounds>(); Sounds.transform.SetParent(_world.transform); Sounds.Attach(Client); Sounds.AssetLoader = asset => Client != null && Client.AssetLoader != null ? Client.AssetLoader(asset) : System.Threading.Tasks.Task.FromResult<byte[]>(null);
             AvatarAttachments.Constructions = (package, parent) => Client != null && Client.Objects != null ? Client.Objects.BuildPackage(package, parent) : 0;

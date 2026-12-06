@@ -9,7 +9,8 @@ namespace LifeVerse.Shared.Land;
 /// </summary>
 public sealed record ParcelEnvironment(float? Hour = null, string? Weather = null, float? Fog = null, float? Light = null, string? Sky = null)
 {
-    public static readonly string[] Weathers = ["clear", "cloudy", "rain", "storm", "fog"];
+    /// <summary>The weathers that can be chosen; "random" changes by itself every 20 minutes (<see cref="WeatherCycle"/>).</summary>
+    public static readonly string[] Weathers = ["clear", "cloudy", "rain", "storm", "fog", WeatherCycle.Random];
     public const float MinLight = .2f, MaxLight = 1.6f;
 
     public bool IsEmpty => Hour is null && Weather is null && Fog is null && Light is null && Sky is null;

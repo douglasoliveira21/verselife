@@ -12,7 +12,7 @@ public sealed class AmbientSynth(int mixRate = 22050, int seed = 1)
     private readonly Random _random = new(seed);
     private double _time;
     private float _oceanLow, _oceanLow2, _windLow, _windLow2, _rainLow, _rainPrev, _stepLow, _stepEnvelope, _stepCutoff = .12f, _stepGain;
-    private float _oceanGain, _windGain, _rainGain;
+    private float _oceanGain, _windGain, _rainGain, _thunderLow, _thunderLow2, _thunderEnvelope, _thunderGain, _thunderCrack;
 
     public int MixRate { get; } = mixRate;
 
@@ -22,6 +22,15 @@ public sealed class AmbientSynth(int mixRate = 22050, int seed = 1)
         _stepEnvelope = 1f; _stepGain = Math.Clamp(intensity, 0f, 1f) * .55f;
         _stepCutoff = soft ? .05f : .16f;
     }
+
+    /// <summary>Starts the rumble of a thunder: <paramref name="loudness"/> is 0..1. It cracks at first and rolls away over a few seconds.</summary>
+    public void TriggerThunder(float loudness)
+    {
+        _thunderEnvelope = 1f; _thunderGain = Math.Clamp(loudness, 0f, 1f); _thunderCrack = 1f;
+    }
+
+    /// <summary>True while a thunder is still rolling.</summary>
+    public bool Thundering => _thunderEnvelope > .002f;
 
     public void Fill(Span<float> buffer, AmbientMix mix)
     {
@@ -54,7 +63,17 @@ public sealed class AmbientSynth(int mixRate = 22050, int seed = 1)
             var step = _stepLow * _stepEnvelope * _stepGain * 3f;
             _stepEnvelope *= .9972f;
 
-            var mixed = (surf * .6f + breeze * .5f + drops * .5f) * master + step * master;
+            // Thunder: very low noise, a short brighter crack at first, rolling away (the level swells and sinks slowly as it fades).
+            var thunder = 0f;
+            if (_thunderEnvelope > .002f)
+            {
+                _thunderLow += (white - _thunderLow) * .006f; _thunderLow2 += (_thunderLow - _thunderLow2) * .01f;
+                var roll = .6 + .4 * Math.Sin(_time * 2 * Math.PI * 1.7) * Math.Sin(_time * 2 * Math.PI * .43 + 2.1);
+                thunder = (_thunderLow2 * 22f * (float)roll + _oceanLow * 2.5f * _thunderCrack) * _thunderEnvelope * _thunderGain;
+                _thunderEnvelope *= 1f - 1f / (MixRate * 1.4f); _thunderCrack *= 1f - 1f / (MixRate * .12f);
+            }
+
+            var mixed = (surf * .6f + breeze * .5f + drops * .5f + thunder * .8f) * master + step * master;
             buffer[i] = MathF.Tanh(mixed);
             _time += dt;
         }

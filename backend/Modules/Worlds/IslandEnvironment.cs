@@ -28,6 +28,7 @@ public static class IslandEnvironmentManagement
         new("night", "Noite", "{\"hour\":0,\"weather\":\"clear\",\"light\":.4}"),
         new("fog", "Neblina", "{\"hour\":7,\"weather\":\"fog\",\"fog\":.6,\"light\":.8}"),
         new("storm", "Tempestade", "{\"hour\":15,\"weather\":\"storm\",\"fog\":.3,\"light\":.55}"),
+        new("random", "Tempo que muda", "{\"weather\":\"random\"}"),
         new("default", "Padrão do jogo", "{}"),
     ];
 

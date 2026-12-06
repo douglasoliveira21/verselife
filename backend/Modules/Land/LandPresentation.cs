@@ -13,7 +13,7 @@ namespace LifeVerse.Api.Modules.Land;
 public static class LandPresentation
 {
     public static readonly string[] TeleportModes = ["free", "forced", "disabled"];
-    public static readonly string[] Weathers = ["clear", "cloudy", "rain", "storm", "fog"];
+    public static readonly string[] Weathers = ["clear", "cloudy", "rain", "storm", "fog", "random"];   // "random": the game changes it every 20 minutes, the same for everybody (LifeVerse.Shared.Land.WeatherCycle)
 
     // ---- environment ------------------------------------------------------------------------------------------
 

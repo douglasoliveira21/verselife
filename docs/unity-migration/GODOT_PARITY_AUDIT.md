@@ -1,4 +1,4 @@
-# Levantamento: o que o cliente Godot tem e o cliente Unity não tem
+﻿# Levantamento: o que o cliente Godot tem e o cliente Unity não tem
 
 Feito em 25/11/2026, sobre o commit `a4cf1d7`.
 
@@ -907,4 +907,21 @@ A pedido do dono, a interface do cliente Unity **deixou de imitar a do Godot** e
 - **Pacote 0.9.12:** gira só com Alt + botão esquerdo; o autoteste no pacote passou com 455 verificações ([`docs/camera/PUBLICAR-0.9.12.md`](../camera/PUBLICAR-0.9.12.md)).
 - **Pacote 0.9.11:** gerado do commit `f9ff79b`; o autoteste no pacote passou com 453 verificações. Publicação: [`docs/camera/PUBLICAR-0.9.11.md`](../camera/PUBLICAR-0.9.11.md).
 - **Não verificado:** o uso com mouse e teclado reais. Ver [`docs/camera/CAMERA-ALT.md`](../camera/CAMERA-ALT.md).
+
+## Tempo das ilhas (6/12/2026)
+- **Diferente do Godot, de propósito:**
+  - a chuva tem gotas com forma, anéis no chão e raios com trovão;
+  - o chão molha e forma poças;
+  - na chuva o sol não faz reflexo no chão molhado; a luz dele continua como no Godot;
+  - o vento some no tempo limpo e é mais fraco no nublado e na neblina (pedido do dono).
+- **Novo:** o clima "Aleatório" da ilha (`shared/Land/WeatherCycle.cs`), igual para todos, sem o servidor.
+- **Verificado:**
+  - .NET 2915;
+  - EditMode 481 de 483;
+  - autoteste 461;
+  - fotos em `docs/clima/`.
+- **Não verificado:**
+  - jogo de verdade com duas pessoas;
+  - quadros por segundo;
+  - a API implantada.
 
