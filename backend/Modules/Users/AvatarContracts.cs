@@ -18,7 +18,8 @@ public sealed record SaveAvatarRequest(
     string? BodySettingsJson = null,
     string? FaceSettingsJson = null,
     string? OutfitsJson = null,
-    string? AttachmentsJson = null);
+    string? AttachmentsJson = null,
+    string? SkinSettingsJson = null);
 public sealed record AvatarResponse(
     Guid Id,
     string DisplayName,
@@ -43,7 +44,8 @@ public sealed record AvatarResponse(
     string AnimationOverridesJson = "{}",
     string AnimationFilesJson = "[]",
     IReadOnlyList<string>? LookSkipped = null,
-    string GroupLabel = "");
+    string GroupLabel = "",
+    string SkinSettingsJson = "{}");
 
 public static partial class AvatarCatalog
 {
@@ -67,6 +69,7 @@ public static partial class AvatarCatalog
         ValidateJson(request.FaceSettingsJson, "faceSettingsJson", errors, 8192);
         if (!errors.ContainsKey("bodySettingsJson") && AvatarRules.CheckSettings(request.BodySettingsJson, AvatarRules.BodyRanges) is { } bodyProblem) errors["bodySettingsJson"] = [$"Body settings are not valid ({bodyProblem})."];
         if (!errors.ContainsKey("faceSettingsJson") && AvatarRules.CheckSettings(request.FaceSettingsJson, AvatarRules.FaceRanges) is { } faceProblem) errors["faceSettingsJson"] = [$"Face settings are not valid ({faceProblem})."];
+        if (SkinRules.Check(request.SkinSettingsJson) is { } skinProblem) errors["skinSettingsJson"] = [$"Skin settings are not valid ({skinProblem})."];
         ValidateJson(request.OutfitsJson, "outfitsJson", errors, 32768);
         ValidateJson(request.AttachmentsJson, "attachmentsJson", errors, 32768);
         if (request.CameraSensitivity is < 0.001f or > 0.01f) errors["cameraSensitivity"] = ["Camera sensitivity must be between 0.001 and 0.01."];

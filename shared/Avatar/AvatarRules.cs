@@ -27,13 +27,25 @@ public static class AvatarRules
     public static readonly IReadOnlyDictionary<string, Range> BodyRanges = new Dictionary<string, Range>
     {
         ["height"] = new(.85f, 1.15f), ["shoulder"] = new(.9f, 1.1f), ["torso"] = new(.9f, 1.1f), ["arms"] = new(.85f, 1.15f),
-        ["legs"] = new(.85f, 1.15f), ["head"] = new(.85f, 1.15f), ["hips"] = new(.9f, 1.15f)
+        ["legs"] = new(.85f, 1.15f), ["head"] = new(.85f, 1.15f), ["hips"] = new(.9f, 1.15f),
+        // the controls of "Editar forma" added after the first seven, from 0 to 100 like Second Life (ShapeCatalog says what each one is)
+        ["bodyThickness"] = new(0, 100, 50), ["bodyFat"] = new(0, 100, 0), ["bodyMuscle"] = new(0, 100, 50), ["hover"] = new(0, 100, 50), ["neckLength"] = new(0, 100, 50), ["neckThickness"] = new(0, 100, 50),
+        ["torsoLength"] = new(0, 100, 50), ["shoulderHeight"] = new(0, 100, 50), ["breast"] = new(0, 100, 50), ["belly"] = new(0, 100, 0), ["torsoMuscle"] = new(0, 100, 50), ["loveHandles"] = new(0, 100, 0), ["waist"] = new(0, 100, 50),
+        ["upperArmThickness"] = new(0, 100, 50), ["forearmThickness"] = new(0, 100, 50), ["handSize"] = new(0, 100, 50), ["wristWidth"] = new(0, 100, 50),
+        ["thighThickness"] = new(0, 100, 50), ["legMuscle"] = new(0, 100, 50), ["calfThickness"] = new(0, 100, 50), ["buttSize"] = new(0, 100, 50), ["saddleBags"] = new(0, 100, 0), ["kneeAngle"] = new(0, 100, 50),
+        ["footSize"] = new(0, 100, 50), ["footWidth"] = new(0, 100, 50)
     };
 
     public static readonly IReadOnlyDictionary<string, Range> FaceRanges = new Dictionary<string, Range>
     {
         ["eyeScale"] = new(.8f, 1.2f), ["eyeSpacing"] = new(.85f, 1.15f), ["noseSize"] = new(.8f, 1.2f), ["mouthWidth"] = new(.8f, 1.2f),
-        ["jawWidth"] = new(.9f, 1.1f), ["browHeight"] = new(.9f, 1.1f), ["headWidth"] = new(.9f, 1.1f)
+        ["jawWidth"] = new(.9f, 1.1f), ["browHeight"] = new(.9f, 1.1f), ["headWidth"] = new(.9f, 1.1f),
+        ["headStretch"] = new(0, 100, 50), ["headShape"] = new(0, 100, 50), ["foreheadAngle"] = new(0, 100, 50), ["browSize"] = new(0, 100, 50), ["cheekbones"] = new(0, 100, 50),
+        ["eyeDepth"] = new(0, 100, 50), ["eyeOpening"] = new(0, 100, 50), ["eyeAngle"] = new(0, 100, 50), ["eyeHeight"] = new(0, 100, 50),
+        ["earSize"] = new(0, 100, 50), ["earAngle"] = new(0, 100, 50), ["earTip"] = new(0, 100, 50), ["earHeight"] = new(0, 100, 50),
+        ["noseWidth"] = new(0, 100, 50), ["noseLength"] = new(0, 100, 50), ["noseBridge"] = new(0, 100, 50), ["noseTip"] = new(0, 100, 50), ["noseHeight"] = new(0, 100, 50),
+        ["lipThickness"] = new(0, 100, 50), ["mouthHeight"] = new(0, 100, 50), ["lipPout"] = new(0, 100, 50), ["mouthCorners"] = new(0, 100, 50),
+        ["chinSize"] = new(0, 100, 50), ["chinDepth"] = new(0, 100, 50), ["jawAngle"] = new(0, 100, 50), ["jawShape"] = new(0, 100, 50)
     };
 
     /// <summary>The body a new character starts with: the man of LifeVerse, a full 3D body that comes with the game (so nobody has to download it and everybody sees it).</summary>

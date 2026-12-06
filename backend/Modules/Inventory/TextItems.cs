@@ -91,7 +91,8 @@ public static class TextItems
                     if (root.TryGetProperty(name, out var sliders) && AvatarRules.CheckSettings(sliders.GetRawText(), ranges) is { } problem) return problem;
                 return null;
             case "hair": return root.TryGetProperty("style", out var style) && style.ValueKind == JsonValueKind.String && AvatarRules.HairStyles.Contains(style.GetString()) ? (root.TryGetProperty("color", out _) ? Color() : null) : "invalid_style";
-            case "skin": case "eyes": return Color();
+            case "skin": return Color() ?? (root.TryGetProperty("settings", out var skin) ? (skin.ValueKind == JsonValueKind.Object ? SkinRules.Check(skin.GetRawText()) : "invalid_skin") : null);
+            case "eyes": return Color();
             default: return "invalid_part";
         }
     }

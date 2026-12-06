@@ -78,6 +78,8 @@ public sealed class AvatarAppearance
     public string AttachmentsJson { get; set; } = "[]";
     /// <summary>Which animation plays for which state when it is not the default: { "Walk": "builtin:happy", "Dance": "custom:{file}#{name}" }.</summary>
     public string AnimationOverridesJson { get; set; } = "{}";
+    /// <summary>The skin beyond its colour: gloss and the pictures of each region (<see cref="LifeVerse.Shared.Avatar.SkinRules"/>).</summary>
+    public string SkinSettingsJson { get; set; } = "{}";
     public float CameraSensitivity { get; set; } = 0.003f;
     public bool InvertCameraY { get; set; }
     public DateTimeOffset CreatedAt { get; set; }

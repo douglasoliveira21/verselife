@@ -219,6 +219,7 @@ public static class AvatarAppearanceJson
             customWearablesJson = await AvatarWearables.WornInfoAsync(db, avatar, ct),
             bodyAttachmentsJson = JsonSerializer.Serialize(await AvatarAttachments.WornAsync(db, avatar.Id, ct)),
             animationOverridesJson = avatar.Appearance?.AnimationOverridesJson ?? "{}",
+            skinSettingsJson = avatar.Appearance?.SkinSettingsJson ?? "{}",
             animationFilesJson = await AvatarAnimations.FilesInfoAsync(db, avatar, ct),
             customModelId = customModel?.Id, customModelHash = customModel?.ContentHash, customModelTriangles = customModel?.Triangles ?? 0, customModelScale = customModel?.ScaleToStandard ?? 1f, customModelBonesJson = customModel?.BoneMapJson ?? "{}",
             groupLabel = LifeVerse.Api.Modules.Groups.GroupService.LabelOf(await LifeVerse.Api.Modules.Groups.GroupService.ActiveOfAsync(db, avatar.UserId, ct)),

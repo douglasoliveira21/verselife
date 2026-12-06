@@ -83,7 +83,11 @@ public static class InventoryContextActions
                 break;
             case "animations": Add(InventoryAction.Play, InventoryGroup.Use, true, "Toca a animação num esqueleto, sem sair no mundo."); Add(InventoryAction.StopAnimations, InventoryGroup.Use, true, "Para o gesto ou a animação do seu avatar."); break;
             case "gestures": Add(InventoryAction.Play, InventoryGroup.Use, f.InWorld, f.InWorld ? "Faz o gesto no seu avatar (animações e falas, em ordem)." : "Entre numa ilha primeiro."); Add(InventoryAction.StopAnimations, InventoryGroup.Use, true, "Para o gesto do seu avatar."); Add(InventoryAction.Edit, InventoryGroup.Use, ItemRights.Has(f.OwnerRights, Right.Modify), ItemRights.Has(f.OwnerRights, Right.Modify) ? "Define a palavra do chat (/oi) que faz o gesto." : "Sem o direito de modificar."); break;
-            case "bodyparts": Add(InventoryAction.Wear, InventoryGroup.Use, true, "Aplica esta parte no seu avatar (o resto fica como está)."); break;
+            case "bodyparts":
+                Add(InventoryAction.Wear, InventoryGroup.Use, true, "Aplica esta parte no seu avatar: uma forma salva pelo editor troca a forma inteira; uma pele troca a pele.");
+                var modify = ItemRights.Has(f.OwnerRights, Right.Modify);
+                Add(InventoryAction.Edit, InventoryGroup.Use, f.InWorld, !f.InWorld ? world : modify ? "Abre a forma ou a pele no editor de aparência, diante do espelho; Salvar grava aqui e no avatar." : "Este item não pode ser modificado: o editor abre, e «Salvar como» faz uma cópia sua.");
+                break;
             case "landmarks": Add(InventoryAction.Teleport, InventoryGroup.Use, true, "Leva você ao lugar marcado."); break;
             case "sounds": Add(InventoryAction.Play, InventoryGroup.Use, true, "Toca o som só para você."); break;
             case "scripts": Add(InventoryAction.Edit, InventoryGroup.Use, true, "Abre o script no editor."); break;

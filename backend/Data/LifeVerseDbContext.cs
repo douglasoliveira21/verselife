@@ -201,6 +201,7 @@ public sealed class LifeVerseDbContext(DbContextOptions<LifeVerseDbContext> opti
             b.Property(x => x.OutfitsJson).HasColumnType("jsonb");
             b.Property(x => x.AttachmentsJson).HasColumnType("jsonb");
             b.Property(x => x.AnimationOverridesJson).HasColumnType("jsonb").HasDefaultValue("{}");
+            b.Property(x => x.SkinSettingsJson).HasColumnType("jsonb").HasDefaultValue("{}");
             b.HasIndex(x => x.AvatarId).IsUnique();
             b.HasOne(x => x.Avatar).WithOne(x => x.Appearance).HasForeignKey<AvatarAppearance>(x => x.AvatarId).OnDelete(DeleteBehavior.Cascade);
         });

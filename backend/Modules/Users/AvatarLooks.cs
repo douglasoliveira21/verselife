@@ -16,7 +16,7 @@ public sealed record LookImportRequest(string Code, string? Name);
 /// </summary>
 public sealed record LookSnapshot(string BaseModel, string SkinColor, string HairColor, string HairStyle, string EyeColor, string BeardStyle,
     string BodySettingsJson, string FaceSettingsJson, string OutfitsJson, string AttachmentsJson, IReadOnlyList<EquippedItemRequest> EquippedItems,
-    bool WithBodyAndAnimations = false, Guid? CustomModelId = null, string? AnimationOverridesJson = null, bool WithAttachments = false, IReadOnlyList<LookAttachment>? BodyAttachments = null);
+    bool WithBodyAndAnimations = false, Guid? CustomModelId = null, string? AnimationOverridesJson = null, bool WithAttachments = false, IReadOnlyList<LookAttachment>? BodyAttachments = null, string? SkinSettingsJson = null);
 
 public sealed record LookSummary(Guid Id, string Name, DateTimeOffset UpdatedAt, string? ShareCode, string SkinColor, string HairColor, string HairStyle, IReadOnlyList<EquippedItemRequest> EquippedItems, bool Full = false, bool CustomBody = false, int AnimationOverrides = 0, int BodyAttachments = 0);
 
@@ -73,12 +73,12 @@ public static class AvatarLooks
         var response = UserEndpoints.ToResponse(avatar);
         return new LookSnapshot(response.BaseModel, response.SkinColor, response.HairColor, response.HairStyle, response.EyeColor, response.BeardStyle,
             response.BodySettingsJson, response.FaceSettingsJson, response.OutfitsJson, response.AttachmentsJson, response.EquippedItems,
-            WithBodyAndAnimations: true, CustomModelId: avatar.CustomModelId, AnimationOverridesJson: response.AnimationOverridesJson);
+            WithBodyAndAnimations: true, CustomModelId: avatar.CustomModelId, AnimationOverridesJson: response.AnimationOverridesJson, SkinSettingsJson: response.SkinSettingsJson);
     }
 
     /// <summary>The request that would save a snapshot over an avatar, so the same validation as a normal save applies.</summary>
     public static SaveAvatarRequest ToRequest(Avatar avatar, LookSnapshot look) => new(avatar.DisplayName, look.BaseModel, look.SkinColor, look.HairColor, look.HairStyle,
-        avatar.Appearance?.CameraSensitivity ?? .003f, avatar.Appearance?.InvertCameraY ?? false, look.EquippedItems, look.EyeColor, look.BeardStyle, look.BodySettingsJson, look.FaceSettingsJson, look.OutfitsJson, look.AttachmentsJson);
+        avatar.Appearance?.CameraSensitivity ?? .003f, avatar.Appearance?.InvertCameraY ?? false, look.EquippedItems, look.EyeColor, look.BeardStyle, look.BodySettingsJson, look.FaceSettingsJson, look.OutfitsJson, look.AttachmentsJson, look.SkinSettingsJson);
 
     private static LookSnapshot? Read(string json) { try { return JsonSerializer.Deserialize<LookSnapshot>(json, Options); } catch (JsonException) { return null; } }
 
@@ -132,11 +132,13 @@ public static class AvatarLooks
         var avatar = await AvatarOfAsync(db, user, ct); if (avatar is null) return new LookResult(false, "not_found");
         var look = await db.AvatarLooks.SingleOrDefaultAsync(l => l.Id == id && l.AvatarId == avatar.Id, ct); if (look is null) return new LookResult(false, "not_found");
         if (Read(look.SnapshotJson) is not { } snapshot) return new LookResult(false, "look_invalid");
-        var request = ToRequest(avatar, snapshot);
+        var request = ToRequest(avatar, snapshot); var skippedSkin = false;
         if (AvatarCatalog.Validate(request, await AvatarWearables.ResolverAsync(db, avatar.Id, ct)).Count > 0) return new LookResult(false, "look_invalid");
+        // the pictures of the skin must still be the person's: a picture given away or deleted since leaves the skin plain (reported), not the look refused
+        if (request.SkinSettingsJson is not null && await AvatarSkin.CheckPicturesAsync(db, user, request.SkinSettingsJson, ct) is not null) { request = request with { SkinSettingsJson = SkinRules.Write(SkinRules.Read(request.SkinSettingsJson) with { Regions = new Dictionary<string, SkinLayer>() }) }; skippedSkin = true; }
 
         // the body and the animations come back too, as far as they still exist: what was deleted since is left out and reported, not a reason to refuse the look
-        var skipped = new List<string>(); var previousBody = avatar.CustomModelId; Dictionary<string, string>? overrides = null;
+        var skipped = new List<string>(); if (skippedSkin) skipped.Add("skin_pictures"); var previousBody = avatar.CustomModelId; Dictionary<string, string>? overrides = null;
         if (snapshot.WithBodyAndAnimations)
         {
             Guid? body = null;
@@ -214,7 +216,7 @@ public static class AvatarLooks
         var wanted = CleanName(name) ?? source.Name;
         var free = await FreeNameAsync(db, avatar.Id, wanted, ct); if (free is null) return new LookResult(false, "name_taken");
         // the body and the animation files of the sender are theirs: they do not come in through a code, so the copy leaves the body and animations of whoever puts it on as they are
-        var stripped = snapshot with { WithBodyAndAnimations = false, CustomModelId = null, AnimationOverridesJson = null, WithAttachments = false, BodyAttachments = null }; // the objects of the sender are theirs too
+        var stripped = snapshot with { WithBodyAndAnimations = false, CustomModelId = null, AnimationOverridesJson = null, WithAttachments = false, BodyAttachments = null, SkinSettingsJson = null }; // and so are the pictures of their skin // the objects of the sender are theirs too
         var copy = new AvatarLook { Id = Guid.NewGuid(), AvatarId = avatar.Id, Name = free, SnapshotJson = JsonSerializer.Serialize(stripped, Options), CreatedAt = now, UpdatedAt = now };
         db.AvatarLooks.Add(copy);
         return await SaveAsync(db, ct, Summary(copy));

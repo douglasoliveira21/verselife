@@ -496,6 +496,13 @@ namespace LifeVerse.Api.Data.Migrations
                         .HasColumnType("character varying(9)")
                         .HasColumnName("skin_color");
 
+                    b.Property<string>("SkinSettingsJson")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("jsonb")
+                        .HasDefaultValue("{}")
+                        .HasColumnName("skin_settings_json");
+
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at");

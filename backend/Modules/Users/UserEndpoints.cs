@@ -25,6 +25,7 @@ public static class UserEndpoints
         group.MapAvatarAnimationEndpoints();
         endpoints.MapAnimationDownload();
         endpoints.MapWearableDownload();
+        endpoints.MapSkinPictureDownload();
         endpoints.MapPublic();
         endpoints.MapGet("/api/v1/users/{userId:guid}/profile", PublicProfileAsync).RequireAuthorization().WithTags("Users");
         return endpoints;
@@ -59,6 +60,7 @@ public static class UserEndpoints
         if (avatar is null) return Results.NotFound();
         var errors = AvatarCatalog.Validate(request, await AvatarWearables.ResolverAsync(db, avatar.Id, ct));
         if (errors.Count == 0 && request.EquippedItems.Any(i => AvatarRules.IsCustom(i.ItemKey)) && await AvatarWearables.CheckOutfitAsync(db, avatar, request.EquippedItems, ct) is { Count: > 0 } outfit) errors["equippedItems"] = [.. outfit];
+        if (errors.Count == 0 && await AvatarSkin.CheckPicturesAsync(db, userId, request.SkinSettingsJson, ct) is { } skin) errors["skinSettingsJson"] = [skin];
         if (errors.Count > 0) return Results.ValidationProblem(errors);
         ApplyAvatar(db, avatar, request, timeProvider.GetUtcNow());
         await db.SaveChangesAsync(ct);
@@ -81,6 +83,7 @@ public static class UserEndpoints
         avatar.Appearance.FaceSettingsJson = ValidJsonOrDefault(request.FaceSettingsJson, avatar.Appearance.FaceSettingsJson);
         avatar.Appearance.OutfitsJson = ValidJsonOrDefault(request.OutfitsJson, avatar.Appearance.OutfitsJson);
         avatar.Appearance.AttachmentsJson = ValidJsonOrDefault(request.AttachmentsJson, avatar.Appearance.AttachmentsJson);
+        if (request.SkinSettingsJson is not null) avatar.Appearance.SkinSettingsJson = SkinRules.Write(SkinRules.Read(request.SkinSettingsJson));
         avatar.Appearance.CameraSensitivity = request.CameraSensitivity;
         avatar.Appearance.InvertCameraY = request.InvertCameraY;
         avatar.Appearance.UpdatedAt = now;
@@ -117,7 +120,7 @@ public static class UserEndpoints
             appearance?.FaceSettingsJson ?? "{}", appearance?.OutfitsJson ?? "[]", appearance?.AttachmentsJson ?? "[]",
             appearance?.CameraSensitivity ?? 0.003f, appearance?.InvertCameraY ?? false,
             avatar.EquippedItems.OrderBy(x => x.Slot).Select(x => new EquippedItemRequest(x.Slot, x.ItemKey, x.TintColor)).ToList(),
-            model?.Id, model?.ContentHash, model?.ScaleToStandard ?? 1f, model?.BoneMapJson ?? "{}", wornJson, appearance?.AnimationOverridesJson ?? "{}", animationFilesJson, null, groupLabel);
+            model?.Id, model?.ContentHash, model?.ScaleToStandard ?? 1f, model?.BoneMapJson ?? "{}", wornJson, appearance?.AnimationOverridesJson ?? "{}", animationFilesJson, null, groupLabel, appearance?.SkinSettingsJson ?? "{}");
     }
     private static string ValidJsonOrDefault(string? value, string fallback) => string.IsNullOrWhiteSpace(value) ? fallback : value;
 }
