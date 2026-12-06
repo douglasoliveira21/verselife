@@ -884,3 +884,11 @@ A pedido do dono, a interface do cliente Unity **deixou de imitar a do Godot** e
   - Autoteste do mundo no build: aprovado, 443 verificações em 1280×720; em 1920×1080, com foto do tutorial sobre a ilha (`-lifeverse-doc-shots`).
 - **Não verificado:** jogar com teclado e mouse de verdade com o tutorial aberto. As teclas do jogo continuam valendo por trás dele; ele não bloqueia o andar.
 
+## Scripts Lua: conferência de 6/12/2026
+- **Funcionando nos testes:**
+  - API: 415 testes de Lua e de scripts aprovados.
+  - Ilha: 13 testes de scripts, NPCs, efeitos, HUD e veículos aprovados.
+  - Autoteste no pacote 0.9.10: aprovado, inclusive as verificações de diálogo, HUD, texto, som, mídia, partículas e luzes de script.
+- **No cliente Unity:** cada mensagem de script tem quem a mostre (`ObjectTexts`, `WorldSounds`, `ObjectEffects`, `ScriptWindows`, `LuaEditorRules`).
+- **Documentação:** `docs/LUA_SCRIPTING.md` não fala mais do Godot; diz o que o Unity faz e quais testes valem hoje.
+- **Não verificado:** um script num objeto dentro do jogo, com duas pessoas. Os limites conhecidos estão em `FALTA_FAZER.md` (5.3) e na seção de pendências de `LUA_SCRIPTING.md`.

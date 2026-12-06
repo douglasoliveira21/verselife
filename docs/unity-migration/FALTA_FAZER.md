@@ -437,6 +437,8 @@ Pedido em 8 fases. Estado atual, problemas, os 55 estados, recursos gratuitos e 
   - pontos de tela (HUD) não são desenhados no corpo;
   - a prévia ao vivo (posição, giro, escala e balanço enquanto se digita) foi verificada no autoteste com um chapéu de teste, não com o mouse.
 
+- **Scripts Lua no jogo de verdade (conferido em 6/12/2026):** passam os 415 testes de Lua e de scripts da API, os 13 da ilha e as verificações de script do autoteste no pacote 0.9.10, e cada mensagem que um script manda (`text`, `sound`, `sound_stop`, `media`, `effect`, `script_dialog`, `script_hud`, `script_debug`) tem quem a mostre no cliente Unity. Mas o autoteste entrega essas mensagens ao cliente sem um servidor de ilha de verdade, e ninguém pôs um script num objeto dentro do jogo. Falta: pôr um script com texto, som, partículas, diálogo e HUD num objeto e ver com uma segunda conta por perto.
+
 - **Reencaixe de roupa:** tem teste EditMode com dois esqueletos de proporções diferentes, mas não foi visto com uma roupa de verdade e GPU.
 
 ## 9. Pequenas pendências de comportamento
@@ -453,6 +455,8 @@ Pedido em 8 fases. Estado atual, problemas, os 55 estados, recursos gratuitos e 
 ## 10. Documentos antigos
 
 `MIGRATION_CHECKLIST.md`, `MIGRATION_SMOKE_MAP.md`, `REMAINING_WORK_2026-11-20.md` e `MIGRATION_PROGRESS.md` foram marcados no topo como **históricos**; a primeira parte de `GODOT_PARITY_AUDIT.md` está marcada como o levantamento original. O conteúdo deles não foi reescrito.
+
+`docs/LUA_SCRIPTING.md` foi atualizado em 6/12/2026: física e colisões pelo PhysX do servidor Unity da ilha, partículas e luzes pelo `ParticleSystem` e pela luz do HDRP, e os testes atuais no lugar dos antigos em Godot.
 
 ---
 
