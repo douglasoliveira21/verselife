@@ -11,9 +11,9 @@ namespace LifeVerse.Unity.Avatar
     /// stays out of the ground (pulled in when the terrain is between it and the player, never under it) and looks at the head. First person (V): the eyes of the body, with the
     /// mouse turning the view (the cursor is locked), the shared head bob, steady eyes and a small lean when turning (the same <c>FirstPersonOptions</c> rules as the Godot
     /// client); the eyes go where the animated head is (standing, running, flying or swimming) and the own body is drawn without it. <see cref="Yaw"/> is the heading the camera looks along (Unity degrees about the vertical): walking forward goes that way.
-    /// The build camera, the free camera and the photo camera come later; so does the camera not going through built objects.
+    /// Holding ALT makes it the inspection camera of the Second Life viewer (see <c>FollowCamera.Inspect.cs</c>): it turns around the point under the cursor, comes close to it and follows it when it moves.
     /// </summary>
-    public sealed class FollowCamera : MonoBehaviour
+    public sealed partial class FollowCamera : MonoBehaviour
     {
         public Camera Camera; public TerrainView Terrain;
         public float Yaw, Pitch = DefaultPitch, Distance = 4.6f;
@@ -30,8 +30,10 @@ namespace LifeVerse.Unity.Avatar
         public bool FirstPerson { get; private set; }
         public FirstPersonOptions Options = new FirstPersonOptions();
         public Vector3 Focus { get; private set; }
-        /// <summary>Looking at a point of the world (an object) instead of the person, from this far; cleared by moving or Esc.</summary>
-        public Vector3? ZoomTarget; public float ZoomDistance = 3f;
+        /// <summary>Looking at a point of the world (an object) instead of the person, from this far; cleared by moving or Esc. Setting it from outside stops following a moving thing (see <see cref="FocusAnchor"/>).</summary>
+        public Vector3? ZoomTarget { get => _zoomTarget; set { _zoomTarget = value; _anchor = null; } }
+        public float ZoomDistance = 3f;
+        private Vector3? _zoomTarget;
         public float Roll { get; private set; }
         /// <summary>The choices of the settings (Câmera e visualização): the opening of the lens in each view, how much a wheel tick zooms, the head height and the shoulder offset of the third person view,
         /// how quickly it follows (higher is tighter), whether it is pulled in by the ground, and whether the wheel goes into first person at the closest distance and back out.</summary>
@@ -158,7 +160,8 @@ namespace LifeVerse.Unity.Avatar
             var mouse = Mouse.current; if (mouse == null) return; var keys = Keyboard.current;
             if (keys != null && FreeOptions.AllowDetached && keys.altKey.isPressed && keys.vKey.wasPressedThisFrame) SetDetached(!Detached);
             if (Detached && keys != null && keys.escapeKey.wasPressedThisFrame) SetDetached(false);
-            if (Detached) { DetachedUpdate(mouse, keys); return; }
+            if (Detached) { if (Inspecting) EndInspect(); DetachedUpdate(mouse, keys); return; }
+            if (InspectUpdate(mouse, keys)) return;
             if (mouse.leftButton.wasPressedThisFrame && Camera != null && !(keys != null && (keys.ctrlKey.isPressed || keys.altKey.isPressed || keys.shiftKey.isPressed)))
             {
                 var at = mouse.position.ReadValue();
@@ -198,6 +201,7 @@ namespace LifeVerse.Unity.Avatar
         public void FocusAt(Ray ray)
         {
             var point = PickPoint?.Invoke(ray) ?? ray.GetPoint(10f); var from = Camera != null ? Camera.transform.position : point - Vector3.forward * 5f;
+            if (Camera != null) { _aimFrom = from + Camera.transform.forward * Mathf.Max(.1f, Vector3.Distance(from, point)); _aimTime = 0f; _aimSeconds = .08f + .3f * Inspect.Smoothing; }   // the view turns to the point, no jump
             ZoomTarget = point; ZoomDistance = Mathf.Clamp(Vector3.Distance(from, point), FreeOptions.MinDistance + .3f, FreeOptions.MaxDistance);
             var look = (point - from).normalized; if (look.sqrMagnitude > .0001f) { Yaw = Mathf.Atan2(look.x, look.z) * Mathf.Rad2Deg; Pitch = Mathf.Clamp(-Mathf.Asin(Mathf.Clamp(look.y, -1f, 1f)) * Mathf.Rad2Deg, -80f, 80f); }
         }
@@ -212,7 +216,8 @@ namespace LifeVerse.Unity.Avatar
                 case LifeVerse.Shared.Camera.CameraGesture.Orbit: case LifeVerse.Shared.Camera.CameraGesture.CtrlOrbit: Yaw += dx * Sensitivity; Pitch = Mathf.Clamp(Pitch - dy * Sensitivity * (InvertY ? -1f : 1f), -80f, 80f); break;
                 case LifeVerse.Shared.Camera.CameraGesture.Pan:
                 {
-                    var rotation = Quaternion.Euler(Pitch, Yaw, 0f); var k = ZoomDistance * .0015f; ZoomTarget = ZoomTarget.Value - rotation * Vector3.right * dx * k - rotation * Vector3.up * dy * k; break;
+                    var rotation = Quaternion.Euler(Pitch, Yaw, 0f); var k = ZoomDistance * .0015f; var slid = ZoomTarget.Value - rotation * Vector3.right * dx * k - rotation * Vector3.up * dy * k;
+                    if (_anchor != null) { _zoomTarget = slid; _anchorLocal = _anchor.InverseTransformPoint(slid); } else ZoomTarget = slid; break;
                 }
             }
         }
@@ -255,6 +260,8 @@ namespace LifeVerse.Unity.Avatar
             }
             if (_near >= 0f) { camera.nearClipPlane = _near; _near = -1f; }
             _lowered = snap ? 0f : Mathf.Lerp(_lowered, Crouched ? CrouchLower : 0f, 1f - Mathf.Exp(-8f * dt));
+            if (_zoomTarget.HasValue) { PlaceOrbit(camera, snap, dt); return; }
+            _orbitShown = false;
             Focus = ZoomTarget ?? GameSpace.ToUnity(gamePosition) + Vector3.up * (HeadHeight + HeightOffset - _lowered) + Quaternion.Euler(0f, Yaw, 0f) * Vector3.right * Shoulder; Roll = 0f;
             var back = -(Quaternion.Euler(Pitch, Yaw, 0f) * Vector3.forward); if (Mirror && !ZoomTarget.HasValue) back = new Vector3(-back.x, back.y, -back.z); var distance = ZoomTarget.HasValue ? ZoomDistance : Distance;
             if (Mirror && !ZoomTarget.HasValue && MirrorLook is { } look) { Focus = look; distance = Mathf.Max(.4f, MirrorDistance); }

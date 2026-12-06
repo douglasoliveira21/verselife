@@ -98,7 +98,7 @@ namespace LifeVerse.Unity.UI
             var position = new DropdownField("Passo da posição", AttachmentEditRules.PositionSteps.Select(s => s.Label).ToList(), 0); position.RegisterValueChangedCallback(_ => Model.PositionStep = AttachmentEditRules.PositionSteps[Math.Max(0, position.index)].Step); Body.Add(position);
             var rotation = new DropdownField("Passo da rotação", AttachmentEditRules.RotationSteps.Select(s => s.Label).ToList(), 2); rotation.RegisterValueChangedCallback(_ => Model.RotationStep = AttachmentEditRules.RotationSteps[Math.Max(0, rotation.index)].Step); Body.Add(rotation);
             Body.Add(UiKit.Row(UiKit.Button("Desfazer", () => { Model.Undo(); Show(); }), UiKit.Button("Refazer", () => { Model.Redo(); Show(); }), UiKit.Spacer(), UiKit.Button("Cancelar", Cancel), UiKit.Button("Salvar", Save, "lv-btn-primary")));
-            _status = UiKit.Text("Arraste as setas, os anéis ou as caixas no objeto. Alt arrasta sem passo.", "lv-small", "lv-muted"); _status.style.whiteSpace = WhiteSpace.Normal; Body.Add(_status);
+            _status = UiKit.Text("Arraste as setas, os anéis ou as caixas no objeto. Segure Alt durante o arraste para mover sem passo (Alt antes de clicar é a câmera).", "lv-small", "lv-muted"); _status.style.whiteSpace = WhiteSpace.Normal; Body.Add(_status);
             _gizmo = new Gizmo(this); context.Ui.HudLayer.Add(_gizmo);
             Body.schedule.Execute(Tick).Every(16);
             Closed += () => { if (!_closing) { _closing = true; Revert(); } _gizmo.RemoveFromHierarchy(); var f = _follow(); if (f != null) f.ZoomTarget = null; };
@@ -142,7 +142,7 @@ namespace LifeVerse.Unity.UI
         {
             if (Body.panel == null) return; var holder = _body()?.HolderOf(_target.Id); var camera = _camera(); _gizmo.Build(holder, camera); var mouse = Mouse.current; if (mouse == null || holder == null || camera == null) return;
             var screen = mouse.position.ReadValue(); var panel = new Vector2(screen.x, Screen.height - screen.y) / Mathf.Max(.01f, _c.Ui.Panel.scale);
-            if (mouse.leftButton.wasPressedThisFrame && !UiKit.IsOver(_c.Ui.Root, screen)) { _axis = _gizmo.HandleAt(panel); if (_axis >= 0) { _from = panel; _start = Model.Now.Copy(); } }
+            if (mouse.leftButton.wasPressedThisFrame && !UiKit.IsOver(_c.Ui.Root, screen) && !LifeVerse.Unity.Avatar.FollowCamera.AltCameraActive) { _axis = _gizmo.HandleAt(panel); if (_axis >= 0) { _from = panel; _start = Model.Now.Copy(); } }
             else if (_axis >= 0 && mouse.leftButton.isPressed)
             {
                 var (a, b) = _gizmo.Segment(_axis); var along = b - a; var length = along.magnitude; if (length < 1f) return; var pixels = Vector2.Dot(panel - _from, along / length);

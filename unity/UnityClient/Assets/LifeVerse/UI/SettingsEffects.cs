@@ -36,6 +36,13 @@ namespace LifeVerse.Unity.UI
             follow.LandingMotion = store.Bool("camera.landing_motion") && !reduceMotion; follow.SpeedWidening = !reduceMotion;
             follow.FreeOptions = (follow.FreeOptions with { FocusOnDoubleClick = store.Bool("camera.focus_double_click"), AllowDetached = store.Bool("camera.allow_detached"), DetachedRange = store.Float("camera.detached_range"), DetachedSpeed = store.Float("camera.detached_speed") }).Clamped();
             if (!follow.FreeOptions.AllowDetached) follow.SetDetached(false);
+            follow.Inspect = new LifeVerse.Shared.Camera.InspectOptions
+            {
+                Enabled = store.Bool("camera.alt_inspect"), OrbitOnMove = store.Bool("camera.alt_orbit_on_move"), Sensitivity = store.Float("camera.alt_sensitivity"), ZoomSpeed = store.Float("camera.alt_zoom_speed"),
+                Smoothing = reduceMotion ? 0f : store.Float("camera.alt_smoothing"), MinDistance = store.Float("camera.alt_min_distance"), MaxDistance = store.Float("camera.alt_max_distance"),
+                InvertH = store.Bool("camera.alt_invert_h"), InvertV = store.Bool("camera.alt_invert_v"),
+            }.Clamped();
+            if (!follow.Inspect.Enabled) follow.EndInspect();
             follow.Options = (follow.Options with
             {
                 HeadBob = store.Bool("camera.fp_bob") && !reduceMotion, BobStrength = store.Float("camera.fp_bob_strength"), Sway = store.Bool("camera.fp_sway") && !reduceMotion, SwayStrength = store.Float("camera.fp_sway_strength"),

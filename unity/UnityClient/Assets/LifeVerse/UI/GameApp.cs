@@ -549,6 +549,8 @@ namespace LifeVerse.Unity.UI
             var cars = new GameObject("Vehicles").AddComponent<VehicleViews>(); cars.transform.SetParent(_world.transform); cars.Attach(Client);
             Follow = _world.AddComponent<FollowCamera>(); Follow.Camera = cam; Follow.Terrain = terrain; Follow.Distance = Store.Float("camera.default_distance"); SettingsEffects.Camera(Store, Follow, Settings.ReduceMotion); Player = _world.AddComponent<LocalPlayer>(); Context.PlayGesture = id => Player != null && Player.StartGesture(id); Context.StopGestures = () => Player?.StopGestures(); Context.SayInChat = text => Hud != null && Hud.Chat != null && Hud.Chat.Send != null && Hud.Chat.Send(text); Context.Here = () => _island != Guid.Empty && Player != null ? ((Guid, Vector3)?)(_island, Player.GamePosition) : null;
             Plates = new NamePlates(Ui); Follow.PickPoint = PickPoint; Follow.PickFocus = PickFocus; Follow.OverInterface = point => UiKit.IsOver(Ui.Root, point); Follow.DoubleClicked = ray => WalkToGround(ray);
+            // the ALT camera: what is under the cursor (and what carries it), when the keyboard is the interface's, and the objects made solid around the point looked at
+            Follow.PickTarget = PickTarget; Follow.KeyboardTaken = () => TypingNow() || Hud != null && (Hud.Sheet != null && Hud.Sheet.IsOpen || Hud.Radial.IsOpen); Follow.PrepareSolids = (center, radius) => Client?.Objects != null && Client.Objects.EnsureCameraSolids(center, radius) >= WorldObjects.CameraSolidsPerCall;
             Hud.Chat.Send = SendChatOrGesture;
             // what scripts of objects ask of the person: dialogs, permission requests and panels (the island checks every answer)
             ScriptDialogs = new ScriptDialogs(Ui) { Send = json => { if (Client != null) Client.SendScriptResponse(json); } }; ScriptPanels = new ScriptHud(Ui) { Send = json => { if (Client != null) Client.SendScriptResponse(json); } };
@@ -767,14 +769,14 @@ namespace LifeVerse.Unity.UI
                 if (KeyBindings.Pressed(GameAction.Build)) ToggleBuild();
                 if (KeyBindings.Pressed(GameAction.Terrain)) ToggleTerrain();
                 var editing = (Builder != null && Builder.Active) || (TerrainTools != null && TerrainTools.Active);
-                var cameraGesture = Follow != null && (Follow.Gesture != LifeVerse.Shared.Camera.CameraGesture.None || LifeVerse.Shared.Camera.CameraInputRules.IsCameraGesture(keyboard.ctrlKey.isPressed, keyboard.altKey.isPressed, keyboard.shiftKey.isPressed, Follow.FreeOptions));
+                var cameraGesture = Follow != null && (Follow.Inspecting || Follow.Gesture != LifeVerse.Shared.Camera.CameraGesture.None || LifeVerse.Shared.Camera.CameraInputRules.IsCameraGesture(keyboard.ctrlKey.isPressed, keyboard.altKey.isPressed, keyboard.shiftKey.isPressed, Follow.FreeOptions));
                 if (!editing && !cameraGesture && _holding == Guid.Empty && Time.frameCount != _holdEndFrame && Mouse.current is { } mouse && mouse.leftButton.wasPressedThisFrame && UnityEngine.Cursor.lockState != CursorLockMode.Locked && !UiKit.IsOver(Ui.Root, mouse.position.ReadValue())) ClickWorld(mouse.position.ReadValue());
                 if (Mouse.current is { } right)
                 {
                     // a quick click of the right button (little movement) opens the menu of what is under it; held and dragged, it turns the camera
                     if (right.rightButton.wasPressedThisFrame) { _rightAt = right.position.ReadValue(); _rightTime = Time.unscaledTime; _rightMoved = 0f; }
                     else if (right.rightButton.isPressed) _rightMoved += right.delta.ReadValue().magnitude;
-                    if (right.rightButton.wasReleasedThisFrame && !editing && Time.unscaledTime - _rightTime < .35f && _rightMoved < 8f && UnityEngine.Cursor.lockState != CursorLockMode.Locked && !Hud.Radial.IsOpen && !UiKit.IsOver(Ui.Root, _rightAt)) OpenContextMenu(_rightAt);
+                    if (right.rightButton.wasReleasedThisFrame && !editing && !(Follow != null && Follow.Inspecting) && Time.unscaledTime - _rightTime < .35f && _rightMoved < 8f && UnityEngine.Cursor.lockState != CursorLockMode.Locked && !Hud.Radial.IsOpen && !UiKit.IsOver(Ui.Root, _rightAt)) OpenContextMenu(_rightAt);
                 }
                 if (keyboard.f10Key.wasPressedThisFrame) Hud.ToggleReveal();
                 if (keyboard.f12Key.wasPressedThisFrame) TakePhoto();
@@ -888,6 +890,32 @@ namespace LifeVerse.Unity.UI
             var person = AvatarPick.Pick(ray, People()); var view = person >= 0 ? PeopleViews?.ViewOf(person) : null; if (view != null) Keep(LifeVerse.Unity.World.GameSpace.ToUnity(view.GamePosition) + Vector3.up * 1.4f);
             if (Client?.Objects != null && Client.Objects.Pick(ray, 80f, out _, out var box)) Keep(box.center);
             if (best is { } b && Client?.Terrain != null && Client.Terrain.Raycast(ray) is { } ground && Vector3.Distance(ray.origin, ground) + .5f < Vector3.Distance(ray.origin, b)) return null;   // the ground is in front
+            return best;
+        }
+
+        /// <summary>What the ALT camera looks at under the cursor: the nearest of a person (the bone of the body nearest the ray, so the head, a hand or the chest is followed while the
+        /// body moves), the surface of an object (the part that was hit, so an object that moves or turns carries the point) and the ground.</summary>
+        public InspectTarget? PickTarget(Ray ray)
+        {
+            InspectTarget? best = null; var bestAlong = float.MaxValue;
+            void Keep(Vector3 point, Transform anchor, string kind) { var along = Vector3.Dot(point - ray.origin, ray.direction); if (along > 0f && along < bestAlong) { bestAlong = along; best = new InspectTarget(point, anchor, kind); } }
+            var person = AvatarPick.Pick(ray, People(), 250f); var view = person >= 0 ? PeopleViews?.ViewOf(person) : null;
+            if (view != null) { var bone = NearestBone(view, ray); Keep(bone.position, bone, Client != null && person == Client.SelfPeerId ? "você" : "pessoa"); }
+            if (Client?.Objects != null && Client.Objects.PickSurface(ray, 250f, out var at, out _, out var id, out var part)) Keep(at, part, Client.Objects.StateOf(id)?.PrimitiveType == "mesh" ? "modelo" : "objeto");
+            if (Client?.Terrain != null && Client.Terrain.Raycast(ray) is { } ground) Keep(ground, null, "chão");
+            return best;
+        }
+
+        /// <summary>The part of a body the ray passes closest to (a bone of a skeleton, or a part of the simple body), never the name over the head.</summary>
+        public static Transform NearestBone(AvatarView view, Ray ray)
+        {
+            var best = view.transform; var bestGap = float.MaxValue; var tag = view.NameTag;
+            foreach (var t in view.GetComponentsInChildren<Transform>())
+            {
+                if (t == view.transform || tag != null && t.IsChildOf(tag)) continue;
+                var along = Vector3.Dot(t.position - ray.origin, ray.direction); if (along <= 0f) continue;
+                var gap = Vector3.Distance(ray.origin + ray.direction * along, t.position); if (gap < bestGap) { bestGap = gap; best = t; }
+            }
             return best;
         }
 

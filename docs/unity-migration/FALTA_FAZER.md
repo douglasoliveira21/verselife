@@ -509,3 +509,26 @@ Pedido em 8 fases. Estado atual, problemas, os 55 estados, recursos gratuitos e 
 - **Ajuste fino dos extremos combinados**, pelas fotos (`docs/aparencia/forma-folha.png`).
 - **Fora deste trabalho:** a verificação de interface a 1280×720 (`-lifeverse-ui-shots`) falha na página 0 do tutorial (o conteúdo não cabe no cartão). A 1920×1080 passa.
 
+## Câmera livre com ALT, no estilo Second Life (pedido de 6/12/2026, feito sem commit)
+
+Detalhes em [`docs/camera/CAMERA-ALT.md`](../camera/CAMERA-ALT.md).
+
+**O que faz:**
+- Segurar Alt mostra a lupa e acha o ponto sob ela: pessoa (um osso do corpo), objeto (a peça atingida) ou chão.
+- Mover o mouse gira em volta do ponto nos dois sentidos, sem CTRL; a roda aproxima e afasta.
+- A câmera segue o que se mexe e não atravessa paredes.
+- Soltar Alt deixa a câmera onde está.
+- Há 9 configurações em Câmera livre › Câmera ALT.
+
+**Verificado:**
+- .NET: 35 testes de câmera, 11 novos.
+- EditMode: 471 de 473, 10 testes novos.
+- Autoteste no jogo compilado: 453 verificações, 10 novas.
+- Uma foto com GPU.
+
+**Falta:**
+- Uma pessoa usar com mouse e teclado de verdade.
+- Ver o tamanho da lupa no Windows.
+- Medir o custo numa ilha cheia de objetos.
+- Gerar uma versão nova para publicar.
+

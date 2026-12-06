@@ -1964,6 +1964,62 @@ namespace LifeVerse.Unity.Server
             app.Follow.FocusAt(new Ray(app.Follow.Camera.transform.position, (chest - app.Follow.Camera.transform.position).normalized)); var focus = app.Follow.ZoomTarget; var camFrom = app.Follow.Camera.transform.position; app.Follow.Drag(LifeVerse.Shared.Camera.CameraGesture.Orbit, 300f, 0f);
             Expect(focus.HasValue && Vector3.Distance(focus.Value, chest) < 1.5f, "a câmera livre põe o foco no ponto clicado");
             yield return Until(() => Vector3.Distance(app.Follow.Camera.transform.position, camFrom) > 1f && Mathf.Abs(Vector3.Distance(app.Follow.Camera.transform.position, focus.Value) - app.Follow.ZoomDistance) < 1.5f, "a câmera livre girar em volta do ponto escolhido", 4f); _checks++; app.Follow.ZoomTarget = null;
+            {   // the ALT camera, with a keyboard and a mouse of the test, as a person uses it: hold ALT over something, move the mouse, turn the wheel, let go
+                var altSettings = UnityEngine.InputSystem.InputSystem.settings; var altOldEditor = altSettings.editorInputBehaviorInPlayMode; var altOldBackground = altSettings.backgroundBehavior;
+                altSettings.editorInputBehaviorInPlayMode = UnityEngine.InputSystem.InputSettings.EditorInputBehaviorInPlayMode.AllDeviceInputAlwaysGoesToGameView; altSettings.backgroundBehavior = UnityEngine.InputSystem.InputSettings.BackgroundBehavior.IgnoreFocus;
+                var altMouse = UnityEngine.InputSystem.InputSystem.AddDevice<UnityEngine.InputSystem.Mouse>("lv-alt-mouse"); var altKeys = UnityEngine.InputSystem.InputSystem.AddDevice<UnityEngine.InputSystem.Keyboard>("lv-alt-keyboard");
+                var altReal = UnityEngine.InputSystem.InputSystem.devices.Where(d => (d is UnityEngine.InputSystem.Mouse || d is UnityEngine.InputSystem.Keyboard) && d != altMouse && d != altKeys && d.enabled).ToList(); foreach (var real in altReal) UnityEngine.InputSystem.InputSystem.DisableDevice(real);
+                altMouse.MakeCurrent(); altKeys.MakeCurrent();
+                void AltMouse(Vector2 at, Vector2 delta, float scroll = 0f, bool left = false)
+                {
+                    var st = new UnityEngine.InputSystem.LowLevel.MouseState { position = at, delta = delta, scroll = new Vector2(0f, scroll) }; if (left) st = st.WithButton(UnityEngine.InputSystem.LowLevel.MouseButton.Left);
+                    UnityEngine.InputSystem.InputSystem.QueueStateEvent(altMouse, st);
+                }
+                void AltKeys(params UnityEngine.InputSystem.Key[] keys) => UnityEngine.InputSystem.InputSystem.QueueStateEvent(altKeys, new UnityEngine.InputSystem.LowLevel.KeyboardState(keys));
+                var altCam = app.Follow.Camera; app.Follow.ZoomTarget = null; app.Follow.ResetBehind(app.Player.HeadingDegrees, 4.6f); yield return new WaitForSeconds(.6f);
+                var altMe = app.PeopleViews.ViewOf(app.Client.SelfPeerId); var altFeet = altMe.GamePosition; var altChest = GameSpace.ToUnity(altFeet) + Vector3.up * 1.1f; Vector2 altAt = altCam.WorldToScreenPoint(altChest);
+                AltMouse(altAt, Vector2.zero); yield return null; var altCamBefore = altCam.transform.position; AltKeys(UnityEngine.InputSystem.Key.LeftAlt); yield return null; yield return null; yield return null;
+                Expect(app.Follow.Inspecting && app.Follow.Magnifier != null && app.Follow.Magnifier.Showing && app.Follow.InspectKind == "você" && !app.Follow.ZoomTarget.HasValue && Vector3.Distance(altCam.transform.position, altCamBefore) < .05f,
+                    "segurar Alt sobre o avatar mostra a lupa e acha o avatar, sem mexer a câmera: " + app.Follow.Inspecting + " " + app.Follow.InspectKind); _checks++;
+                for (var i = 0; i < 24; i++) { AltMouse(altAt, new Vector2(18f, 0f)); yield return null; }
+                AltMouse(altAt, Vector2.zero); yield return new WaitForSeconds(.6f); var altFocus = app.Follow.Focus;
+                Expect(app.Follow.InspectCommitted && app.Follow.FocusAnchor != null && Vector3.Distance(altFocus, altChest) < 1f && Vector3.Distance(altCam.transform.position, altCamBefore) > .5f && Mathf.Abs(Vector3.Distance(altCam.transform.position, altFocus) - app.Follow.OrbitDistanceShown) < .05f
+                    && Vector3.Dot(altCam.transform.forward, (altFocus - altCam.transform.position).normalized) > .99f, "mover o mouse com Alt (sem clicar) gira em volta do avatar e olha para ele"); _checks++;
+                Expect(UnityEngine.Cursor.lockState == CursorLockMode.Locked && app.Follow.Magnifier.Pinned && (altMe.GamePosition - altFeet).magnitude < .05f, "o cursor fica parado com a lupa no lugar, e o avatar não se mexe"); _checks++;
+                var altPitch = app.Follow.Pitch; var altDown = app.Follow.InvertY ? 20f : -20f;   // "Inverter o eixo Y" (on from an earlier step) turns it round, as it should
+                for (var i = 0; i < 12; i++) { AltMouse(altAt, new Vector2(0f, altDown)); yield return null; } AltMouse(altAt, Vector2.zero); yield return new WaitForSeconds(.5f);
+                Expect(app.Follow.Pitch > altPitch + 20f && altCam.transform.position.y > altFocus.y && Vector3.Dot(altCam.transform.forward, (app.Follow.Focus - altCam.transform.position).normalized) > .99f, "mover o mouse para baixo olha de cima, sem CTRL (Inverter Y: " + app.Follow.InvertY + "): " + altPitch + " → " + app.Follow.Pitch); _checks++;
+                var altFar = app.Follow.ZoomDistance; AltMouse(altAt, Vector2.zero, 120f); yield return null; AltMouse(altAt, Vector2.zero); yield return null; AltMouse(altAt, Vector2.zero, 120f); yield return null; AltMouse(altAt, Vector2.zero); yield return new WaitForSeconds(.5f);
+                Expect(app.Follow.ZoomDistance < altFar * .9f && Mathf.Abs(Vector3.Distance(altCam.transform.position, app.Follow.Focus) - app.Follow.OrbitDistanceShown) < .05f && (altMe.GamePosition - altFeet).magnitude < .05f, "a roda com Alt aproxima do ponto sem mexer o avatar: " + altFar + " → " + app.Follow.ZoomDistance); _checks++;
+                yield return Snap("alt-camera");
+                yield return new WaitForSeconds(1f);   // the glide of the last turn and the wheel comes to rest first
+                AltKeys(); yield return null; yield return null; var altKept = altCam.transform.position - app.Follow.Focus; yield return new WaitForSeconds(.5f);   // seen from the point: the avatar floats on the waves and the camera follows it
+                Expect(!app.Follow.Inspecting && app.Follow.ZoomTarget.HasValue && Vector3.Distance(altCam.transform.position - app.Follow.Focus, altKept) < .05f && UnityEngine.Cursor.lockState == CursorLockMode.None && !app.Follow.Magnifier.Showing && !LifeVerse.Unity.Avatar.FollowCamera.AltCameraActive,
+                    "soltar Alt deixa a câmera onde está e devolve o cursor: inspecionando " + app.Follow.Inspecting + ", ponto " + app.Follow.ZoomTarget.HasValue + ", andou " + Vector3.Distance(altCam.transform.position - app.Follow.Focus, altKept).ToString("0.000") + " m, cursor " + UnityEngine.Cursor.lockState + ", lupa " + app.Follow.Magnifier.Showing); _checks++;
+                // ALT with another key (a key of the menu) before the mouse moved: the view does not move
+                app.Follow.ZoomTarget = null; yield return new WaitForSeconds(.4f); var altQuiet = altCam.transform.position;
+                AltKeys(UnityEngine.InputSystem.Key.LeftAlt); yield return null; yield return null; AltKeys(UnityEngine.InputSystem.Key.LeftAlt, UnityEngine.InputSystem.Key.LeftShift); yield return null; yield return null;
+                for (var i = 0; i < 10; i++) { AltMouse(altAt, new Vector2(15f, 0f)); yield return null; } AltMouse(altAt, Vector2.zero); AltKeys(); yield return new WaitForSeconds(.3f);
+                Expect(!app.Follow.ZoomTarget.HasValue && !app.Follow.Inspecting && Vector3.Distance(altCam.transform.position, altQuiet) < .3f, "Alt com Shift (tecla de menu) não move a câmera"); _checks++;
+                // typing in the chat: ALT is not the camera's
+                app.Hud.Chat.Focus(); yield return Until(() => app.Hud.Chat.Typing, "o chat receber o foco"); AltKeys(UnityEngine.InputSystem.Key.LeftAlt); yield return null; yield return null;
+                for (var i = 0; i < 8; i++) { AltMouse(altAt, new Vector2(15f, 0f)); yield return null; }
+                Expect(!app.Follow.Inspecting && !app.Follow.ZoomTarget.HasValue, "digitando no chat, Alt não liga a câmera"); _checks++; AltKeys(); AltMouse(altAt, Vector2.zero); yield return null; app.Hud.Chat.Release(); yield return null; yield return null;
+                // building: ALT + click is the camera's, the selection stays as it was
+                var wasBuilding = app.Builder.Active; if (!wasBuilding) app.ToggleBuild(); yield return null; app.Builder.Select(Array.Empty<Guid>()); app.Follow.ZoomTarget = null; yield return new WaitForSeconds(.4f);
+                bool Clear(Vector3 p) { var sp = altCam.WorldToScreenPoint(p); return sp.z > 1f && sp.x > 40f && sp.y > 40f && sp.x < Screen.width - 40f && sp.y < Screen.height - 40f && !LifeVerse.Unity.UI.UiKit.IsOver(app.Ui.Root, sp); }
+                var altObject = app.Client.Objects.Ids.FirstOrDefault(id => app.Client.Objects.ViewOf(id) is { } v && v.GetComponentInChildren<Renderer>() is { } r && Clear(r.bounds.center));
+                Expect(altObject != Guid.Empty, "há um objeto à vista, fora das janelas, para o teste da construção"); _checks++;
+                {
+                    var objCenter = app.Client.Objects.ViewOf(altObject).GetComponentInChildren<Renderer>().bounds.center;
+                    Vector2 objAt = altCam.WorldToScreenPoint(objCenter); AltMouse(objAt, Vector2.zero); yield return null; AltKeys(UnityEngine.InputSystem.Key.LeftAlt); yield return null; yield return null;
+                    var altKind = app.Follow.Inspecting ? app.Follow.InspectKind : "(Alt recusado)"; AltMouse(objAt, Vector2.zero, 0f, true); yield return null; yield return null; AltMouse(objAt, new Vector2(10f, 0f), 0f, true); yield return null; AltMouse(objAt, Vector2.zero); yield return null; AltKeys(); yield return null; yield return null;
+                    Expect(app.Builder.Selection.Count == 0 && app.Follow.ZoomTarget.HasValue && (altKind == "objeto" || altKind == "modelo" || altKind == "pessoa" || altKind == "você"), "construindo, Alt + clique é da câmera e não seleciona: " + altKind + ", " + app.Builder.Selection.Count + " selecionado(s)"); _checks++;
+                }
+                if (!wasBuilding) app.ToggleBuild(); yield return null;
+                app.Follow.ZoomTarget = null; UnityEngine.InputSystem.InputSystem.RemoveDevice(altMouse); UnityEngine.InputSystem.InputSystem.RemoveDevice(altKeys); foreach (var real in altReal) UnityEngine.InputSystem.InputSystem.EnableDevice(real);
+                altSettings.editorInputBehaviorInPlayMode = altOldEditor; altSettings.backgroundBehavior = altOldBackground; yield return null;
+            }
             // the look of the Godot client: the menus of the top bar, the icons of the bar, the open state of a button and the name plates
             Expect(app.Hud.MenuTitles.SequenceEqual(new[] { "Eu", "Avatar", "Comunicar", "Mundo", "Construir", "Ajuda", "Desenvolver" }) && LifeVerse.Unity.UI.UiKit.IconOf(UnityEngine.UIElements.UQueryExtensions.Q<UnityEngine.UIElements.Button>(app.Hud.BottomBar, "btn-build")) == "hammer", "os menus do alto e os ícones da barra"); _checks++;
             UnityEngine.UIElements.UQueryExtensions.Q<UnityEngine.UIElements.Button>(app.Hud.BottomBar, "btn-more").Focus(); app.Hud.OpenSheet(); yield return null;

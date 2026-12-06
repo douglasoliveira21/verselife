@@ -892,3 +892,17 @@ A pedido do dono, a interface do cliente Unity **deixou de imitar a do Godot** e
 - **No cliente Unity:** cada mensagem de script tem quem a mostre (`ObjectTexts`, `WorldSounds`, `ObjectEffects`, `ScriptWindows`, `LuaEditorRules`).
 - **Documentação:** `docs/LUA_SCRIPTING.md` não fala mais do Godot; diz o que o Unity faz e quais testes valem hoje.
 - **Não verificado:** um script num objeto dentro do jogo, com duas pessoas. Os limites conhecidos estão em `FALTA_FAZER.md` (5.3) e na seção de pendências de `LUA_SCRIPTING.md`.
+
+## Câmera ALT no estilo Second Life (6/12/2026)
+- **O que mudou:** a câmera livre herdada do Godot (ALT + clique) passou a ser a câmera de inspeção completa. Segurar Alt mostra a lupa; mover o mouse gira em volta do ponto nos dois sentidos; a roda aproxima pela distância real.
+- **Acompanha o que se mexe:** um osso da pessoa ou a peça do objeto.
+- **Paredes:** uma esfera varrida para a câmera antes delas. Os objetos ganham colliders só perto do ponto.
+- **A órbita** fica sobre a esfera, sem cortar caminho.
+- **Os arrastes do Godot e do Second Life** continuam: ALT, CTRL+ALT e CTRL+ALT+SHIFT com o botão esquerdo.
+- **Verificado:**
+  - EditMode 471 de 473;
+  - autoteste no build 453;
+  - .NET 35 testes de câmera;
+  - foto em `docs/camera/alt-camera.png`.
+- **Não verificado:** o uso com mouse e teclado reais. Ver [`docs/camera/CAMERA-ALT.md`](../camera/CAMERA-ALT.md).
+

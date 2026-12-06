@@ -188,11 +188,15 @@ namespace LifeVerse.Unity.World
         }
 
         /// <summary>The nearest surface of any object a ray meets (Unity space): the point and the side it came from. A mesh that cannot be read counts as its box.</summary>
-        public bool PickSurface(Ray ray, float maxDistance, out Vector3 point, out Vector3 normal)
+        public bool PickSurface(Ray ray, float maxDistance, out Vector3 point, out Vector3 normal) => PickSurface(ray, maxDistance, out point, out normal, out _, out _);
+
+        /// <summary>The same, and which object it is and which of its parts was hit (the ALT camera follows that part when it moves or turns).</summary>
+        public bool PickSurface(Ray ray, float maxDistance, out Vector3 point, out Vector3 normal, out Guid id, out Transform part)
         {
-            point = default; normal = Vector3.up; var best = maxDistance; var found = false;
-            foreach (var entry in _objects.Values)
+            point = default; normal = Vector3.up; var best = maxDistance; var found = false; id = Guid.Empty; part = null;
+            foreach (var pair in _objects)
             {
+                var entry = pair.Value;
                 if (entry.Object == null || entry.Culled || !entry.Object.activeInHierarchy) continue;
                 foreach (var renderer in entry.Renderers)
                 {
@@ -203,7 +207,7 @@ namespace LifeVerse.Unity.World
                     {
                         if (near <= 0f) continue; var at = ray.GetPoint(near); var box = renderer.bounds; var d = at - box.center; var e = box.extents;
                         var x = Mathf.Abs(d.x / Mathf.Max(e.x, 1e-4f)); var y = Mathf.Abs(d.y / Mathf.Max(e.y, 1e-4f)); var z = Mathf.Abs(d.z / Mathf.Max(e.z, 1e-4f));
-                        best = near; point = at; normal = x >= y && x >= z ? new Vector3(Mathf.Sign(d.x), 0f, 0f) : y >= z ? new Vector3(0f, Mathf.Sign(d.y), 0f) : new Vector3(0f, 0f, Mathf.Sign(d.z)); found = true; continue;
+                        best = near; point = at; normal = x >= y && x >= z ? new Vector3(Mathf.Sign(d.x), 0f, 0f) : y >= z ? new Vector3(0f, Mathf.Sign(d.y), 0f) : new Vector3(0f, 0f, Mathf.Sign(d.z)); found = true; id = pair.Key; part = renderer.transform; continue;
                     }
                     // in the mesh's own space the ray keeps its parameter, so the distance found is the one of the world
                     var toLocal = renderer.transform.worldToLocalMatrix; var origin = toLocal.MultiplyPoint3x4(ray.origin); var direction = toLocal.MultiplyVector(ray.direction); var vertices = mesh.vertices;
@@ -214,7 +218,7 @@ namespace LifeVerse.Unity.World
                         {
                             if (!Hit(origin, direction, vertices[triangles[i]], vertices[triangles[i + 1]], vertices[triangles[i + 2]], out var t) || t >= best) continue;
                             var side = toLocal.transpose.MultiplyVector(Vector3.Cross(vertices[triangles[i + 1]] - vertices[triangles[i]], vertices[triangles[i + 2]] - vertices[triangles[i]])).normalized;
-                            best = t; point = ray.GetPoint(t); normal = Vector3.Dot(side, ray.direction) > 0f ? -side : side; found = true;
+                            best = t; point = ray.GetPoint(t); normal = Vector3.Dot(side, ray.direction) > 0f ? -side : side; found = true; id = pair.Key; part = renderer.transform;
                         }
                     }
                 }

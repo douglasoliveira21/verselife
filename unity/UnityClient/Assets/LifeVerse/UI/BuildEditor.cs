@@ -568,8 +568,8 @@ namespace LifeVerse.Unity.UI
             {
                 var screen = mouse.position.ReadValue(); var panel = new Vector2(screen.x, Screen.height - screen.y) / Mathf.Max(.01f, _c.Ui.Panel.scale);
                 AimAt(screen);
-                // while creating, a click with Alt or Ctrl is the camera's
-                if (mouse.leftButton.wasPressedThisFrame && !UiKit.IsOver(_c.Ui.Root, screen) && !typing) { if (Placing == null) Press(screen, panel, keyboard != null && (keyboard.shiftKey.isPressed || keyboard.ctrlKey.isPressed)); else if (keyboard == null || !keyboard.altKey.isPressed && !keyboard.ctrlKey.isPressed) PlaceAt(_camera().ScreenPointToRay(screen)); }
+                // while creating, a click with Alt or Ctrl is the camera's; with the ALT camera holding the mouse no click selects or places (the selection stays as it was)
+                if (mouse.leftButton.wasPressedThisFrame && !UiKit.IsOver(_c.Ui.Root, screen) && !typing && !LifeVerse.Unity.Avatar.FollowCamera.AltCameraActive) { if (Placing == null) Press(screen, panel, keyboard != null && (keyboard.shiftKey.isPressed || keyboard.ctrlKey.isPressed)); else if (keyboard == null || !keyboard.altKey.isPressed && !keyboard.ctrlKey.isPressed) PlaceAt(_camera().ScreenPointToRay(screen)); }
                 else if (_dragAxis >= 0 && mouse.leftButton.isPressed) DragTo(panel, keyboard != null && keyboard.altKey.isPressed);
                 else if (_dragAxis >= 0) EndDrag();
             }
