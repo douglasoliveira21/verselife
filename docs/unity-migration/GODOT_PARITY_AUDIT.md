@@ -137,8 +137,8 @@ O Unity cria, convida, conversa e lista membros. Faltam:
 - **Roupas próprias:** enviar, ver camada e encaixe, vestir (aba "Itens").
 - **Animações próprias:** enviar arquivos e trocar a animação de cada estado (`Animation Override`).
 - **Visuais salvos** com código de compartilhamento ("Looks").
-- **Sliders do corpo e do rosto** completos (Avatar 2.0) e os mesmos sliders num corpo próprio.
-- **Editor dentro do mundo**, com a câmera de frente para o avatar como num espelho.
+- **Sliders do corpo e do rosto** completos (Avatar 2.0) e os mesmos sliders num corpo próprio. **Feito em 5/12/2026, sem commit:** 65 controles nos 10 grupos do Edit Shape, a pele com imagens por região, forma e pele como itens do inventário, a página de compatibilidade e os adaptadores de corpo importado ([relatório](../aparencia/RELATORIO.md)). Falta implantar a API e a migração Phase115.
+- **Editor dentro do mundo**, com a câmera de frente para o avatar como num espelho. **Feito no editor "Aparência" (5/12/2026).**
 - Guarda-roupa que vem com o jogo para o corpo do homem (os arquivos não estão no repositório).
 
 ### 12. Anexos (Godot: `Attachments/`)

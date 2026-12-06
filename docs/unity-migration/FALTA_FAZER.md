@@ -486,3 +486,22 @@ Pedido em 8 fases. Estado atual, problemas, os 55 estados, recursos gratuitos e 
 - Ilhas muito grandes levam mais tempo para ficar completas (10.000 objetos: 28 s, antes 8 s com o jogo travado).
 - Conferir o hash do arquivo em disco uma vez por sessão (G7 da auditoria).
 - Medir com números: girar a câmera rápido, correr, teleportar, câmera livre.
+
+## Aparência no estilo Second Life: forma, pele e compatibilidade (pedido de 5/12/2026)
+
+**Feito em 5/12/2026, sem commit:** [relatório](../aparencia/RELATORIO.md).
+- 65 controles nos 10 grupos do Edit Shape, agindo de verdade no corpo e nas roupas.
+- Pele com cor, brilho e imagem e relevo por região (PNG, JPG e TGA).
+- Forma e pele como itens do inventário.
+- O editor "Aparência", com espelho, desfazer e Salvar como.
+- A página "Compatibilidade do corpo" e os adaptadores de corpo importado (blend shapes por nome).
+- Testes: EditMode 461/463 (2 ignorados), .NET 2897/2951 (54 ignorados, PostgreSQL), autoteste do mundo no jogo compilado 443.
+
+**Falta:**
+- **Com autorização do dono:** aplicar a migração `20261206001953_Phase115AvatarSkin` e implantar a API. Até lá, a produção recusa as chaves novas da forma e o `skinSettingsJson`.
+- **Verificação ao vivo com duas contas:** salvar, reconectar, ver no outro cliente (testes A, B, C, H e I).
+- **Testar um GLB humanoide de terceiros de verdade** (testes D e E). Hoje só há o teste simulado.
+- **Normais:** não são recalculadas com a forma. Em extremos, a luz fica um pouco errada.
+- **Ajuste fino dos extremos combinados**, pelas fotos (`docs/aparencia/forma-folha.png`).
+- **Fora deste trabalho:** a verificação de interface a 1280×720 (`-lifeverse-ui-shots`) falha na página 0 do tutorial (o conteúdo não cabe no cartão). A 1920×1080 passa.
+
