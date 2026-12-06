@@ -904,5 +904,6 @@ A pedido do dono, a interface do cliente Unity **deixou de imitar a do Godot** e
   - autoteste no build 453;
   - .NET 35 testes de câmera;
   - foto em `docs/camera/alt-camera.png`.
+- **Pacote 0.9.11:** gerado do commit `f9ff79b`; o autoteste no pacote passou com 453 verificações. Publicação: [`docs/camera/PUBLICAR-0.9.11.md`](../camera/PUBLICAR-0.9.11.md).
 - **Não verificado:** o uso com mouse e teclado reais. Ver [`docs/camera/CAMERA-ALT.md`](../camera/CAMERA-ALT.md).
 

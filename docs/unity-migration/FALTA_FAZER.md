@@ -509,7 +509,7 @@ Pedido em 8 fases. Estado atual, problemas, os 55 estados, recursos gratuitos e 
 - **Ajuste fino dos extremos combinados**, pelas fotos (`docs/aparencia/forma-folha.png`).
 - **Fora deste trabalho:** a verificação de interface a 1280×720 (`-lifeverse-ui-shots`) falha na página 0 do tutorial (o conteúdo não cabe no cartão). A 1920×1080 passa.
 
-## Câmera livre com ALT, no estilo Second Life (pedido de 6/12/2026, feito sem commit)
+## Câmera livre com ALT, no estilo Second Life (pedido de 6/12/2026, commit `f9ff79b`, pacote 0.9.11)
 
 Detalhes em [`docs/camera/CAMERA-ALT.md`](../camera/CAMERA-ALT.md).
 
@@ -530,5 +530,5 @@ Detalhes em [`docs/camera/CAMERA-ALT.md`](../camera/CAMERA-ALT.md).
 - Uma pessoa usar com mouse e teclado de verdade.
 - Ver o tamanho da lupa no Windows.
 - Medir o custo numa ilha cheia de objetos.
-- Gerar uma versão nova para publicar.
+- Publicar a 0.9.11 no painel (feito pelo dono). O pacote está pronto em `artifacts/unity-0.9.11/` e passou no autoteste, com 453 verificações. Passos em [`docs/camera/PUBLICAR-0.9.11.md`](../camera/PUBLICAR-0.9.11.md).
 
