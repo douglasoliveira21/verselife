@@ -37,6 +37,8 @@ Um serviço (App) para as ilhas:
 
 Deixe a ordem de atualização do serviço em `stop-first`. Se um contêiner antigo nunca for substituído (aconteceu na troca do Godot), apague o serviço e crie outro.
 
+Em 09/12/2026, na troca para o `unity-server-0.9.14`, o Implantar gerou a imagem nova, mas o contêiner antigo continuou rodando, mesmo depois de um restart. Resolveu sem apagar o serviço: **Stop**, depois **Start** (o botão de play; o Implantar sozinho não liga um serviço parado). Para conferir qual servidor está dentro, no console do serviço: `ls -l /opt/lifeverse-server/LifeVerseServer_Data/Managed/LifeVerse.Shared.dll` (o tamanho e a data devem bater com o pacote novo).
+
 ## 4. Passar uma ilha antiga para o Unity
 
 Com a ilha parada, um administrador chama:
