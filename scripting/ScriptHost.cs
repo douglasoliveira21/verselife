@@ -81,6 +81,27 @@ public interface IScriptWorld
     void StopMedia(ScriptDefinition script) { }
     /// <summary>Pushes the body of the object the physics simulation runs (action: impulse, velocity, angular, gravity). False when the object is not a simulated body.</summary>
     bool ApplyPhysics(ScriptDefinition script, string action, Vec3 value) => false;
+    /// <summary>
+    /// Seating: puts an avatar on the object of the script, through the same rules as a click on a seat (the nearest free place, within reach, not flying, swimming or driving).
+    /// Returns null when it sat, else why not: not_here, not_found, occupied, too_far, not_possible, unavailable.
+    /// </summary>
+    string? SitAvatar(ScriptDefinition script, Guid avatarId) => "unavailable";
+    /// <summary>Gets up an avatar seated on the object of the script. False when it is not seated there.</summary>
+    bool StandAvatar(ScriptDefinition script, Guid avatarId) => false;
+    /// <summary>The object an avatar sits on, or null (standing, on the ground, driving, not here).</summary>
+    Guid? SeatOf(Guid avatarId) => null;
+    /// <summary>The controls of the seat of the object (see SeatControls in the shared code): the mode, a key the script takes (null when accepted, else unknown_mode, unknown_key,
+    /// bad_action, unavailable), forgetting the keys, and the mode now.</summary>
+    string? SetSeatControlMode(ScriptDefinition script, string mode) => "unavailable";
+    string? RegisterSeatInput(ScriptDefinition script, string key, string action) => "unavailable";
+    void ClearSeatInputs(ScriptDefinition script) { }
+    string SeatControlModeOf(ScriptDefinition script) => "SEATED_CAMERA";
+    void ClearSeatControls(ScriptDefinition script) { }
+    /// <summary>The HUD the script runs in (null for an object of the world); a change to it ("position", "rotation", "scale", "visible", "interactive", "detach"; null when sent);
+    /// and a request to put the script's own object on its owner's screen (null when asked, else not_owner, not_here, too_many, unavailable).</summary>
+    HudPlacement? HudOf(ScriptDefinition script) => null;
+    string? ChangeHud(ScriptDefinition script, string what, float[]? values, bool? flag) => "unavailable";
+    string? AttachToHud(ScriptDefinition script, Guid avatarId, string point) => "unavailable";
     /// <summary>The name of an avatar on the island, or null.</summary>
     string? AvatarName(Guid avatarId) => null;
     /// <summary>Plays a gesture (wave, dance) on an avatar for some seconds. False when it cannot (unknown gesture, avatar not here).</summary>
@@ -119,7 +140,7 @@ public sealed partial class ScriptHost(IScriptWorld world, ScriptHostOptions? op
         ["timer"] = ["on_timer"], ["chat"] = ["on_chat"], ["message"] = ["on_message", "on_object_message"], ["region_restart"] = ["on_region_restart", "on_region_start"],
         ["reset"] = ["on_reset"], ["destroy"] = ["on_destroy"], ["enable"] = ["on_enable"], ["disable"] = ["on_disable"], ["owner_changed"] = ["on_owner_changed"], ["region_shutdown"] = ["on_region_shutdown"],
         ["interval"] = ["on_interval"], ["delay_complete"] = ["on_delay_complete"], ["link_message"] = ["on_link_message"], ["script_error"] = ["on_script_error"], ["dialog_response"] = ["on_dialog_response"],
-        ["http_response"] = ["on_http_response"], ["payment"] = ["on_payment"], ["payout"] = ["on_payout"], ["payout_failed"] = ["on_payout_failed"], ["media_finished"] = ["on_media_finished"], ["sound_finished"] = ["on_sound_finished"], ["region_changed"] = ["on_region_changed"], ["npc_arrived"] = ["on_npc_arrived"], ["vehicle_arrived"] = ["on_vehicle_arrived"], ["vehicle_enter"] = ["on_vehicle_enter"], ["vehicle_exit"] = ["on_vehicle_exit"], ["purchase"] = ["on_purchase"], ["item_given"] = ["on_item_given"], ["item_give_failed"] = ["on_item_give_failed"], ["parcel_enter"] = ["on_parcel_enter"], ["parcel_leave"] = ["on_parcel_leave"], ["collision_enter"] = ["on_collision_enter", "on_collision"], ["collision_exit"] = ["on_collision_exit"], ["land_collision"] = ["on_land_collision"], ["hud_click"] = ["on_hud_click"], ["hud_input"] = ["on_hud_input"], ["hud_closed"] = ["on_hud_closed"], ["animation_finished"] = ["on_animation_finished"], ["inventory_changed"] = ["on_inventory_changed"], ["item_added"] = ["on_item_added"], ["item_removed"] = ["on_item_removed"], ["payment_failed"] = ["on_payment_failed"], ["permission_granted"] = ["on_permission_granted"], ["permission_denied"] = ["on_permission_denied"]
+        ["http_response"] = ["on_http_response"], ["payment"] = ["on_payment"], ["payout"] = ["on_payout"], ["payout_failed"] = ["on_payout_failed"], ["media_finished"] = ["on_media_finished"], ["sound_finished"] = ["on_sound_finished"], ["region_changed"] = ["on_region_changed"], ["npc_arrived"] = ["on_npc_arrived"], ["vehicle_arrived"] = ["on_vehicle_arrived"], ["vehicle_enter"] = ["on_vehicle_enter"], ["vehicle_exit"] = ["on_vehicle_exit"], ["purchase"] = ["on_purchase"], ["item_given"] = ["on_item_given"], ["item_give_failed"] = ["on_item_give_failed"], ["parcel_enter"] = ["on_parcel_enter"], ["parcel_leave"] = ["on_parcel_leave"], ["collision_enter"] = ["on_collision_enter", "on_collision"], ["collision_exit"] = ["on_collision_exit"], ["land_collision"] = ["on_land_collision"], ["hud_click"] = ["on_hud_click"], ["hud_input"] = ["on_hud_input"], ["hud_closed"] = ["on_hud_closed"], ["animation_finished"] = ["on_animation_finished"], ["sit"] = ["on_sit"], ["stand"] = ["on_stand"], ["seat_input"] = ["on_seat_input"], ["hud_attached"] = ["on_hud_attached", "OnHUDAttached"], ["hud_detached"] = ["on_hud_detached", "OnHUDDetached"], ["hud_clicked"] = ["on_hud_clicked", "OnHUDClicked"], ["hud_position_changed"] = ["on_hud_position_changed", "OnHUDPositionChanged"], ["hud_visibility_changed"] = ["on_hud_visibility_changed", "OnHUDVisibilityChanged"], ["inventory_changed"] = ["on_inventory_changed"], ["item_added"] = ["on_item_added"], ["item_removed"] = ["on_item_removed"], ["payment_failed"] = ["on_payment_failed"], ["permission_granted"] = ["on_permission_granted"], ["permission_denied"] = ["on_permission_denied"]
     };
     /// <summary>The names of every function the host calls when something happens (what a script can define).</summary>
     public static IReadOnlyCollection<string> KnownHandlers { get; } = Handlers.Values.SelectMany(x => x).ToHashSet();
@@ -158,6 +179,7 @@ public sealed partial class ScriptHost(IScriptWorld world, ScriptHostOptions? op
         public Queue<double> LinkMessages { get; } = new();
         public Queue<double> Directs { get; } = new();
         public Queue<double> Pushes { get; } = new();
+        public Queue<double> Seatings { get; } = new();
         public Queue<double> Gives { get; } = new();
         public Queue<double> Prices { get; } = new();
         public HashSet<int> Npcs { get; } = [];
@@ -268,7 +290,7 @@ public sealed partial class ScriptHost(IScriptWorld world, ScriptHostOptions? op
         var lv = new Table(script) { ["object"] = objectApi };
         lv["time"] = DynValue.NewCallback((_, _) => DynValue.NewNumber(world.Now));
         script.Globals["lv"] = lv;
-        InstallExtendedApi(instance); InstallHttpApi(instance); InstallPhysicsApi(instance); InstallEconomyApi(instance); InstallInventoryApi(instance); InstallAvatarApi(instance); InstallHudApi(instance); InstallEffectsApi(instance); InstallLandApi(instance); InstallNpcApi(instance); InstallVehicleApi(instance); InstallMediaApi(instance); InstallObjectAnimationApi(instance);
+        InstallExtendedApi(instance); InstallHttpApi(instance); InstallPhysicsApi(instance); InstallEconomyApi(instance); InstallInventoryApi(instance); InstallAvatarApi(instance); InstallHudApi(instance); InstallEffectsApi(instance); InstallLandApi(instance); InstallNpcApi(instance); InstallVehicleApi(instance); InstallMediaApi(instance); InstallObjectAnimationApi(instance); InstallSeatApi(instance); InstallAttachmentApi(instance);
     }
 
     private void Say(Instance instance, string text)

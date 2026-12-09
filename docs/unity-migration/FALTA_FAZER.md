@@ -255,7 +255,7 @@ Corrigidos em 28/11/2026: os outros veem na hora a roupa, o corpo, a animação 
 - **Animação própria em corpo `human_a`/`human_b`:** nenhum arquivo toca; só nos corpos com esqueleto (`lifeverse_man` ou próprio).
 - **Aterrissar e levantar** só tocam quando a pessoa fica parada em seguida (andar logo depois corta a animação), e só quem tem a versão nova do jogo as vê.
 - **Ver em produção** a troca de roupa e de anexo com duas pessoas numa ilha.
-- **HUD de anexo é só figura:** não recebe clique e o objeto usado não roda scripts.
+- ~~**HUD de anexo é só figura**~~ (resolvido em 8/12/2026, ver [docs/hud/HUD.md](../hud/HUD.md)): a HUD é o objeto 3D de verdade numa câmera ortográfica própria, recebe cliques por peça, roda os scripts do objeto e tem editor, menu e recuperação. **Falta:** implantar a API e a ilha, publicar o pacote e testar com mouse numa sessão real.
 - **Scripts não trocam as animações do jogo:** `avatar.playAnimation` só aceita `wave` e `dance`, com a pessoa parada.
 - **Editor de HUD** (3.18): a API tem `/api/v1/huds`, o cliente Unity não usa.
 
@@ -377,6 +377,36 @@ Pedido em 8 fases. Estado atual, problemas, os 55 estados, recursos gratuitos e 
 - Animação de agachado de costas e de lado; abaixar e levantar do chão; mostrar os assentos no mundo na janela do construtor.
 - Som de vento e rastro no voo rápido; animações próprias de voo.
 - Fases 6 em diante: horário da ilha igual para todos, céu, sol, lua, desempenho, o que resta de rede e validação.
+
+## 5.12. Sentar, levantar e HUDs de objeto (8/12/2026, sem commit)
+
+- **Sentar e levantar** ([docs/sentar/SENTAR.md](../sentar/SENTAR.md)):
+  - o botão Levantar;
+  - a câmera com W A S D sentado;
+  - `avatar.sit`, `avatar.stand` e `avatar.seatedOn`;
+  - os modos de controle do assento (`seat.*`, `on_seat_input`).
+- **HUDs de objeto** ([docs/hud/HUD.md](../hud/HUD.md)):
+  - a camada ortográfica 3D;
+  - o editor com alças e propriedades;
+  - o menu do botão direito;
+  - "Anexar à HUD" no mundo e no inventário;
+  - a API Lua `attachment.*` com os eventos `on_hud_*`;
+  - os scripts da HUD rodando na ilha.
+- **Precisa de autorização:**
+  - implantar a API, que tem as rotas novas `PATCH /api/v1/users/me/avatar/attachments/{id}/hud` e `GET /api/v1/platform/avatars/{id}/hud-scripts`;
+  - implantar o servidor da ilha;
+  - publicar um pacote novo do jogo.
+- **Verificado em 9/12/2026:**
+  - autoteste com GPU: 482 verificações aprovadas, com fotos;
+  - suítes inteiras da ilha (103) e da API (2929), Wire (33) e EditMode (496 de 498).
+- **Corrigido nesta rodada:**
+  - as HUDs não apareciam na imagem: faltavam o culling próprio, o teste de profundidade e o desenho sem luz;
+  - as imagens das peças de construções usadas como anexo não carregavam;
+  - o duplo clique no chão tinha deixado de andar (erro da rodada anterior).
+- **Falta:**
+  - teste com mouse e teclado numa sessão real;
+  - o caminho "Pegar → Anexar à HUD" com a ilha e a API de verdade;
+  - passageiros de veículo.
 
 ## 6. Build, distribuição e CI
 

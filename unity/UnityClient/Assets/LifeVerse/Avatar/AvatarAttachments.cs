@@ -14,6 +14,10 @@ namespace LifeVerse.Unity.Avatar
         public Guid Id, InventoryItemId, AssetId; public string Name = "", Point = "", PointName = ""; public float[] Position = { 0, 0, 0 }, Rotation = { 0, 0, 0 }, Scale = { 1, 1, 1 }; public bool Equipped, CanModify = true; public int Order; public long Revision; public string OriginalPointName; public float Sway;
 
         public bool IsHud => AttachmentPoints.Find(Point)?.IsHud == true;
+        /// <summary>The personal settings of a HUD (shown, locked, opacity, layer, folded, label, clickable).</summary>
+        public HudSettings Hud = HudSettings.Default;
+        public string Label => !string.IsNullOrWhiteSpace(Hud.Label) ? Hud.Label : string.IsNullOrWhiteSpace(Name) ? "HUD" : Name;
+        public AttachmentData Copy() { var c = (AttachmentData)MemberwiseClone(); c.Position = (float[])Position.Clone(); c.Rotation = (float[])Rotation.Clone(); c.Scale = (float[])Scale.Clone(); return c; }
 
         public string Describe() => (string.IsNullOrWhiteSpace(Name) ? "Objeto" : Name) + " · " + PointName + (OriginalPointName != null ? " (o corpo atual não tem " + OriginalPointName + ")" : "") + " · posição " + F(Position[0]) + ", " + F(Position[1]) + ", " + F(Position[2]) + " m · rotação " + F(Rotation[0]) + "°, " + F(Rotation[1]) + "°, " + F(Rotation[2]) + "° · escala " + F(Scale[0]) + ", " + F(Scale[1]) + ", " + F(Scale[2]) + (CanModify ? "" : " · sem direito de modificar");
         private static string F(float v) => v.ToString("0.###", System.Globalization.CultureInfo.GetCultureInfo("pt-BR"));
@@ -28,7 +32,7 @@ namespace LifeVerse.Unity.Avatar
                 {
                     Id = e.GetProperty("id").GetGuid(), InventoryItemId = e.TryGetProperty("inventoryItemId", out var inv) && inv.TryGetGuid(out var invId) ? invId : Guid.Empty, AssetId = e.GetProperty("assetId").GetGuid(), Name = Str("name"), Point = Str("point"), PointName = Str("pointName"),
                     Position = Three("position", 0), Rotation = Three("rotation", 0), Scale = Three("scale", 1), Equipped = e.TryGetProperty("equipped", out var q) && q.ValueKind == JsonValueKind.True, Order = e.TryGetProperty("order", out var o) && o.TryGetInt32(out var order) ? order : 0,
-                    Revision = e.TryGetProperty("revision", out var r) && r.TryGetInt64(out var rev) ? rev : 0, CanModify = !e.TryGetProperty("canModify", out var m) || m.ValueKind != JsonValueKind.False, OriginalPointName = e.TryGetProperty("originalPointName", out var op) && op.ValueKind == JsonValueKind.String ? op.GetString() : null, Sway = e.TryGetProperty("sway", out var sw) && sw.TryGetSingle(out var swayValue) ? swayValue : 0,
+                    Revision = e.TryGetProperty("revision", out var r) && r.TryGetInt64(out var rev) ? rev : 0, CanModify = !e.TryGetProperty("canModify", out var m) || m.ValueKind != JsonValueKind.False, OriginalPointName = e.TryGetProperty("originalPointName", out var op) && op.ValueKind == JsonValueKind.String ? op.GetString() : null, Sway = e.TryGetProperty("sway", out var sw) && sw.TryGetSingle(out var swayValue) ? swayValue : 0, Hud = HudLayout.Read(e),
                 };
             }
             catch (Exception ex) when (ex is KeyNotFoundException || ex is InvalidOperationException || ex is FormatException) { return null; }
@@ -136,6 +140,23 @@ namespace LifeVerse.Unity.Avatar
                 worn.Holder = holder; worn.Content = content; worn.Loading = false; Loaded++; Place(worn); LifeVerse.Unity.World.ModelAnimations.StartFirst(content);
             }
             catch (Exception exception) when (!(exception is OutOfMemoryException)) { worn.Loading = false; Debug.LogWarning("[LifeVerse] anexo " + worn.Data.Name + ": " + exception.Message); }
+        }
+
+        /// <summary>
+        /// Builds what an asset is under a parent, the same way as on the body: a model, a picture as a plate, or the shapes of a construction (one child per part, in the order of the
+        /// construction). Null when it cannot be loaded. Used by the screen's own layer (HUDs), which places and lights the result its own way.
+        /// </summary>
+        public static async Task<(GameObject Content, ContentKind Kind)?> BuildAsync(Guid asset, Transform parent)
+        {
+            if (Loader == null || parent == null) return null;
+            if (!Imports.TryGetValue(asset, out var task)) { task = ImportAsync(asset); Imports[asset] = task; }
+            var import = await task; if (import == null) { Imports.Remove(asset); return null; }
+            if (parent == null) return null;
+            var content = new GameObject("Content"); content.transform.SetParent(parent, false);
+            if (import.Kind == ContentKind.Model) { content.transform.localRotation = Quaternion.Euler(0f, 180f, 0f); if (!await import.Import.InstantiateMainSceneAsync(content.transform)) { Destroy(content); return null; } }
+            else if (Constructions == null || Constructions(import.Package, content.transform) == 0) { Destroy(content); return null; }
+            if (content == null) return null;
+            return (content, import.Kind);
         }
 
         private static async Task<Content> ImportAsync(Guid asset)

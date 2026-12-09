@@ -14,6 +14,8 @@ namespace LifeVerse.IslandServer.Core;
 public sealed partial class IslandServer
 {
     private IslandScripting? _scripting;
+    /// <summary>The scripting of the island, for the tests (null when the island runs none).</summary>
+    public IslandScripting? ScriptingForTests => _scripting;
     private readonly Dictionary<int, (NetworkMotionState State, string Name, double Until)> _scriptGestures = new();
 
     private static AvatarPresence PresenceOf(Player player) => new(player.PeerId, player.AvatarId, player.UserId, player.DisplayName, player.State.X, player.State.Y, player.State.Z);
@@ -45,6 +47,7 @@ public sealed partial class IslandServer
             Despawned = id => { foreach (var target in _players.Values.Where(x => x.Authenticated)) _wire.Send(target.PeerId, new DespawnPlayerMessage(id, false)); },
         };
         scripting.AnimationPlayer = PlayScriptGesture; scripting.AnimationStopper = StopScriptGesture;
+        scripting.Seater = SeatByScript; scripting.Stander = StandByScript; scripting.SeatFinder = SeatOfAvatar; scripting.SittersOf = SittersOf;
         if (_physics is { } physics)
         {
             physics.Contacted = scripting.OnContact;
@@ -69,7 +72,7 @@ public sealed partial class IslandServer
                 try
                 {
                     var flush = ticks % 2 == 0;   // inside the step: the re-read changes the walls and the scripts the simulation is using
-                    await OnStepAsync(async () => { await _scripting!.RefreshAsync(_cts.Token); if (flush) await _scripting!.FlushStateAsync(_cts.Token); }).ConfigureAwait(false);
+                    await OnStepAsync(async () => { await _scripting!.RefreshAsync(_cts.Token); await _scripting!.RefreshHudsAsync(_cts.Token); if (flush) await _scripting!.FlushStateAsync(_cts.Token); }).ConfigureAwait(false);
                 }
                 catch (Exception exception) when (exception is HttpRequestException or JsonException or KeyNotFoundException or InvalidOperationException) { _log.Write("scripts_sync_failed", new { error = exception.Message }); }
             }

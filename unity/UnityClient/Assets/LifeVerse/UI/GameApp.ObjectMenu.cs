@@ -94,6 +94,8 @@ namespace LifeVerse.Unity.UI
                 case ObjectAction.Protect: case ObjectAction.Unprotect: if (NeedBuilder()) Builder.Protect(linkset, action == ObjectAction.Protect); break;
                 case ObjectAction.ReturnToOwner: if (NeedBuilder()) Builder.Return(linkset); break;
                 case ObjectAction.Scripts: new LuaEditorWindow(Context, _island, id).Open(); break;
+                case ObjectAction.AttachHud: AskHudPoint("Anexar à HUD: " + (state.Name.Length > 0 ? state.Name : "objeto"), point => TakeToHud(linkset.Count > 0 ? linkset[0] : id, point), at); break;
+                case ObjectAction.AttachBody: TakeToBody(linkset.Count > 0 ? linkset[0] : id); break;
                 case ObjectAction.RebuildCollision: if (NeedBuilder()) RebuildCollision(state); break;
             }
         }

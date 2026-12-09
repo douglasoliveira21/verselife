@@ -253,6 +253,7 @@ namespace LifeVerse.Unity.UI
             Hud.SetDefaultOrder("chat", "voice", "gestures", "people", "map", "build", "inventory", "photo", "move", "camera", "minimap", "search", "wallet", "notifications");
             Hud.BuyCoinsPressed = () => Hud.Toggle("wallet", () => new WalletHubWindow(Context));
             Hud.BellPressed = () => Hud.Toggle("notifications", () => new NotificationCenterWindow(Context, SetBell));
+            Hud.StandPressed = () => Player?.StandUp();   // "Levantar": however the avatar sat down
             // the choices of the sheet ("Sua varanda")
             Hud.ToolShownAsked = SetToolShown;
             Hud.EdgeAsked = edge => { Settings.ToolbarEdge = edge; Settings.Save(SettingsPath); ApplyInterface(); };
@@ -547,14 +548,14 @@ namespace LifeVerse.Unity.UI
             Client = _world.AddComponent<WorldClient>(); Client.Terrain = terrain; Client.Ocean = ocean; Client.Objects = objects; Client.Environment = environment; Client.Token = Login.User.value.Trim();
             var views = new GameObject("People").AddComponent<PlayerViews>(); views.transform.SetParent(_world.transform); views.Camera = cam; views.Attach(Client);
             var cars = new GameObject("Vehicles").AddComponent<VehicleViews>(); cars.transform.SetParent(_world.transform); cars.Attach(Client);
-            Follow = _world.AddComponent<FollowCamera>(); Follow.Camera = cam; Follow.Terrain = terrain; Follow.Distance = Store.Float("camera.default_distance"); SettingsEffects.Camera(Store, Follow, Settings.ReduceMotion); Player = _world.AddComponent<LocalPlayer>(); Context.PlayGesture = id => Player != null && Player.StartGesture(id); Context.StopGestures = () => Player?.StopGestures(); Context.SayInChat = text => Hud != null && Hud.Chat != null && Hud.Chat.Send != null && Hud.Chat.Send(text); Context.Here = () => _island != Guid.Empty && Player != null ? ((Guid, Vector3)?)(_island, Player.GamePosition) : null;
-            Plates = new NamePlates(Ui); Follow.PickPoint = PickPoint; Follow.PickFocus = PickFocus; Follow.OverInterface = point => UiKit.IsOver(Ui.Root, point); Follow.DoubleClicked = ray => WalkToGround(ray);
+            Follow = _world.AddComponent<FollowCamera>(); Follow.Camera = cam; Follow.Terrain = terrain; Follow.Distance = Store.Float("camera.default_distance"); SettingsEffects.Camera(Store, Follow, Settings.ReduceMotion); Player = _world.AddComponent<LocalPlayer>(); var seated = Player; Player.Seating.Changed += _ => Hud?.Stand.Show(seated != null ? seated.Seating : null); Hud?.Stand.Show(Player.Seating); Context.PlayGesture = id => Player != null && Player.StartGesture(id); Context.StopGestures = () => Player?.StopGestures(); Context.SayInChat = text => Hud != null && Hud.Chat != null && Hud.Chat.Send != null && Hud.Chat.Send(text); Context.Here = () => _island != Guid.Empty && Player != null ? ((Guid, Vector3)?)(_island, Player.GamePosition) : null;
+            Plates = new NamePlates(Ui); Follow.PickPoint = PickPoint; Follow.PickFocus = PickFocus; Follow.OverInterface = point => UiKit.IsOver(Ui.Root, point) || HudAt(point, true) != null; Follow.DoubleClicked = ray => WalkToGround(ray);   // over the interface, then the HUDs, then the world
             // the ALT camera: what is under the cursor (and what carries it), when the keyboard is the interface's, and the objects made solid around the point looked at
             Follow.PickTarget = PickTarget; Follow.KeyboardTaken = () => TypingNow() || Hud != null && (Hud.Sheet != null && Hud.Sheet.IsOpen || Hud.Radial.IsOpen); Follow.PrepareSolids = (center, radius) => Client?.Objects != null && Client.Objects.EnsureCameraSolids(center, radius) >= WorldObjects.CameraSolidsPerCall;
             Hud.Chat.Send = SendChatOrGesture;
             // what scripts of objects ask of the person: dialogs, permission requests and panels (the island checks every answer)
             ScriptDialogs = new ScriptDialogs(Ui) { Send = json => { if (Client != null) Client.SendScriptResponse(json); } }; ScriptPanels = new ScriptHud(Ui) { Send = json => { if (Client != null) Client.SendScriptResponse(json); } };
-            Client.ScriptOperation += json => { ScriptDialogs.OnOperation(json); ScriptPanels.OnOperation(json); Context.RaiseIslandScript(json); };
+            Client.ScriptOperation += json => { if (Player != null && Player.OnSeatControls(json)) return; if (OnHudOperation(json)) return; ScriptDialogs.OnOperation(json); ScriptPanels.OnOperation(json); Context.RaiseIslandScript(json); };
             Client.SeatRejected += code => Notices.Show(SeatRefusal(code), NoticeKind.Info);
             Context.SendToIsland = json => Client != null && Client.Connected && Client.SendScriptResponse(json);
             Builder = new BuildEditor(Context, () => Client, () => Follow != null ? Follow.Camera : null, () => Player != null ? Player.GamePosition : Vector3.zero, () => Client != null ? Client.Terrain : null);
@@ -565,12 +566,14 @@ namespace LifeVerse.Unity.UI
                 Client.Objects.Pinned = () => Builder != null ? Builder.Selection : (IReadOnlyList<Guid>)Array.Empty<Guid>();
                 Client.Objects.Focus = () => Player != null && Player.Spawned ? LifeVerse.Unity.World.GameSpace.ToUnity(Player.GamePosition.x + Player.State.VelocityX * 1.5f, Player.GamePosition.y, Player.GamePosition.z + Player.State.VelocityZ * 1.5f) : (Follow != null && Follow.Camera != null ? Follow.Camera.transform.position : Vector3.zero);
             }
+            Builder.InventoryReceived += WearTaken;   // "Anexar à HUD" / "Anexar ao avatar" on an object of the world: the item that arrives is worn
             Builder.InventoryReceived += (_, __) => { if (Hud.WindowOf("inventory") is SectionWindow inventory) inventory.Show(inventory.Section); };   // "Pegar" / "Pegar cópia": the open inventory shows the new item
             // the menu of the right button of the inventory: put an item where the camera looks, paint the chosen object, wear on the body
             Context.PlaceItem = item => DropFromInventory(item, false, new Vector2(Screen.width / 2f, Screen.height * .42f));
             Context.ObjectChosen = () => Builder != null && Builder.Selection.Count > 0;
             Context.ApplyTexture = item => Builder != null && Builder.Selection.Count > 0 && Builder.Edit(Builder.Selection.ToList(), s => s.MaterialJson = InventoryDrop.WithTexture(s.MaterialJson, item.AssetId), "textura " + item.Name);
             Context.AttachmentsChanged = OwnAttachmentsChanged;
+            Context.AttachToHud = (item, name) => AskHudPoint("Anexar à HUD: " + (string.IsNullOrWhiteSpace(name) ? "item" : name), point => WearItem(item, name, point));
             Context.OpenAppearance = item => OpenAppearance("corpo", item);
             Context.OpenAttachments = () => ShowWindow("attachments", () => new AttachmentsWindow(Context, OwnAttachmentsChanged, EditAttachment, () => OwnAttachments));
             Context.DropInWorld = (item, ctrl) => UnityEngine.InputSystem.Mouse.current != null && DropFromInventory(item, ctrl, UnityEngine.InputSystem.Mouse.current.position.ReadValue());
@@ -674,7 +677,7 @@ namespace LifeVerse.Unity.UI
         /// <summary>The cameras of the first scene put away while the world is open (back when it closes).</summary>
         private readonly List<GameObject> _sceneCameras = new List<GameObject>();
 
-        private void TearDownWorld() { foreach (var other in _sceneCameras) if (other != null) other.SetActive(true); _sceneCameras.Clear(); AvatarView.Viewer = null; Plates?.Clear(); Plates = null; if (Follow != null && _island != Guid.Empty) Settings.IslandYaw[_island.ToString("N")] = Follow.Yaw; Effects = null; Texts = null; HudWorn?.Clear(); HudWorn = null; Ambient = null; Sounds = null; ParcelMusic = null; Voice = null; Hearing = null; _buildTool?.Close(); _buildTool = null; _chatFolded = false; Builder?.SetActive(false); TerrainTools?.SetActive(false); Builder = null; TerrainTools = null; ScriptDialogs?.Clear(); ScriptPanels?.Clear(); if (_world != null) Destroy(_world); _world = null; Client = null; Player = null; Follow = null; }
+        private void TearDownWorld() { foreach (var other in _sceneCameras) if (other != null) other.SetActive(true); _sceneCameras.Clear(); AvatarView.Viewer = null; Plates?.Clear(); Plates = null; if (Follow != null && _island != Guid.Empty) Settings.IslandYaw[_island.ToString("N")] = Follow.Yaw; Effects = null; Texts = null; HudWorn?.Clear(); HudWorn = null; Ambient = null; Sounds = null; ParcelMusic = null; Voice = null; Hearing = null; _buildTool?.Close(); _buildTool = null; _chatFolded = false; Builder?.SetActive(false); TerrainTools?.SetActive(false); Builder = null; TerrainTools = null; ScriptDialogs?.Clear(); ScriptPanels?.Clear(); if (_world != null) Destroy(_world); _world = null; Client = null; Player = null; Follow = null; Hud?.Stand.Show(null); }
 
         // ---- while playing ----
 
@@ -739,7 +742,7 @@ namespace LifeVerse.Unity.UI
             if (Current != Phase.Playing || Client == null) return;
             var views = PeopleViews; Hud.SetConnection(Client.Connected, Mathf.Max(0, (views?.Count ?? 1) - 1));
             SampleNetwork(); if (Hud.PerformanceVisible) Hud.Perf.Frame(Time.unscaledDeltaTime);
-            _mapClock += Time.unscaledDeltaTime; TickCaptions(); FollowTick(); SitTick(); HoldTick();
+            _mapClock += Time.unscaledDeltaTime; TickCaptions(); FollowTick(); SitTick(); HoldTick(); HudTick();
             if (Hud.Map.Rotate && Follow != null) Hud.Map.Turn(Follow.Yaw);
             if (_mapClock > .25f && Player != null && Client.Terrain != null)
             {
@@ -770,7 +773,7 @@ namespace LifeVerse.Unity.UI
                 if (KeyBindings.Pressed(GameAction.Terrain)) ToggleTerrain();
                 var editing = (Builder != null && Builder.Active) || (TerrainTools != null && TerrainTools.Active);
                 var cameraGesture = Follow != null && (Follow.Inspecting || Follow.Gesture != LifeVerse.Shared.Camera.CameraGesture.None || LifeVerse.Shared.Camera.CameraInputRules.IsCameraGesture(keyboard.ctrlKey.isPressed, keyboard.altKey.isPressed, keyboard.shiftKey.isPressed, Follow.FreeOptions));
-                if (!editing && !cameraGesture && _holding == Guid.Empty && Time.frameCount != _holdEndFrame && Mouse.current is { } mouse && mouse.leftButton.wasPressedThisFrame && UnityEngine.Cursor.lockState != CursorLockMode.Locked && !UiKit.IsOver(Ui.Root, mouse.position.ReadValue())) ClickWorld(mouse.position.ReadValue());
+                if (!editing && !cameraGesture && _holding == Guid.Empty && Time.frameCount != _holdEndFrame && Mouse.current is { } mouse && mouse.leftButton.wasPressedThisFrame && UnityEngine.Cursor.lockState != CursorLockMode.Locked && !UiKit.IsOver(Ui.Root, mouse.position.ReadValue()) && !ClickHud(mouse.position.ReadValue())) ClickWorld(mouse.position.ReadValue());
                 if (Mouse.current is { } right)
                 {
                     // a quick click of the right button (little movement) opens the menu of what is under it; held and dragged, it turns the camera
@@ -1018,7 +1021,7 @@ namespace LifeVerse.Unity.UI
         }
 
         /// <summary>The menu of the right button for a point of the screen (nothing when there is nothing there).</summary>
-        public bool OpenContextMenu(Vector2 screen) { var items = ContextItems(screen); if (items.Count == 0) return false; Hud.Radial.Open(Ui, items, UiPoint(screen)); return true; }
+        public bool OpenContextMenu(Vector2 screen) { var hud = HudAt(screen, true); var items = hud != null ? HudRadial(hud.Id) : ContextItems(screen); if (items.Count == 0) return false; Hud.Radial.Open(Ui, items, UiPoint(screen)); return true; }
 
         /// <summary>The appearance editor's view of the game: the person's own avatar, the mirror camera, and what follows a save (the avatar drawn again from the platform, the island told).</summary>
         private AppearanceHost OwnAppearance() => new AppearanceHost

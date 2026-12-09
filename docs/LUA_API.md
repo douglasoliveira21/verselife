@@ -55,6 +55,19 @@ Os eventos chamam funções globais com o nome do evento e recebem **uma tabela 
 | `on_vehicle_exit` | Alguém saiu de um veículo do dono do objeto. | vehicle, avatar_id, avatar_name, avatar.id, avatar.name |
 | `on_item_given` | A entrega pedida com inventory.giveItem terminou: o avatar tem o item. | avatar_id, avatar.name, item (nome) |
 | `on_item_give_failed` | A entrega pedida com inventory.giveItem não aconteceu. | avatar_id, avatar.name, item, reason (not_copyable, item_unavailable, unavailable...) |
+| `on_sit` | Alguém se sentou neste objeto: clicando em Sentar aqui ou por avatar.sit. | avatar_id, avatar_name, avatar.id, avatar.name, reason (asked, script) |
+| `on_stand` | Alguém que estava sentado neste objeto se levantou. | avatar_id, avatar_name, avatar.id, avatar.name, reason (stood, script, teleport, left, removed) |
+| `on_seat_input` | Quem está sentado neste objeto apertou ou soltou uma tecla que o assento tomou (pelo modo ou por seat.registerInput). Até 40 por segundo por pessoa. | avatar_id, avatar.id, avatar.name, key (W, S, A, D, UP, DOWN), action, pressed (verdadeiro ao apertar, falso ao soltar) |
+| `on_hud_attached` | Este objeto foi posto na tela do dono (ou o dono entrou na ilha já usando a HUD). | avatar_id, avatar.id, avatar.name, point |
+| `OnHUDAttached` | O mesmo que on_hud_attached (outro nome para o mesmo evento; use um dos dois). | os de on_hud_attached |
+| `on_hud_detached` | A HUD saiu da tela do dono (tirada, trocada ou levada para o corpo). | avatar_id, avatar.id, avatar.name, reason |
+| `OnHUDDetached` | O mesmo que on_hud_detached (outro nome para o mesmo evento; use um dos dois). | os de on_hud_detached |
+| `on_hud_clicked` | O dono clicou na HUD. x e y vão de 0 a 1 a partir do canto superior esquerdo da HUD; part é a ordem da peça (0 num modelo ou imagem) e part_name o nome dela. | avatar_id, avatar.id, avatar.name, part, part_name, x, y, button |
+| `OnHUDClicked` | O mesmo que on_hud_clicked (outro nome para o mesmo evento; use um dos dois). | os de on_hud_clicked |
+| `on_hud_position_changed` | O dono moveu, girou ou escalou a HUD (no editor, ao restaurar ou ao trazer de volta para a tela). | avatar_id, avatar.id, avatar.name, point, position {x,y,z}, rotation {x,y,z}, scale {x,y,z} |
+| `OnHUDPositionChanged` | O mesmo que on_hud_position_changed (outro nome para o mesmo evento; use um dos dois). | os de on_hud_position_changed |
+| `on_hud_visibility_changed` | O dono mostrou ou escondeu a HUD. | avatar_id, avatar.id, avatar.name, visible |
+| `OnHUDVisibilityChanged` | O mesmo que on_hud_visibility_changed (outro nome para o mesmo evento; use um dos dois). | os de on_hud_visibility_changed |
 | `on_animation_finished` | Uma animação de avatar começada por avatar.playAnimation terminou. | avatar_id, avatar.id, avatar.name, name, reason (finished, interrupted, stopped, replaced) |
 | `on_hud_click` | O jogador clicou num botão do HUD do script. | avatar_id, avatar.id, avatar.name, element |
 | `on_hud_input` | O jogador confirmou um campo de texto do HUD. | avatar_id, avatar.id, avatar.name, element, text |
@@ -1659,6 +1672,400 @@ Interrompe a animação que o script começou nesse avatar.
 
 ```lua
 avatar.stopAnimation(event.avatar.id)
+```
+
+## Sentar
+
+### `avatar.sit(avatarId)`
+
+Senta o avatar neste objeto, no lugar livre mais perto, com as mesmas regras de clicar em Sentar aqui: até 6 m, sem estar voando, nadando ou dirigindo. A pessoa vê o botão Levantar e pode sempre se levantar; o objeto ouve on_sit e, depois, on_stand.
+
+- **Retorna:** verdadeiro; ou falso e o motivo (not_here, not_found, occupied, too_far, not_possible, unavailable)
+- **Permissão:** CONTROL_AVATAR dada pelo avatar, ou o avatar ter tocado o objeto nos últimos 30 s
+- **Limites:** 5 a cada 10 s
+- **Erros possíveis:** sem permissão e sem toque recente; limite de taxa
+
+```lua
+function on_touch(event) avatar.sit(event.avatar.id) end
+```
+
+### `avatar.stand(avatarId)`
+
+Levanta o avatar que está sentado neste objeto. Não levanta quem está sentado em outro objeto.
+
+- **Retorna:** verdadeiro se ele estava sentado aqui
+- **Permissão:** —
+- **Limites:** —
+- **Erros possíveis:** —
+
+```lua
+avatar.stand(event.avatar.id)
+```
+
+### `avatar.seatedOn(avatarId)`
+
+O objeto em que o avatar está sentado.
+
+- **Retorna:** o id do objeto, ou nada (em pé, no chão, dirigindo, fora da ilha)
+- **Permissão:** —
+- **Limites:** —
+- **Erros possíveis:** —
+
+```lua
+if avatar.seatedOn(event.avatar.id) == object.getId() then chat.say('sentado aqui') end
+```
+
+### `seat.setControlMode('VEHICLE_CONTROL')`
+
+O que W A S D fazem para quem senta neste objeto. SEATED_CAMERA (o padrão, e o de todo script antigo): movem a câmera da pessoa. VEHICLE_CONTROL: todas vão para o script (W ACCELERATE, S BRAKE, A STEER_LEFT, D STEER_RIGHT, Espaço UP, C DOWN), e o mouse continua movendo a câmera. CUSTOM_CONTROL: só as teclas registradas com seat.registerInput vão para o script; as outras continuam com a câmera. Quem já está sentado recebe a mudança na hora. Levantar (X e o botão) é sempre da pessoa.
+
+- **Retorna:** verdadeiro
+- **Permissão:** —
+- **Limites:** —
+- **Erros possíveis:** modo desconhecido
+
+```lua
+seat.setControlMode('VEHICLE_CONTROL')
+```
+
+### `seat.registerInput('W', 'ACELERAR')`
+
+Faz uma tecla ir para o script com o nome de ação escolhido, em qualquer modo (o registrado vence o padrão do modo). Teclas: W, S, A, D, UP (Espaço), DOWN (C); também ARROW_UP, ARROW_DOWN, ARROW_LEFT, ARROW_RIGHT (as setas fazem o mesmo que W S A D). A tecla deixa de mover a câmera.
+
+- **Retorna:** verdadeiro
+- **Permissão:** —
+- **Limites:** 6 teclas; nome de ação até 32 letras, números, _ - .
+- **Erros possíveis:** tecla que um assento não pode ter (X, Esc...); nome de ação inválido
+
+```lua
+seat.registerInput('UP', 'BUZINA')
+```
+
+### `seat.clearInputs()`
+
+Esquece as teclas registradas (o modo fica).
+
+- **Retorna:** nada
+- **Permissão:** —
+- **Limites:** —
+- **Erros possíveis:** —
+
+```lua
+seat.clearInputs()
+```
+
+### `seat.getControlMode()`
+
+O modo dos controles do assento.
+
+- **Retorna:** SEATED_CAMERA, VEHICLE_CONTROL ou CUSTOM_CONTROL
+- **Permissão:** —
+- **Limites:** —
+- **Erros possíveis:** —
+
+```lua
+chat.say(seat.getControlMode())
+```
+
+## HUD de objeto
+
+### `attachment.isHud()`
+
+Se este script está num objeto usado na tela de alguém (uma HUD de objeto, como no Second Life). Os scripts de uma HUD rodam na ilha onde o dono está, só enquanto ele a usa; nada dela aparece para outras pessoas.
+
+- **Retorna:** verdadeiro ou falso
+- **Permissão:** —
+- **Limites:** —
+- **Erros possíveis:** —
+
+```lua
+if attachment.isHud() then chat.say('estou na tela') end
+```
+
+### `attachment.getHudPoint()`
+
+O ponto da tela onde a HUD está.
+
+- **Retorna:** TOP_LEFT, TOP, TOP_RIGHT, CENTER, CENTER_2, BOTTOM_LEFT, BOTTOM ou BOTTOM_RIGHT
+- **Permissão:** —
+- **Limites:** —
+- **Erros possíveis:** fora de uma HUD
+
+```lua
+chat.say(attachment.getHudPoint())
+```
+
+### `attachment.getHudPosition()`
+
+Onde a HUD está em relação ao seu ponto, em metros da HUD (1 = 200 pixels da interface): x para a direita, y para cima, z a profundidade (maior fica por cima; nunca muda o tamanho).
+
+- **Retorna:** tabela {x, y, z}
+- **Permissão:** —
+- **Limites:** —
+- **Erros possíveis:** fora de uma HUD
+
+```lua
+local p = attachment.getHudPosition()
+```
+
+### `attachment.getHudRotation()`
+
+O giro da HUD em graus em x, y e z (z gira na tela, no sentido anti-horário).
+
+- **Retorna:** tabela {x, y, z}
+- **Permissão:** —
+- **Limites:** —
+- **Erros possíveis:** fora de uma HUD
+
+```lua
+local r = attachment.getHudRotation()
+```
+
+### `attachment.getHudScale()`
+
+A escala da HUD (1 = o tamanho do quadrado do ponto, 160 pixels).
+
+- **Retorna:** tabela {x, y, z}
+- **Permissão:** —
+- **Limites:** —
+- **Erros possíveis:** fora de uma HUD
+
+```lua
+local s = attachment.getHudScale()
+```
+
+### `attachment.isHudVisible()`
+
+Se a HUD está visível agora.
+
+- **Retorna:** verdadeiro ou falso
+- **Permissão:** —
+- **Limites:** —
+- **Erros possíveis:** fora de uma HUD
+
+```lua
+if not attachment.isHudVisible() then attachment.setHudVisible(true) end
+```
+
+### `attachment.getOwner()`
+
+O avatar que usa a HUD.
+
+- **Retorna:** id do avatar (texto)
+- **Permissão:** —
+- **Limites:** —
+- **Erros possíveis:** fora de uma HUD
+
+```lua
+chat.say('meu dono é ' .. attachment.getOwner())
+```
+
+### `attachment.setHudPosition(x, y, z)`
+
+Move a HUD em relação ao seu ponto (metros da HUD; também aceita uma tabela {x, y, z}). Fica guardado e volta no próximo login.
+
+- **Retorna:** nada
+- **Permissão:** —
+- **Limites:** até 24 metros da HUD do ponto; até 20 mudanças por segundo
+- **Erros possíveis:** fora de uma HUD; longe demais; rápido demais
+
+```lua
+attachment.setHudPosition(0, -0.5, 0)
+```
+
+### `attachment.setHudRotation(x, y, z)`
+
+Gira a HUD (graus).
+
+- **Retorna:** nada
+- **Permissão:** —
+- **Limites:** até 36000 graus; até 20 mudanças por segundo
+- **Erros possíveis:** fora de uma HUD
+
+```lua
+attachment.setHudRotation(0, 0, 45)
+```
+
+### `attachment.setHudScale(s) ou attachment.setHudScale(x, y, z)`
+
+Muda o tamanho da HUD: um número para todos os eixos, ou um por eixo.
+
+- **Retorna:** nada
+- **Permissão:** —
+- **Limites:** de 0,05 a 10; até 20 mudanças por segundo
+- **Erros possíveis:** fora de uma HUD; escala fora dos limites
+
+```lua
+attachment.setHudScale(1.5)
+```
+
+### `attachment.setHudVisible(visivel)`
+
+Mostra ou esconde a HUD (o dono também pode, pelo menu dela).
+
+- **Retorna:** nada
+- **Permissão:** —
+- **Limites:** até 20 mudanças por segundo
+- **Erros possíveis:** fora de uma HUD
+
+```lua
+attachment.setHudVisible(false)
+```
+
+### `attachment.setHudInteractive(sim)`
+
+Se os cliques na HUD chegam ao script (falso: o clique passa para o mundo).
+
+- **Retorna:** nada
+- **Permissão:** —
+- **Limites:** até 20 mudanças por segundo
+- **Erros possíveis:** fora de uma HUD
+
+```lua
+attachment.setHudInteractive(false)
+```
+
+### `attachment.detach()`
+
+Tira a HUD da tela do dono; o item fica no inventário dele. O script ouve on_hud_detached.
+
+- **Retorna:** nada
+- **Permissão:** —
+- **Limites:** —
+- **Erros possíveis:** fora de uma HUD
+
+```lua
+attachment.detach()
+```
+
+### `attachment.toHud(avatarId, ponto)`
+
+Pede para pôr este objeto do mundo na tela do avatar, no ponto escolhido (TOP_LEFT, TOP, TOP_RIGHT, CENTER, CENTER_2, BOTTOM_LEFT, BOTTOM, BOTTOM_RIGHT). Só o dono do objeto pode receber, e ele precisa aceitar: o objeto vai para o inventário dele e então para a tela.
+
+- **Retorna:** verdadeiro, ou falso e o motivo (not_owner, not_here, already_hud, too_fast)
+- **Permissão:** o avatar aceita na tela
+- **Limites:** um pedido a cada 5 segundos
+- **Erros possíveis:** ponto desconhecido
+
+```lua
+attachment.toHud(event.avatar.id, 'TOP_RIGHT')
+```
+
+### `attachment.AttachToHUD(avatarId, ponto)`
+
+O mesmo que attachment.toHud (outro nome, para quem vem de outros mundos).
+
+- **Retorna:** verdadeiro, ou falso e o motivo
+- **Permissão:** —
+- **Limites:** os de attachment.toHud
+- **Erros possíveis:** os de attachment.toHud
+
+```lua
+attachment.AttachToHUD(event.avatar.id, 'TOP_LEFT')
+```
+
+### `attachment.DetachFromHUD()`
+
+O mesmo que attachment.detach (outro nome, para quem vem de outros mundos).
+
+- **Retorna:** nada
+- **Permissão:** —
+- **Limites:** os de attachment.detach
+- **Erros possíveis:** os de attachment.detach
+
+```lua
+attachment.DetachFromHUD()
+```
+
+### `attachment.SetHUDPosition(x, y, z)`
+
+O mesmo que attachment.setHudPosition (outro nome, para quem vem de outros mundos).
+
+- **Retorna:** nada
+- **Permissão:** —
+- **Limites:** os de attachment.setHudPosition
+- **Erros possíveis:** os de attachment.setHudPosition
+
+```lua
+attachment.SetHUDPosition(0.5, 0, 0)
+```
+
+### `attachment.SetHUDRotation(x, y, z)`
+
+O mesmo que attachment.setHudRotation (outro nome, para quem vem de outros mundos).
+
+- **Retorna:** nada
+- **Permissão:** —
+- **Limites:** os de attachment.setHudRotation
+- **Erros possíveis:** os de attachment.setHudRotation
+
+```lua
+attachment.SetHUDRotation(0, 0, 90)
+```
+
+### `attachment.SetHUDScale(s)`
+
+O mesmo que attachment.setHudScale (outro nome, para quem vem de outros mundos).
+
+- **Retorna:** nada
+- **Permissão:** —
+- **Limites:** os de attachment.setHudScale
+- **Erros possíveis:** os de attachment.setHudScale
+
+```lua
+attachment.SetHUDScale(2)
+```
+
+### `attachment.SetHUDVisible(visivel)`
+
+O mesmo que attachment.setHudVisible (outro nome, para quem vem de outros mundos).
+
+- **Retorna:** nada
+- **Permissão:** —
+- **Limites:** os de attachment.setHudVisible
+- **Erros possíveis:** os de attachment.setHudVisible
+
+```lua
+attachment.SetHUDVisible(true)
+```
+
+### `attachment.SetHUDInteractive(sim)`
+
+O mesmo que attachment.setHudInteractive (outro nome, para quem vem de outros mundos).
+
+- **Retorna:** nada
+- **Permissão:** —
+- **Limites:** os de attachment.setHudInteractive
+- **Erros possíveis:** os de attachment.setHudInteractive
+
+```lua
+attachment.SetHUDInteractive(true)
+```
+
+### `attachment.GetHUDPosition()`
+
+O mesmo que attachment.getHudPosition (outro nome, para quem vem de outros mundos).
+
+- **Retorna:** tabela {x, y, z}
+- **Permissão:** —
+- **Limites:** os de attachment.getHudPosition
+- **Erros possíveis:** os de attachment.getHudPosition
+
+```lua
+local p = attachment.GetHUDPosition()
+```
+
+### `attachment.GetHUDAttachmentPoint()`
+
+O mesmo que attachment.getHudPoint (outro nome, para quem vem de outros mundos).
+
+- **Retorna:** o nome do ponto
+- **Permissão:** —
+- **Limites:** os de attachment.getHudPoint
+- **Erros possíveis:** os de attachment.getHudPoint
+
+```lua
+chat.say(attachment.GetHUDAttachmentPoint())
 ```
 
 ## HUD

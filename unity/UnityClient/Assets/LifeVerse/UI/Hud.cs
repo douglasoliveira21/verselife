@@ -20,6 +20,8 @@ namespace LifeVerse.Unity.UI
         /// <summary>The strip at the top; <see cref="NavigationBar"/> is the sign of the place on it, <see cref="MenuBar"/> the group at the right. <see cref="BottomBar"/> is the bar of buttons.</summary>
         public readonly VisualElement TopBar, BottomBar, MenuBar, NavigationBar; public readonly DropdownField Presence = new DropdownField(new List<string> { "online", "away", "busy", "invisible" }, 0); public readonly Minimap Map = new Minimap(); public readonly PerformanceOverlay Perf = new PerformanceOverlay(); public readonly RadialMenu Radial = new RadialMenu(); private readonly Label _connection, _people, _island, _position, _clock; private readonly Dictionary<string, FloatingWindow> _windows = new Dictionary<string, FloatingWindow>();
         public readonly HudSheet Sheet;
+        /// <summary>"Levantar", in the middle over the bar while the avatar is seated (see <see cref="StandButton"/>); <see cref="StandPressed"/> is what it does.</summary>
+        public readonly StandButton Stand; public Action StandPressed;
         private readonly VisualElement _dock, _faces, _face, _me, _divider; private readonly Label _badge;
         public bool Visible { get; private set; }
         /// <summary>The search field at the top: Enter asks the game to search for what was written (<see cref="SearchAsked"/>).</summary>
@@ -74,6 +76,7 @@ namespace LifeVerse.Unity.UI
             _divider = Box("dock-divider", "lv-dock-divider");
 
             Sheet = new HudSheet(this);
+            Stand = new StandButton(() => StandPressed?.Invoke());
             Chat.style.position = Position.Absolute; Map.style.position = Position.Absolute; Perf.style.display = DisplayStyle.None;
             Place();
             BottomBar.RegisterCallback<GeometryChangedEvent>(_ => FitMap()); Map.RegisterCallback<GeometryChangedEvent>(_ => FitMap());
@@ -135,10 +138,10 @@ namespace LifeVerse.Unity.UI
 
         public void Show()
         {
-            if (Visible) return; Visible = true; Ui.HudLayer.Add(TopBar); Ui.HudLayer.Add(Map); Ui.HudLayer.Add(Perf); Ui.HudLayer.Add(Chat); Ui.HudLayer.Add(_dock); Refresh();
+            if (Visible) return; Visible = true; Ui.HudLayer.Add(TopBar); Ui.HudLayer.Add(Map); Ui.HudLayer.Add(Perf); Ui.HudLayer.Add(Chat); Ui.HudLayer.Add(_dock); Ui.HudLayer.Add(Stand); Refresh();
         }
 
-        public void Hide() { Visible = false; CloseMenu(); TopBar.RemoveFromHierarchy(); Map.RemoveFromHierarchy(); Perf.RemoveFromHierarchy(); Radial.Close(); Chat.RemoveFromHierarchy(); _dock.RemoveFromHierarchy(); foreach (var window in _windows.Values) window.Close(); }
+        public void Hide() { Visible = false; CloseMenu(); TopBar.RemoveFromHierarchy(); Map.RemoveFromHierarchy(); Perf.RemoveFromHierarchy(); Radial.Close(); Chat.RemoveFromHierarchy(); _dock.RemoveFromHierarchy(); Stand.RemoveFromHierarchy(); foreach (var window in _windows.Values) window.Close(); }
 
         /// <summary>Shows or hides the performance overlay (F3).</summary>
         public bool TogglePerformance() { var on = Perf.style.display == DisplayStyle.None; Perf.style.display = on ? DisplayStyle.Flex : DisplayStyle.None; return on; }
@@ -269,6 +272,7 @@ namespace LifeVerse.Unity.UI
             // along the bottom, centred; or a column against a side, between the sign at the top and the bottom of the screen
             _dock.style.left = right ? StyleKeyword.Auto : 0; _dock.style.right = left ? StyleKeyword.Auto : 0; _dock.style.top = side ? 184f : StyleKeyword.Auto; _dock.style.bottom = side ? 16f : 12f;
             _dock.style.justifyContent = side ? Justify.Center : Justify.FlexEnd;
+            PlaceStand();
             TopBar.style.paddingLeft = Edge; TopBar.style.paddingRight = Edge;
             Chat.style.left = Edge + (left ? SideBarWidth : 0f); Chat.style.bottom = side ? 20f : FloatingWindow.BottomInset + 12f;
             Map.style.right = Edge + (right ? SideBarWidth : 0f); Map.style.bottom = 20f; FitMap();
@@ -283,7 +287,12 @@ namespace LifeVerse.Unity.UI
             var shown = Visible && (Mode != "immersive" || Revealed); var full = Mode == "full" || Revealed;
             TopBar.style.display = shown ? DisplayStyle.Flex : DisplayStyle.None; BottomBar.style.display = shown ? DisplayStyle.Flex : DisplayStyle.None;
             Map.style.display = shown && full ? DisplayStyle.Flex : DisplayStyle.None; Chat.style.display = shown && full ? DisplayStyle.Flex : DisplayStyle.None;
+            PlaceStand();
         }
+
+        /// <summary>"Levantar" stands over the bar and the face that stands out of it; with the bar on a side or hidden (immersive), near the bottom. It is shown even when the rest of the HUD is hidden.</summary>
+        private void PlaceStand() => Stand.style.bottom = ToolbarEdge == "bottom" && BottomBar.style.display != DisplayStyle.None ? StandOverBar : StandAlone;
+        public const float StandOverBar = 12f + 84f + 44f, StandAlone = 28f;
 
         /// <summary>The buttons that start hidden (they are on the sheet "Mais" and some also at the top of the screen), until the person arranges the bar.</summary>
         public static readonly string[] DefaultHidden = { "social", "settings", "help", "move", "camera", "minimap", "search", "wallet", "notifications" };

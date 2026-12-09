@@ -5,7 +5,7 @@ namespace LifeVerse.Shared.Building;
 /// <summary>What the menu of the right button can offer for an object of the world.</summary>
 public enum ObjectAction
 {
-    Touch, Sit, Open, Buy, Pay, Take, TakeCopy, Duplicate, Edit, EditPart, EditLinkset, Rename, Delete, Protect, Unprotect, ReturnToOwner, Properties, Inspect, Scripts, Zoom, Hold, RebuildCollision,
+    Touch, Sit, Open, Buy, Pay, Take, TakeCopy, Duplicate, Edit, EditPart, EditLinkset, Rename, Delete, Protect, Unprotect, ReturnToOwner, Properties, Inspect, Scripts, Zoom, Hold, RebuildCollision, AttachHud, AttachBody,
 }
 
 /// <summary>
@@ -36,6 +36,7 @@ public static class ObjectContextActions
         [ObjectAction.EditPart] = "Editar peça", [ObjectAction.EditLinkset] = "Editar conjunto", [ObjectAction.Rename] = "Renomear", [ObjectAction.Delete] = "Excluir",
         [ObjectAction.Protect] = "Bloquear", [ObjectAction.Unprotect] = "Desbloquear", [ObjectAction.ReturnToOwner] = "Devolver ao dono", [ObjectAction.Properties] = "Propriedades",
         [ObjectAction.Inspect] = "Inspecionar", [ObjectAction.Scripts] = "Scripts", [ObjectAction.Zoom] = "Dar zoom", [ObjectAction.Hold] = "Segurar", [ObjectAction.RebuildCollision] = "Refazer colisão",
+        [ObjectAction.AttachHud] = "Anexar à HUD", [ObjectAction.AttachBody] = "Anexar ao avatar",
     };
 
     /// <summary>How many actions the quick ring shows before "Mais…" (the ring holds eight slices; the eighth is "Mais…").</summary>
@@ -54,6 +55,9 @@ public static class ObjectContextActions
         {
             Add(ObjectAction.Take, 0, !f.EditLocked && !busy, f.EditLocked ? protectedWhy : busy ? busyWhy : f.LinksetSize > 1 ? $"Guarda o conjunto inteiro ({f.LinksetSize} peças) no inventário e tira do mundo." : "Guarda no inventário e tira do mundo.");
             Add(ObjectAction.TakeCopy, 1, copy, copy ? "Guarda uma cópia no inventário; o original fica onde está." : "Este objeto não pode ser copiado.");
+            var takeWhy = f.EditLocked ? protectedWhy : busy ? busyWhy : null;
+            Add(ObjectAction.AttachBody, 9, takeWhy == null, takeWhy ?? "Pega para o inventário e prende no corpo (mão direita; muda de ponto em Anexos do corpo).");
+            Add(ObjectAction.AttachHud, 9, takeWhy == null, takeWhy ?? "Pega para o inventário e põe na sua tela, num ponto da HUD; só você vê. Os scripts dele continuam funcionando.");
             Add(ObjectAction.Duplicate, 2, copy && f.CanBuild && !busy, !copy ? "Este objeto não pode ser copiado." : !f.CanBuild ? "Você não pode construir aqui." : busy ? busyWhy : "Uma cópia ao lado do original.");
         }
         else if (f.AnyoneCopy)

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
@@ -482,6 +482,9 @@ namespace LifeVerse.Unity.Server
                 yield return new WaitForSeconds(1.3f); viewer.Views.TryGetSnapshot(peer, out seen); var drawn = editor.Views.ViewOf(peer);
                 Expect(Mathf.Abs(seen.Y - (home.y + .45f)) < .03f && Mathf.Abs(seen.Z - home.z) < .03f && Mathf.Abs(Mathf.Abs(seen.X - (home.x + 2f)) - .4f) < .03f, "o lugar é decidido pela ilha: um dos dois do banco, a 0,45 m do chão: " + seen.X + " " + seen.Y + " " + seen.Z + " casa " + home);
                 Expect(Vector3.Distance(drawn.GamePosition, new Vector3(seen.X, seen.Y, seen.Z)) < .06f && drawn.Posture == NetworkPosture.SeatedObject && Vector3.Distance(remote.GamePosition, new Vector3(seen.X, seen.Y, seen.Z)) < .15f && remote.Posture == NetworkPosture.SeatedObject, "o próprio corpo e o que o outro vê estão no mesmo lugar: " + drawn.GamePosition + " " + remote.GamePosition); _checks++;
+                // seated, the walking keys move only this person's camera: the other player sees the body stay on the seat
+                local.Scripted = () => new PlayerInputSample { Forward = 1f, Right = 1f }; yield return new WaitForSeconds(.8f); local.Scripted = () => default; yield return new WaitForSeconds(.3f);
+                Expect(viewer.Views.TryGetSnapshot(peer, out var stSeen) && stSeen.Posture == NetworkPosture.SeatedObject && Vector3.Distance(new Vector3(stSeen.X, stSeen.Y, stSeen.Z), new Vector3(seen.X, seen.Y, seen.Z)) < .02f, "W e D sentado: o outro jogador continua vendo a pessoa no mesmo lugar do banco"); _checks++;
                 local.StandUp(); yield return Until(() => !local.State.Seated && !local.OnObjectSeat, "levantar do banco: sentado=" + local.State.Seated + " postura=" + local.ServerPosture);
                 yield return new WaitForSeconds(1f); Expect(Vector3.Distance(local.GamePosition, home) < .6f && viewer.Views.TryGetSnapshot(peer, out seen) && seen.Posture == NetworkPosture.Standing, "de pé de novo onde estava: " + local.GamePosition + " casa " + home); _checks++;
                 editor.Client.Send(new SubmitBuildOperationMessage(LifeVerse.Unity.UI.BuildCommands.Command("delete", benchId, viewer.Client.Objects.StateOf(benchId).Revision, null)));
@@ -1212,16 +1215,97 @@ namespace LifeVerse.Unity.Server
             Expect(Mathf.Abs(app.Client.Objects.ClipTimeOf(clipObject) - 1f) < .05f && app.Client.Objects.ModelsLoaded == firstModelCount, "pausado, fica no ponto pedido sem recarregar o modelo");
             Expect(app.Client.Objects.ApplyOperation(ClipState("{\"animation\":{\"clip\":\"Nada\"}}")) && app.Client.Objects.ClipPlayingOf(clipObject) == "", "um clipe que o modelo não tem é ignorado");
             app.Client.Objects.Remove(clipObject); app.Client.Objects.AssetLoader = oldObjectLoader; _checks++;
-            // an object worn at a point of the screen is held in front of the camera, at the corner of its point
-            var hudCamera = app.Follow != null && app.Follow.Camera != null ? app.Follow.Camera : _camera; var hudId = Guid.NewGuid(); var hud = new LifeVerse.Unity.UI.HudAttachments(app.Ui, () => hudCamera); AvatarAttachments.Loader = asset => System.Threading.Tasks.Task.FromResult(asset == hatAsset ? hatGlb : null);
-            var hudData = new AttachmentData { Id = hudId, AssetId = hatAsset, Name = "Medidor", Point = "hud_top_right", PointName = "HUD", Equipped = true, Position = new float[] { 0, 0, 0 } };
-            hud.Apply(new List<AttachmentData> { hudData }); yield return Until(() => hud.Count == 1, "o anexo de tela ser desenhado"); yield return null; yield return null;
-            var hudRoot = hud.RootOf(hudId); var hudScreen = hudCamera.WorldToScreenPoint(hudRoot.position); var hudWanted = LifeVerse.Unity.UI.HudAttachments.ScreenPoint(hudData, new Vector2(hudCamera.pixelWidth, hudCamera.pixelHeight));
-            Expect(hudScreen.z > 0f && Vector2.Distance(new Vector2(hudScreen.x, hudScreen.y), hudWanted) < 3f, "o objeto de tela fica no canto do seu ponto: " + hudScreen + " queria " + hudWanted);
-            Expect(hudRoot.GetComponentInChildren<Renderer>() != null && hudRoot.GetComponentInChildren<Collider>() == null, "tem malha e não toma o mouse");
-            hudData.Position = new float[] { -1f, 0, 0 }; hud.Apply(new List<AttachmentData> { hudData }); yield return null; yield return null; var hudMoved = hudCamera.WorldToScreenPoint(hud.RootOf(hudId).position); Expect(Mathf.Abs((hudScreen.x - hudMoved.x) - LifeVerse.Unity.UI.HudAttachments.PixelsPerMetre) < 3f, "a posição afasta o objeto do canto em 200 pixels por metro");
-            if (SystemInfo.graphicsDeviceType != UnityEngine.Rendering.GraphicsDeviceType.Null) { yield return new WaitForSeconds(.5f); yield return new WaitForEndOfFrame(); ScreenCapture.CaptureScreenshot(System.IO.Path.Combine(System.IO.Path.GetTempPath(), "lv-hud-shot.png")); yield return new WaitForSeconds(.5f); }
-            hud.Apply(new List<AttachmentData>()); Expect(hud.Count == 0, "tirado, some da tela"); hud.Clear(); _checks++;
+            // HUDs: real objects on the screen's own layer, drawn by an orthographic camera of their own, only for their owner
+            var hud = app.HudWorn; Expect(hud != null, "a camada de HUD existe no jogo");
+            var animAsset = Guid.NewGuid(); var animGlb = TestAssets.AnimatedGlb(); var hudPictureAsset = Guid.NewGuid(); var hudPicturePng = TestAssets.Png(new Color32(230, 140, 40, 255), 32); var packAsset = Guid.NewGuid();
+            var pack = new LifeVerse.Shared.Building.BuildPackage(LifeVerse.Shared.Building.BuildPackages.FormatName, 1, "Painel", 0f, new[] {
+                new LifeVerse.Shared.Building.PackageObject("cube", "Ligar", "", -.6f, 0f, 0f, 0f, 0f, 0f, 1f, 1f, .2f, "{\"color\":\"#2FD27A\"}", "{}", "{}", "[]", null),
+                new LifeVerse.Shared.Building.PackageObject("cube", "Desligar", "", .6f, 0f, 0f, 0f, 0f, 0f, 1f, 1f, .2f, "{\"color\":\"#E0483C\"}", "{}", "{}", "[]", null) });
+            var packBytes = System.Text.Encoding.UTF8.GetBytes(LifeVerse.Shared.Building.BuildPackages.Serialize(pack));
+            AvatarAttachments.Loader = asset => System.Threading.Tasks.Task.FromResult(asset == hatAsset ? hatGlb : asset == animAsset ? animGlb : asset == hudPictureAsset ? hudPicturePng : asset == packAsset ? packBytes : null);
+            var hudWorldLoader = app.Client.Objects.AssetLoader; app.Client.Objects.AssetLoader = id => id == hudPictureAsset ? System.Threading.Tasks.Task.FromResult(hudPicturePng) : hudWorldLoader != null ? hudWorldLoader(id) : System.Threading.Tasks.Task.FromResult<byte[]>(null);   // in the game both read the same files; here the picture is only in the test
+            AttachmentData HudItem(string point, Guid asset, string name, int order = 0) => new AttachmentData { Id = Guid.NewGuid(), AssetId = asset, Name = name, Point = point, PointName = "HUD", Equipped = true, Order = order, Position = new float[3], Rotation = new float[3], Scale = new[] { 1f, 1f, 1f } };
+            var huds = LifeVerse.Shared.Avatar.HudLayout.Points.Select((p, i) => HudItem(p, i == 3 ? packAsset : i == 2 ? animAsset : i == 4 ? hudPictureAsset : hatAsset, "HUD " + p, i)).ToList();
+            hud.Hidden = false; hud.Apply(huds); yield return Until(() => hud.Count == 8, "as oito HUDs aparecerem (modelo, modelo animado, imagem e construção)", 15f, () => "carregadas " + hud.Count); yield return null; yield return null;
+            var hudMain = app.Follow.Camera; Expect((hudMain.cullingMask & (1 << LifeVerse.Unity.UI.HudAttachments.Layer)) == 0, "a câmera do mundo não desenha a camada da HUD (só a câmera da HUD)");
+            Vector2 Shown(Guid id) { var s = hud.Camera.WorldToScreenPoint(hud.RootOf(id).position); return hud.UiPoint(new Vector2(s.x, s.y)); }
+            foreach (var h in huds)
+            {
+                var wanted = LifeVerse.Shared.Avatar.HudLayout.Center(h.Point, 0f, 0f, hud.Space.x, hud.Space.y); var hudAt0 = Shown(h.Id);
+                Expect(Vector2.Distance(hudAt0, new Vector2(wanted.X, wanted.Y)) < 2f, h.Point + " fica no seu ponto: " + hudAt0 + " queria " + wanted);
+                Expect(hud.RootOf(h.Id).gameObject.layer == LifeVerse.Unity.UI.HudAttachments.Layer && hud.RootOf(h.Id).GetComponentsInChildren<Renderer>().All(r => r.gameObject.layer == LifeVerse.Unity.UI.HudAttachments.Layer && r.shadowCastingMode == UnityEngine.Rendering.ShadowCastingMode.Off), h.Point + ": na camada da HUD, sem sombra no mundo");
+                var box = hud.BoxOf(h.Id); Expect(box.xMin >= 0f && box.yMin >= 0f && box.xMax <= hud.Space.x && box.yMax <= hud.Space.y, h.Point + " inteira na tela: " + box);
+            }
+            Expect(hud.StateOf(huds[3].Id).Kind == AvatarAttachments.ContentKind.Construction && hud.StateOf(huds[4].Id).Kind == AvatarAttachments.ContentKind.Image && hud.StateOf(huds[1].Id).Kind == AvatarAttachments.ContentKind.Model, "construção, imagem e modelo importado viram HUD");
+            var animator = hud.RootOf(huds[2].Id).GetComponentInChildren<Animation>(); var animated = hud.RootOf(huds[2].Id).GetComponentInChildren<Animator>() != null || (animator != null && animator.isPlaying); Expect(animated, "o modelo animado anima na HUD");
+            yield return new WaitForSeconds(.3f); var drawn = hud.Drawn; yield return null; yield return null; Expect(hud.Drawn > drawn, "a câmera da HUD desenha por cima do quadro do jogo a cada quadro");
+            yield return Snap("hud-oito-pontos");
+            // the picture itself: where the construction HUD is, the screen changes when the HUDs are hidden (the pass draws them, not only counts frames)
+            {
+                var seenBox = hud.BoxOf(huds[3].Id); var px = (float)Screen.width / hud.Space.x;
+                var seenAt = new Vector2Int(Mathf.RoundToInt((seenBox.center.x - seenBox.width * .3f) * px), Mathf.RoundToInt(Screen.height - seenBox.center.y * px)); var seenHalf = Mathf.Max(2, Mathf.RoundToInt(seenBox.width * .08f * px));
+                Color AverageAt(Texture2D shot, Vector2Int at, int half) { var sum = Color.clear; var n = 0; for (var sx = at.x - half; sx <= at.x + half; sx++) for (var sy = at.y - half; sy <= at.y + half; sy++) { if (sx < 0 || sy < 0 || sx >= shot.width || sy >= shot.height) continue; sum += shot.GetPixel(sx, sy); n++; } return n > 0 ? sum / n : Color.clear; }
+                yield return new WaitForEndOfFrame(); var withHud = ScreenCapture.CaptureScreenshotAsTexture(); var shownColour = AverageAt(withHud, seenAt, seenHalf);
+                var pictureBox = hud.BoxOf(huds[4].Id); var pictureColour = AverageAt(withHud, new Vector2Int(Mathf.RoundToInt(pictureBox.center.x * px), Mathf.RoundToInt(Screen.height - pictureBox.center.y * px)), Mathf.Max(2, Mathf.RoundToInt(pictureBox.width * .1f * px))); UnityEngine.Object.Destroy(withHud);
+                Expect(pictureColour.r > .55f && pictureColour.r > pictureColour.g + .12f && pictureColour.g > pictureColour.b + .12f, "a HUD de imagem mostra a própria imagem (laranja), sem luz e sem ficar branca: " + pictureColour + " | originais " + string.Join(",", hud.StateOf(huds[4].Id).Materials.SelectMany(x => x.Originals).Where(m => m != null).Select(m => m.shader.name + ":" + (m.HasProperty("_BaseColorMap") && m.GetTexture("_BaseColorMap") != null ? m.GetTexture("_BaseColorMap").width.ToString() : "sem"))) + " | cópias " + string.Join(",", hud.StateOf(huds[4].Id).Copies.Select(c => c.Copy != null && c.Copy.GetTexture("_UnlitColorMap") != null ? c.Copy.GetTexture("_UnlitColorMap").width.ToString() : "sem")) + " | texturas aplicadas " + app.Client.Objects.TexturesApplied); _checks++;
+                hud.Hidden = true; yield return null; yield return null; yield return new WaitForEndOfFrame(); var without = ScreenCapture.CaptureScreenshotAsTexture(); var hiddenColour = AverageAt(without, seenAt, seenHalf); UnityEngine.Object.Destroy(without); hud.Hidden = false; yield return null;
+                var change = Mathf.Abs(shownColour.r - hiddenColour.r) + Mathf.Abs(shownColour.g - hiddenColour.g) + Mathf.Abs(shownColour.b - hiddenColour.b);
+                var seenRoot = hud.RootOf(huds[3].Id); var seenRenderers = seenRoot != null ? seenRoot.GetComponentsInChildren<Renderer>() : new Renderer[0];
+                var seenWhy = " | visor " + (seenRoot != null ? hud.Camera.WorldToViewportPoint(seenRoot.position).ToString("F3") : "-") + " escala " + (seenRoot != null ? seenRoot.lossyScale.x.ToString("F1") : "-") + " renderers " + seenRenderers.Count(r => r.enabled && r.gameObject.activeInHierarchy) + "/" + seenRenderers.Length + " camada " + (seenRenderers.Length > 0 ? seenRenderers[0].gameObject.layer : -1) + " shaders " + string.Join(",", seenRenderers.SelectMany(r => r.sharedMaterials).Where(m => m != null).Select(m => m.shader.name + ":" + (m.HasProperty("_ZTestDepthEqualForOpaque") ? m.GetFloat("_ZTestDepthEqualForOpaque").ToString() : "?")).Distinct()) + " câmera " + hud.Camera.transform.position + " orto " + hud.Camera.orthographicSize + " longe " + hud.Camera.farClipPlane + " pixels " + hud.Camera.pixelRect + " ponto " + seenAt + " desenhos " + hud.Drawn;
+                Expect(change > .08f, "a HUD aparece de fato na imagem do jogo (cor com ela " + shownColour + ", sem ela " + hiddenColour + ")" + seenWhy); _checks++;
+            }
+            // a click on a part reaches the HUD (and its scripts); a HUD that takes no clicks lets them through to the world
+            var packCentre = Shown(huds[3].Id); var packBox = hud.BoxOf(huds[3].Id); var scale = (float)Screen.width / hud.Space.x;
+            Vector2 MouseAt(Vector2 ui) => new Vector2(ui.x * scale, Screen.height - ui.y * scale);
+            Vector2 OnPart(Guid id) { var b = hud.BoxOf(id); return MouseAt(new Vector2(b.center.x - b.width * .3f, b.center.y)); }   // the construction's middle is the gap between its two parts
+            var left = hud.Pick(MouseAt(new Vector2(packBox.center.x - packBox.width * .3f, packBox.center.y))); var right = hud.Pick(MouseAt(new Vector2(packBox.center.x + packBox.width * .3f, packBox.center.y)));
+            Expect(left != null && left.Id == huds[3].Id && left.PartName == "Ligar" && left.Part == 0 && right != null && right.PartName == "Desligar" && right.Part == 1, "o clique sabe qual peça da construção foi tocada: " + left?.PartName + " / " + right?.PartName);
+            Expect(left.Local.x > 0f && left.Local.x < .5f && left.Local.y > .3f && left.Local.y < .7f, "e onde na HUD (0 a 1 do canto): " + left.Local);
+            Expect(hud.Pick(MouseAt(new Vector2(hud.Space.x / 2f, hud.Space.y / 2f + 300f))) == null, "fora das HUDs o mouse é do mundo");
+            var hudSent = app.HudClicksSent; Expect(app.ClickHud(MouseAt(new Vector2(packBox.center.x - packBox.width * .3f, packBox.center.y))) && app.HudClicksSent == hudSent + 1, "o clique vai para a ilha (para os scripts da HUD)");
+            huds[3].Hud = huds[3].Hud with { Interactive = false }; hud.Preview(huds[3]); var onPart = MouseAt(new Vector2(packBox.center.x - packBox.width * .3f, packBox.center.y)); Expect(hud.Pick(onPart) == null && hud.Pick(onPart, true) != null && !app.ClickHud(onPart), "uma HUD que não recebe cliques deixa o clique passar (o editor ainda a alcança): " + (hud.Pick(onPart) != null) + "/" + (hud.Pick(onPart, true) != null));
+            huds[3].Hud = huds[3].Hud with { Interactive = true }; hud.Preview(huds[1]); _checks++;
+            // free movement, rotation, scale; outside the screen and back
+            var moved = huds[1].Copy(); moved.Position = new[] { -1f, .5f, 0f }; hud.Preview(moved); hud.Follow(); var c0 = LifeVerse.Shared.Avatar.HudLayout.Center(moved.Point, 0, 0, hud.Space.x, hud.Space.y); var c1 = Shown(moved.Id);
+            Expect(Mathf.Abs((c0.X - c1.x) - 200f) < 2f && Mathf.Abs((c0.Y - c1.y) - 100f) < 2f, "a posição anda 200 pixels por metro da HUD (x à direita, y para cima): " + c1);
+            moved.Scale = new[] { 2f, 2f, 2f }; moved.Rotation = new[] { 0f, 0f, 45f }; hud.Preview(moved); hud.Follow(); Expect(Mathf.Abs(hud.BoxOf(moved.Id).width - LifeVerse.Unity.UI.HudAttachments.Cell * LifeVerse.Unity.UI.HudAttachments.Fill * 2f) < 1f, "a escala dobra o quadrado da HUD");
+            Expect(Quaternion.Angle(hud.StateOf(moved.Id).Turn.transform.localRotation, Quaternion.identity) > 44f, "o giro vale na HUD");
+            moved.Scale = new[] { 2f, 1f, 1f }; hud.Preview(moved); hud.Follow(); var stretched = hud.StateOf(moved.Id).Turn.transform.localScale; Expect(Mathf.Abs(stretched.x - 2f) < .001f && Mathf.Abs(stretched.y - 1f) < .001f, "a escala por eixo estica só um eixo");
+            moved.Position = new[] { 24f, -24f, 0f }; hud.Preview(moved); hud.Follow(); Expect(!LifeVerse.Shared.Avatar.HudLayout.IsReachable(moved.Point, 24f, -24f, 2f, 1f, hud.Space.x, hud.Space.y), "pode ficar quase toda fora da tela");
+            var backHere = LifeVerse.Shared.Avatar.HudLayout.Recover(moved.Point, 24f, -24f, 2f, 1f, hud.Space.x, hud.Space.y); moved.Position = new[] { backHere.X, backHere.Y, 0f }; hud.Preview(moved); hud.Follow(); var rb = hud.BoxOf(moved.Id);
+            Expect(rb.xMax > 0f && rb.xMin < hud.Space.x && rb.yMax > 0f && rb.yMin < hud.Space.y, "\"Recuperar HUDs\" a traz de volta: " + rb); hud.Preview(huds[1]); _checks++;
+            // several at one point: the bigger layer is on top, then the bigger depth; transparency; hidden
+            var hudUnder = HudItem("hud_center", hatAsset, "Por baixo", 20); var hudOver = HudItem("hud_center", packAsset, "Por cima", 21); hudOver.Hud = hudOver.Hud with { Layer = 3 }; hudUnder.Position = new[] { 0f, 0f, 5f };
+            hud.Apply(huds.Concat(new[] { hudUnder, hudOver }).ToList()); yield return Until(() => hud.Count == 10, "duas HUDs no mesmo ponto", 10f); hud.Follow();
+            var top = hud.Pick(OnPart(hudOver.Id)); Expect(top != null && top.Id == hudOver.Id && hud.Ordered()[0].Data.Id == hudOver.Id, "a camada maior fica por cima mesmo com menos profundidade");
+            Expect(hud.RootOf(hudOver.Id).position.z < hud.RootOf(hudUnder.Id).position.z, "e é desenhada mais perto da câmera da HUD");
+            var faded = hudOver.Copy(); faded.Hud = faded.Hud with { Opacity = .4f }; var originals = hud.StateOf(hudOver.Id).Materials.SelectMany(x => x.Originals).ToList(); var fullBright = hud.RootOf(hudOver.Id).GetComponentsInChildren<Renderer>().Select(r => r.sharedMaterial).ToList();
+            Expect(fullBright.All(m => m != null && m.shader.name == "HDRP/Unlit" && m.name.StartsWith("HUD ") && m.renderQueue < 3000), "a HUD é desenhada sem luz (como no Second Life), opaca a 100%: " + string.Join(",", fullBright.Select(m => m == null ? "-" : m.shader.name + "/" + m.renderQueue))); _checks++;
+            hud.Preview(faded); hud.Follow();
+            var fadedMaterials = hud.RootOf(hudOver.Id).GetComponentsInChildren<Renderer>().Select(r => r.sharedMaterial).ToList();
+            Expect(hud.StateOf(hudOver.Id).OpacityWorks && fadedMaterials.All(m => m != null && m.GetColor("_UnlitColor").a < .45f && m.renderQueue >= 3000) && originals.All(m => m == null || !m.name.StartsWith("HUD ") && (!m.HasProperty("_BaseColor") || m.GetColor("_BaseColor").a > .99f)), "a transparência usa cópias dos materiais; os do objeto ficam como estão");
+            yield return Snap("hud-camadas-transparencia");
+            faded.Hud = faded.Hud with { Opacity = 1f, Visible = false }; hud.Preview(faded); hud.Follow(); Expect(!hud.RootOf(hudOver.Id).gameObject.activeSelf && hud.Pick(OnPart(hudOver.Id))?.Id != hudOver.Id, "oculta, some e não pega o clique");
+            Expect(hud.RootOf(hudOver.Id).GetComponentsInChildren<Renderer>(true).Select(r => r.sharedMaterial).All(m => m != null && m.name.StartsWith("HUD ") && m.renderQueue < 3000 && m.GetColor("_UnlitColor").a > .99f) && originals.All(m => m == null || !m.name.StartsWith("HUD ")), "com opacidade 1 a HUD volta a ser opaca, e os materiais do objeto nunca mudaram");
+            var packPart = MouseAt(new Vector2(packBox.center.x - packBox.width * .3f, packBox.center.y)); Expect(hud.Pick(packPart, true) != null, "antes de ocultar, a HUD está lá"); hud.Hidden = true; Expect(hud.Pick(packPart, true) == null, "\"Ocultar todas\" esconde todas"); hud.Hidden = false; _checks++;
+            // nobody else sees it: the body never wears a HUD point, and nothing of it goes to the island
+            var bodyCheck = AvatarView.Create(4250, "outro", Color.white); var bodyWorn = bodyCheck.GetComponent<AvatarAttachments>(); bodyWorn.Apply(huds); yield return null;
+            Expect(bodyWorn.Ids.Count == 0, "um corpo (o que os outros veem) nunca mostra uma HUD"); Destroy(bodyCheck.gameObject);
+            // the editor (handles and numbers) and the menu of the right button
+            var editor = app.EditHud(huds[4].Id); Expect(editor != null && editor.parent != null, "o editor da HUD abre"); yield return null; yield return null;
+            Expect(editor.HandleTips.Count == 3, "três alças sobre a HUD (X, Y, Z)"); yield return Snap("hud-editor");
+            { var saveButton = UnityEngine.UIElements.UQueryExtensions.Query<UnityEngine.UIElements.Button>(editor).ToList().FirstOrDefault(b => b.text == "Salvar"); var screenBox = app.Ui.Root.worldBound;
+              Expect(saveButton != null && editor.worldBound.yMax <= screenBox.yMax + 1f && saveButton.worldBound.yMax <= screenBox.yMax && UnityEngine.UIElements.UQueryExtensions.Query<UnityEngine.UIElements.Button>(editor).ToList().All(b => b.worldBound.height < 44f), "o editor cabe na tela de 720 linhas, com Salvar à vista e os botões numa linha só: janela " + editor.worldBound + " tela " + screenBox); _checks++; }
+            editor.SetTool(LifeVerse.Unity.UI.AttachmentEditRules.Tool.Move); editor.DragBy(0, 200f); Expect(Mathf.Abs(editor.Now.Position[0] - 1f) < .001f, "arrastar 200 pixels na alça X move 1 metro da HUD"); hud.Follow();
+            var editedAt = Shown(huds[4].Id); var homeAt = LifeVerse.Shared.Avatar.HudLayout.Center(huds[4].Point, 0, 0, hud.Space.x, hud.Space.y); Expect(Mathf.Abs(editedAt.x - homeAt.X - 200f) < 2f, "e a HUD anda na hora");
+            editor.SetTool(LifeVerse.Unity.UI.AttachmentEditRules.Tool.Rotate); editor.DragBy(2, 90f); Expect(Mathf.Abs(editor.Now.Rotation[2] - 45f) < .01f, "girar no Z");
+            editor.SetTool(LifeVerse.Unity.UI.AttachmentEditRules.Tool.Scale); editor.DragBy(0, 160f); Expect(Mathf.Abs(editor.Now.Scale[0] - 2f) < .01f && Mathf.Abs(editor.Now.Scale[1] - 2f) < .01f, "escalar proporcional");
+            editor.SetNumbers(new[] { .5f, .25f, 1f }, null, null); Expect(editor.Now.Position[1] == .25f, "os números mudam a HUD"); editor.SetOpacity(.5f); editor.SetLayer(4); Expect(Mathf.Abs(hud.DataOf(huds[4].Id).Hud.Opacity - .5f) < .01f && hud.DataOf(huds[4].Id).Hud.Layer == 4, "opacidade e camada mudam na hora");
+            editor.Cancel(); yield return null; hud.Follow(); Expect(Vector2.Distance(Shown(huds[4].Id), new Vector2(homeAt.X, homeAt.Y)) < 2f && hud.DataOf(huds[4].Id).Hud.Opacity > .99f, "cancelar devolve tudo como estava");
+            var menuLabels = app.HudRadial(huds[4].Id).Select(i => i.Label).ToList();
+            foreach (var label in new[] { "Editar", "Desanexar", "Ocultar", "Inspecionar", "Propriedades", "Restaurar posição", "Remover da HUD" }) Expect(menuLabels.Contains(label), "o menu da HUD tem " + label + ": " + string.Join(", ", menuLabels));
+            Expect(app.OpenContextMenu(MouseAt(hud.BoxOf(huds[4].Id).center)) && app.ContextTarget == "hud", "o botão direito sobre a HUD abre o menu dela, não o do mundo"); app.Hud.Radial.Close();
+            hud.Apply(new List<AttachmentData>()); Expect(hud.Count == 0, "tiradas, somem da tela"); app.Client.Objects.AssetLoader = hudWorldLoader; AvatarAttachments.Loader = asset => System.Threading.Tasks.Task.FromResult(asset == hatAsset ? hatGlb : null); _checks++;
             // the window: list, wear, change, take off
             var wornRow = "{\"id\":\"" + hatId + "\",\"inventoryItemId\":\"" + Guid.NewGuid() + "\",\"assetId\":\"" + hatAsset + "\",\"name\":\"Chapéu\",\"point\":\"head_top\",\"pointName\":\"Topo da cabeça\",\"position\":[0,0,0],\"rotation\":[0,0,0],\"scale\":[1,1,1],\"equipped\":true,\"revision\":2,\"canModify\":true}";
             var invItem = Guid.NewGuid(); stub.Routes["GET /api/v1/users/me/avatar/attachments"] = "{\"profiles\":[\"humanoid\"],\"attachments\":[" + wornRow + "]}"; var farItem = Guid.NewGuid(); stub.Routes["GET /api/v1/inventory/items?view=all&page=1&pageSize=100"] = "{\"hasMore\":true,\"items\":[{\"id\":\"" + invItem + "\",\"name\":\"Boné\"}]}"; stub.Routes["GET /api/v1/inventory/items?view=all&page=2&pageSize=100"] = "{\"hasMore\":false,\"items\":[{\"id\":\"" + farItem + "\",\"name\":\"Óculos de sol\"}]}";
@@ -2059,6 +2143,67 @@ namespace LifeVerse.Unity.Server
                 wxSky.LocalWeather = LifeVerse.Shared.Land.WeatherCycle.Random; yield return null;
                 Expect(wxSky.WeatherShown == LifeVerse.Shared.Land.WeatherCycle.At(wxSky.IslandId, DateTimeOffset.UtcNow), "o tempo aleatório é o do ciclo da ilha: " + wxSky.WeatherShown); _checks++;
                 wxSky.LocalWeather = wxOldWeather; wxSky.LocalHour = wxOldHour; wxSky.SetWetness(0f); app.Follow.Pitch = wxPitch; app.Settings.GraphicsPreset = wxPreset; LifeVerse.Unity.UI.GraphicsQuality.Apply(app.Settings); app.ApplySettingsToWorld(); yield return null;
+            }
+            {   // sitting and getting up (request of 8/12/2026): whatever put the avatar down, the HUD shows "Levantar", W A S D move the camera and not the body, the button gets up
+                var stPlayer = app.Player; var stFollow = app.Follow; var stButton = app.Hud.Stand; stPlayer.Scripted = () => default; yield return new WaitForSeconds(.4f);
+                Expect(!stButton.Shown && stPlayer.Seating.State == LifeVerse.Unity.Avatar.SeatingState.Standing, "em pé, sem o botão Levantar"); _checks++;
+                // on the ground first: an earlier part may have left the person flying)
+                string StWhy() => "voando " + stPlayer.State.Flying + ", nadando " + stPlayer.State.Swimming + ", sentado " + stPlayer.State.Seated + "/" + stPlayer.ServerSeated + ", dirigindo " + (stPlayer.Driving != null) + ", no mundo " + stPlayer.Spawned;
+                if (stPlayer.State.Flying) { var stLand = false; stPlayer.Scripted = () => { if (stLand) return default; stLand = true; return new PlayerInputSample { Fly = true }; }; }
+                if (stPlayer.Driving != null || stPlayer.ServerSeated || stPlayer.State.Seated) stPlayer.StandUp();
+                if (stPlayer.State.Swimming)   // an earlier part left the person in the sea: to the nearest dry, flat ground
+                {
+                    var stMap = app.Client.Terrain.Map; var stHere = stPlayer.GamePosition; var stDry = new Vector2(float.NaN, 0f); var stBest = float.MaxValue;
+                    for (var x = -stMap.HalfExtent + 6f; x < stMap.HalfExtent - 6f; x += 2f)
+                        for (var z = -stMap.HalfExtent + 6f; z < stMap.HalfExtent - 6f; z += 2f)
+                        {
+                            var h = stMap.SampleHeight(x, z); if (h < stMap.SeaLevel + 1.2f) continue;
+                            if (Mathf.Abs(stMap.SampleHeight(x + 3f, z) - h) > .6f || Mathf.Abs(stMap.SampleHeight(x, z + 3f) - h) > .6f || stMap.SampleHeight(x - 3f, z) < stMap.SeaLevel + 1f || stMap.SampleHeight(x, z - 3f) < stMap.SeaLevel + 1f) continue;
+                            var d = (x - stHere.x) * (x - stHere.x) + (z - stHere.z) * (z - stHere.z); if (d < stBest) { stBest = d; stDry = new Vector2(x, z); }
+                        }
+                    if (float.IsNaN(stDry.x))   // the whole island is under the sea by now: the owner raises a hill where the person is and goes up on it
+                    {
+                        stDry = new Vector2(Mathf.Round(stHere.x), Mathf.Round(stHere.z));
+                        for (var raise = 0; raise < 40 && stMap.SampleHeight(stDry.x, stDry.y) < stMap.SeaLevel + 1.5f; raise++) { app.Client.Send(new SubmitTerrainEditMessage((int)TerrainTool.Raise, stDry.x, stDry.y, 14f, 1f, 0)); yield return new WaitForSeconds(.25f); }
+                        for (var level = 0; level < 6; level++) { app.Client.Send(new SubmitTerrainEditMessage((int)TerrainTool.Smooth, stDry.x, stDry.y, 6f, 1f, 0)); yield return new WaitForSeconds(.2f); }
+                        yield return new WaitForSeconds(1f);
+                    }
+                    Expect(!float.IsNaN(stDry.x) && stMap.SampleHeight(stDry.x, stDry.y) > stMap.SeaLevel + 1f, "achar (ou erguer) chão seco para o teste de sentar: altura " + stMap.SampleHeight(stDry.x, stDry.y) + ", mar " + stMap.SeaLevel);
+                    yield return new WaitForSeconds(1.1f); Expect(app.Client.RequestTeleport("", stDry.x, stDry.y), "ir até o chão seco"); yield return Until(() => !stPlayer.State.Swimming, "sair do mar", 12f, StWhy); yield return new WaitForSeconds(.8f);
+                }
+                yield return Until(() => stPlayer.Spawned && !stPlayer.State.Flying && !stPlayer.State.Swimming && !stPlayer.State.Seated && !stPlayer.ServerSeated && stPlayer.Driving == null, "ficar de pé no chão antes de sentar", 12f, StWhy); stPlayer.Scripted = () => default;
+                var stHome = stPlayer.GamePosition; var stBench = LifeVerse.Unity.UI.BuildCommands.NewState("cube", stHome + new Vector3(1.6f, .225f, 0f));
+                stBench.Name = "Banco de sentar"; stBench.ScaleX = 1.2f; stBench.ScaleY = .45f; stBench.ScaleZ = .5f; stBench.PhysicsJson = LifeVerse.Shared.Building.SeatRules.Write("{\"collision\":true}", new LifeVerse.Shared.Building.SeatSettings(1, .45f));
+                var stId = Guid.Empty; Expect(app.Builder.CreateState(stBench, made => stId = made.Id, false, false), "pedir o banco"); yield return Until(() => stId != Guid.Empty && app.Client.Objects.StateOf(stId) != null, "o banco aparecer");
+                Expect(stPlayer.SitOnObject(stId), "pedir o lugar no banco: " + StWhy()); yield return Until(() => stPlayer.OnObjectSeat && stPlayer.Seating.State == LifeVerse.Unity.Avatar.SeatingState.SeatedCamera, "sentar e o controle ir para a câmera");
+                Expect(stButton.Shown && stButton.Button.enabledSelf && stButton.Button.text == "Levantar" && stPlayer.Seating.Origin == LifeVerse.Unity.Avatar.SeatOrigin.Object, "sentado, o botão Levantar aparece embaixo: " + stPlayer.Seating.Origin); _checks++;
+                var stBox = stButton.Button.worldBound; var stPanel = app.Ui.Root.worldBound;
+                Expect(Mathf.Abs(stBox.center.x - stPanel.center.x) < 4f && stBox.yMax < app.Hud.BottomBar.worldBound.yMin && stBox.yMin > stPanel.height * .6f, "o botão fica no meio, embaixo, sobre a barra: " + stBox + " tela " + stPanel); _checks++;
+                // W and A held: the camera comes closer and circles, the body stays on the seat
+                var stSeat = stPlayer.GamePosition; var stYaw = stFollow.Yaw; var stDistance = stFollow.Distance; var stWas = stPlayer.Seating.Sittings;
+                stPlayer.Scripted = () => new PlayerInputSample { Forward = 1f, Right = -1f }; yield return new WaitForSeconds(1f); stPlayer.Scripted = () => default;
+                Expect(Vector3.Distance(stPlayer.GamePosition, stSeat) < .02f && stPlayer.OnObjectSeat && stPlayer.Seating.Sittings == stWas, "W e A não tiram ninguém da cadeira nem movem o corpo: " + Vector3.Distance(stPlayer.GamePosition, stSeat)); _checks++;
+                Expect(Mathf.DeltaAngle(stYaw, stFollow.Yaw) > 30f && stFollow.Distance < stDistance - 1f, "W aproxima a câmera e A a gira em volta do avatar: giro " + Mathf.DeltaAngle(stYaw, stFollow.Yaw) + ", distância " + stDistance + " -> " + stFollow.Distance); _checks++;
+                yield return new WaitForSeconds(.4f); yield return Snap("seat-levantar");
+                // the button
+                var stClicked = typeof(UnityEngine.UIElements.Clickable).GetField("clicked", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)?.GetValue(stButton.Button.clickable) as Action;
+                Expect(stClicked != null, "o botão faz alguma coisa"); stClicked(); stClicked();   // twice: one request
+                Expect(stPlayer.Seating.State == LifeVerse.Unity.Avatar.SeatingState.StandingUp && stButton.Presses >= 2, "apertar Levantar pede para levantar"); _checks++;
+                yield return Until(() => !stPlayer.OnObjectSeat && !stPlayer.State.Seated && !stButton.Shown, "levantar pelo botão e o botão sumir");
+                yield return new WaitForSeconds(.6f); Expect(Vector3.Distance(stPlayer.GamePosition, stHome) < .7f && stPlayer.Posture == NetworkPosture.Standing, "de pé onde estava: " + stPlayer.GamePosition + " casa " + stHome); _checks++;
+                // the keys walk again
+                stPlayer.Scripted = () => new PlayerInputSample { Forward = 1f }; yield return new WaitForSeconds(.4f); stPlayer.Scripted = () => default;
+                Expect(Vector3.Distance(stPlayer.GamePosition, stHome) > .3f, "em pé, W anda de novo"); _checks++;
+                // sitting again shows the button again; the seat going away stands the person up and takes it away
+                yield return new WaitForSeconds(.5f); Expect(stPlayer.SitOnObject(stId), "sentar de novo"); yield return Until(() => stPlayer.OnObjectSeat && stButton.Shown, "o botão reaparecer ao sentar de novo"); _checks++;
+                app.Builder.Delete(new[] { stId }, false); yield return Until(() => !stPlayer.OnObjectSeat && !stButton.Shown && app.Client.Objects.StateOf(stId) == null, "apagar o banco levanta a pessoa e tira o botão", 10f); _checks++;
+                // on the ground (X)
+                stPlayer.RequestSit(); yield return Until(() => stPlayer.Posture == NetworkPosture.SeatedGround && stButton.Shown && stPlayer.Seating.Origin == LifeVerse.Unity.Avatar.SeatOrigin.Ground, "sentado no chão, o mesmo botão"); _checks++;
+                var stGround = stPlayer.GamePosition; stPlayer.Scripted = () => new PlayerInputSample { Right = 1f }; yield return new WaitForSeconds(.6f); stPlayer.Scripted = () => default;
+                Expect(Vector3.Distance(stPlayer.GamePosition, stGround) < .02f && stPlayer.Posture == NetworkPosture.SeatedGround, "no chão, D também só move a câmera"); _checks++;
+                stClicked = typeof(UnityEngine.UIElements.Clickable).GetField("clicked", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)?.GetValue(stButton.Button.clickable) as Action; stClicked();
+                yield return Until(() => stPlayer.Posture == NetworkPosture.Standing && !stButton.Shown, "levantar do chão pelo botão"); _checks++;
+                stFollow.ResetBehind(stPlayer.HeadingDegrees, stDistance); yield return new WaitForSeconds(.3f);
             }
             // the look of the Godot client: the menus of the top bar, the icons of the bar, the open state of a button and the name plates
             Expect(app.Hud.MenuTitles.SequenceEqual(new[] { "Eu", "Avatar", "Comunicar", "Mundo", "Construir", "Ajuda", "Desenvolver" }) && LifeVerse.Unity.UI.UiKit.IconOf(UnityEngine.UIElements.UQueryExtensions.Q<UnityEngine.UIElements.Button>(app.Hud.BottomBar, "btn-build")) == "hammer", "os menus do alto e os ícones da barra"); _checks++;

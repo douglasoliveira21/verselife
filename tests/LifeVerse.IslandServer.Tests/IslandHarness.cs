@@ -18,6 +18,7 @@ public sealed class ScriptHandler(FakeApi api) : HttpMessageHandler
         var path = request.RequestUri!.AbsolutePath;
         if (path.EndsWith("/island-content") && api.ContentJson is { } content) return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent(content) });
         if (path.EndsWith("/island-content")) return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.InternalServerError));
+        if (path.EndsWith("/hud-scripts")) { Interlocked.Increment(ref api.HudScriptRequests); var avatar = path.Split('/')[^2]; return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent(api.HudScriptsJson.TryGetValue(avatar, out var huds) ? huds : "{\"huds\":[]}") }); }
         if (path.EndsWith("/script-state")) { api.ScriptStateWrites.Enqueue(request.Content!.ReadAsStringAsync(cancellationToken).GetAwaiter().GetResult()); return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.NoContent)); }
         if (path.EndsWith("/physics-rest"))
         {
@@ -34,6 +35,9 @@ public sealed class ScriptHandler(FakeApi api) : HttpMessageHandler
 public sealed class FakeApi : IIslandApi
 {
     public volatile string? ContentJson;
+    /// <summary>The HUDs (with their scripts) each avatar wears, as the platform answers /hud-scripts, by avatar id.</summary>
+    public readonly ConcurrentDictionary<string, string> HudScriptsJson = new();
+    public int HudScriptRequests;
     public readonly ConcurrentQueue<string> ScriptStateWrites = new();
     /// <summary>What the island sent to /physics-rest (where bodies came to rest), and whether the fake API refuses it.</summary>
     public readonly ConcurrentQueue<string> RestWrites = new();

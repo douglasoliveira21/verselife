@@ -67,7 +67,7 @@ public sealed partial class IslandServer
         if (!_access.Denies(player.UserId, state.X, state.Z, nowMs)) return;
         if (_access.NearestAllowed(player.UserId, state.X, state.Z, nowMs) is not { } spot) return;
         state.X = (float)spot.X; state.Z = (float)spot.Z; state.Y = _terrain.SampleHeight(state.X, state.Z) + AuthoritativeMovement.GroundOffset;
-        state.VelocityX = state.VelocityY = state.VelocityZ = 0; state.Flying = false; state.Seated = false; player.Seat = null;
+        state.VelocityX = state.VelocityY = state.VelocityZ = 0; state.Flying = false; state.Seated = false; LeaveSeat(player, "pushed");
         var now = DateTimeOffset.UtcNow;
         if (!player.LastPushLog.HasValue || now - player.LastPushLog > TimeSpan.FromSeconds(10)) { player.LastPushLog = now; _log.Write("land_access_pushed", new { player.UserId, x = state.X, z = state.Z }); }
     }
@@ -93,7 +93,7 @@ public sealed partial class IslandServer
         var state = player.State;
         state.X = (float)outcome.X; state.Z = (float)outcome.Z;
         state.Y = _terrain.SampleHeight(state.X, state.Z) + AuthoritativeMovement.GroundOffset;
-        state.VelocityX = state.VelocityY = state.VelocityZ = 0; state.Flying = false; state.Seated = false; player.Seat = null;
+        state.VelocityX = state.VelocityY = state.VelocityZ = 0; state.Flying = false; state.Seated = false; LeaveSeat(player, "teleport");
         _scripting?.Obstacles.Resolve(state); // not inside a wall
         state.Y = Math.Max(state.Y, _terrain.SampleHeight(state.X, state.Z) + AuthoritativeMovement.GroundOffset);
         _wire.Send(player.PeerId, new TeleportResultMessage(true, "ok", state.X, state.Z, (float)outcome.Yaw));

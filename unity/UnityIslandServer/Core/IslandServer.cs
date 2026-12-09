@@ -285,6 +285,8 @@ public sealed partial class IslandServer : IDisposable
             Interlocked.Decrement(ref _playerCount);
             BroadcastUnlock(_locks.ReleaseAll(player.UserId), player.UserId);
             _ = SaveLocationsAsync(new[] { player }, CancellationToken.None);
+            StandFromSeat(player, "left");   // the seat is free at once; coming back, they stand where they got up
+            _scripting?.HudsGone(player.AvatarId);
             if (!player.Released) _suspended[player.AvatarId] = new Suspended(player, _time + _options.SuspendSeconds); // quem sai em viagem não volta sozinho
             foreach (var other in _players.Values.Where(x => x.Authenticated)) _wire.Send(other.PeerId, new DespawnPlayerMessage(peerId, true));
         }
@@ -375,11 +377,12 @@ public sealed partial class IslandServer : IDisposable
         if (admission.ProtocolVersion != _config.TicketProtocolVersion || !_usedTickets.Add(admission.TokenId)) { Reject(player, "ticket_reused_or_invalid"); return; }
         if (_suspended.Remove(admission.AvatarId, out var suspended)) { player.State = suspended.Player.State; player.Facing = suspended.Player.Facing; player.Seat = suspended.Player.Seat; player.AvatarId = admission.AvatarId; }
         else PlaceArriving(player, admission); // onde estava da última vez nesta ilha, ou ao redor do ponto de entrada
-        if (player.Seat is { } held && Taken(held.Object, held.Index, player)) StandFromSeat(player);
+        if (player.Seat is { } held && Taken(held.Object, held.Index, player)) StandFromSeat(player, "removed");
         player.CanEditTerrain = admission.CanEditTerrain;
         player.Admitting = false; player.Authenticated = true;
         player.UserId = admission.UserId; player.AvatarId = admission.AvatarId; player.SessionId = admission.SessionId;
         player.DisplayName = admission.DisplayName; player.AppearanceJson = admission.AppearanceJson;
+        _scripting?.HudsMayHaveChanged(player.AvatarId, player.UserId);   // the scripts of the HUDs they wear start at the next sync
         _wire.MarkAuthenticated(player.PeerId);
         Interlocked.Increment(ref _playerCount);
         foreach (var existing in _players.Values.Where(x => x.Authenticated && x.PeerId != player.PeerId))
@@ -654,7 +657,7 @@ public sealed partial class IslandServer : IDisposable
     private bool PinDriver(Player player)
     {
         if (_fleet.VehicleOf(player.PeerId) is not { } car) return false;
-        player.Seat = null; player.State.Crouching = false; player.Facing = -car.State.Yaw;
+        LeaveSeat(player, "vehicle"); player.State.Crouching = false; player.Facing = -car.State.Yaw;
         var forwardX = -MathF.Sin(car.State.Yaw); var forwardZ = -MathF.Cos(car.State.Yaw);
         player.State.X = car.State.X; player.State.Y = car.State.Y + VehicleFleet.DriverHeight; player.State.Z = car.State.Z;
         player.State.VelocityX = forwardX * car.State.Speed; player.State.VelocityY = 0; player.State.VelocityZ = forwardZ * car.State.Speed;

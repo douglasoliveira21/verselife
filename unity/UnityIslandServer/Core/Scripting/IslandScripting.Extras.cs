@@ -1,6 +1,7 @@
 using System.Net.Http.Json;
 using System.Text.Json;
 using LifeVerse.Scripting;
+using LifeVerse.Shared.Building;
 
 namespace LifeVerse.IslandServer.Scripts;
 
@@ -36,15 +37,16 @@ public sealed partial class IslandScripting
     /// <summary>Whisper (10 m), say (the usual local chat) and shout (100 m) from the object.</summary>
     public void Chat(ScriptDefinition script, ChatKind kind, string text)
     {
-        if (!_objects.TryGetValue(script.ObjectId, out var source)) return;
-        _say(source.Name, source.Position, text, kind switch { ChatKind.Whisper => 10f, ChatKind.Shout => 100f, _ => 30f });
+        var distance = kind switch { ChatKind.Whisper => 10f, ChatKind.Shout => 100f, _ => 30f };
+        if (!_objects.TryGetValue(script.ObjectId, out var source)) { SayFromHud(script, text, distance); return; }   // a HUD talks from where its owner stands
+        _say(source.Name, source.Position, text, distance);
     }
 
     /// <summary>A private line to an avatar that is on the island (it shows in their chat as a message from the object).</summary>
     public bool TellAvatar(ScriptDefinition script, Guid avatarId, string text)
     {
         if (_avatars.FirstOrDefault(a => a.AvatarId == avatarId) is not { } avatar) return false;
-        _tellUser(avatar.UserId, $"[{(_objects.TryGetValue(script.ObjectId, out var source) ? source.Name : "Objeto")}] {text}"); return true;
+        _tellUser(avatar.UserId, $"[{(_objects.TryGetValue(script.ObjectId, out var source) ? source.Name : _huds.TryGetValue(script.ObjectId, out var hud) ? hud.Name : "Objeto")}] {text}"); return true;
     }
 
     // ---- dialogs and permission requests ----------------------------------------------------------------------
@@ -69,7 +71,7 @@ public sealed partial class IslandScripting
         {
             using var document = JsonDocument.Parse(json); var root = document.RootElement;
             if (root.ValueKind != JsonValueKind.Object) return;
-            if (TryHudAction(who, root) || TryMediaFinished(who, root) || TrySoundFinished(who, root) || TryDebugCommand(who, root)) return;
+            if (TryHudAction(who, root) || TryMediaFinished(who, root) || TrySoundFinished(who, root) || TryDebugCommand(who, root) || TrySeatInput(who, root) || TryHudObjectEvent(who, root)) return;
             if (root.TryGetProperty("touch_end", out var end) && end.ValueKind == JsonValueKind.True) { if (root.TryGetProperty("objectId", out var o) && Guid.TryParse(o.GetString(), out var touched)) TouchEnd(who, touched); return; }
             if (!root.TryGetProperty("id", out var idElement) || !Guid.TryParse(idElement.GetString(), out var id)) return;
             var response = root.TryGetProperty("response", out var r) && r.ValueKind == JsonValueKind.String ? r.GetString() ?? "" : "";
@@ -101,7 +103,7 @@ public sealed partial class IslandScripting
     /// <summary>Tells the API how every script is doing (state, counters, the console lines since the last report, the permissions in force) so the owner sees it in the editor. A failed report is simply tried again next time.</summary>
     public async Task ReportRuntimeAsync(CancellationToken ct)
     {
-        var metrics = _host.AllMetrics(); if (metrics.Count == 0) return;
+        var metrics = _host.AllMetrics().Where(m => !_hudScriptIds.Contains(m.ScriptId)).ToList(); if (metrics.Count == 0) return;   // a HUD's scripts are not the platform's objects
         var logs = new List<object>(); var advance = new Dictionary<Guid, double>(); var epoch = DateTimeOffset.UtcNow - TimeSpan.FromSeconds(Now);
         foreach (var script in metrics.Take(400))
         {
@@ -300,4 +302,71 @@ public sealed partial class IslandScripting
 
     /// <summary>A gesture a script started ended (finished, interrupted because the avatar moved, stopped or replaced): the script that started it hears it.</summary>
     public void AnimationEnded(Guid avatarId, string name, string reason) => _host.AnimationEnded(avatarId, name, reason);
+
+    /// <summary>Set by the server: seat an avatar on an object (null when it sat, else why not), get them up from it, and which object an avatar sits on.</summary>
+    public Func<Guid, Guid, string?>? Seater { get; set; }
+    public Func<Guid, Guid, bool>? Stander { get; set; }
+    public Func<Guid, Guid?>? SeatFinder { get; set; }
+
+    public string? SitAvatar(ScriptDefinition script, Guid avatarId) => Seater is null ? "unavailable" : Seater(script.ObjectId, avatarId);
+    public bool StandAvatar(ScriptDefinition script, Guid avatarId) => Stander?.Invoke(script.ObjectId, avatarId) ?? false;
+    public Guid? SeatOf(Guid avatarId) => SeatFinder?.Invoke(avatarId);
+
+    /// <summary>Somebody sat on an object or got up from it: its scripts hear on_sit / on_stand, and the person's game learns what the walking keys do on that seat.</summary>
+    public void SeatChanged(Guid objectId, AvatarPresence who, bool sat, string reason)
+    {
+        if (sat) SendToAvatar?.Invoke(who.AvatarId, SeatControls.Json(objectId, ControlsOf(objectId)));
+        if (_host.Wants(objectId, sat ? "sit" : "stand")) _host.SeatChanged(objectId, who.AvatarId, who.Name, sat, reason);
+    }
+
+    /// <summary>Set by the server: who sits on an object now.</summary>
+    public Func<Guid, IReadOnlyList<Guid>>? SittersOf { get; set; }
+    private readonly Dictionary<Guid, (Guid Script, SeatControlSet Set)> _seatControls = new();
+    private readonly Dictionary<Guid, (double Second, int Count)> _seatInputs = new();
+    public int SeatInputsRefused { get; private set; }
+
+    /// <summary>The controls of a seat object (camera when no script chose).</summary>
+    public SeatControlSet ControlsOf(Guid objectId) => _seatControls.TryGetValue(objectId, out var found) ? found.Set : SeatControlSet.Default;
+
+    private void SetControls(ScriptDefinition script, Func<SeatControlSet, SeatControlSet> change)
+    {
+        var next = change(ControlsOf(script.ObjectId));
+        if (next.Mode == SeatControlMode.Camera && next.Inputs.Count == 0) _seatControls.Remove(script.ObjectId); else _seatControls[script.ObjectId] = (script.Id, next);
+        if (SittersOf is { } sitters && SendToAvatar is { } send) foreach (var avatar in sitters(script.ObjectId)) send(avatar, SeatControls.Json(script.ObjectId, next));   // whoever already sits gets it at once
+    }
+
+    public string? SetSeatControlMode(ScriptDefinition script, string mode)
+    {
+        if (!SeatControls.TryParseMode(mode, out var parsed)) return "unknown_mode";
+        SetControls(script, set => set with { Mode = parsed }); return null;
+    }
+
+    public string? RegisterSeatInput(ScriptDefinition script, string key, string action)
+    {
+        if (SeatControls.KeyOf(key) is not { } named) return "unknown_key";
+        if (!SeatControls.IsAction(action)) return "bad_action";
+        SetControls(script, set => new SeatControlSet(set.Mode, new Dictionary<string, string>(set.Inputs) { [named] = action })); return null;
+    }
+
+    public void ClearSeatInputs(ScriptDefinition script) => SetControls(script, set => new SeatControlSet(set.Mode, new Dictionary<string, string>()));
+    public string SeatControlModeOf(ScriptDefinition script) => SeatControls.NameOf(ControlsOf(script.ObjectId).Mode);
+
+    /// <summary>The script that chose the controls of its object ended: the seat goes back to the camera.</summary>
+    public void ClearSeatControls(ScriptDefinition script)
+    {
+        if (_seatControls.TryGetValue(script.ObjectId, out var found) && found.Script == script.Id) SetControls(script, _ => SeatControlSet.Default);
+    }
+
+    /// <summary>A key the seated person pressed or let go, sent by their game: it reaches the object's script only if that person sits on it and the seat takes that key.</summary>
+    private bool TrySeatInput(AvatarPresence who, JsonElement root)
+    {
+        if (!root.TryGetProperty("seat_input", out var flag) || flag.ValueKind != JsonValueKind.True) return false;
+        if (SeatFinder?.Invoke(who.AvatarId) is not { } seat || !root.TryGetProperty("key", out var k) || k.ValueKind != JsonValueKind.String || SeatControls.KeyOf(k.GetString()) is not { } key) { SeatInputsRefused++; return true; }
+        if (SeatControls.ActionFor(ControlsOf(seat), key) is not { } action) { SeatInputsRefused++; return true; }   // the camera's key: no script hears it
+        var second = Math.Floor(Now); var count = _seatInputs.TryGetValue(who.AvatarId, out var seen) && seen.Second == second ? seen.Count + 1 : 1; _seatInputs[who.AvatarId] = (second, count);
+        if (count > SeatControls.MaxInputsPerSecond) { SeatInputsRefused++; return true; }
+        var pressed = root.TryGetProperty("pressed", out var p) && p.ValueKind == JsonValueKind.True;
+        if (_host.Wants(seat, "seat_input")) _host.SeatInput(seat, who.AvatarId, who.Name, key, action, pressed);
+        return true;
+    }
 }

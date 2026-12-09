@@ -85,6 +85,7 @@ namespace LifeVerse.Unity.UI
                 case InventoryAction.Edit: if (category == "bodyparts") { if (_c.OpenAppearance == null) Say("O editor de aparência abre dentro de uma ilha.", true); else _c.OpenAppearance(id); } else if (category == "gestures") SetTrigger(id, name); else if (category == "scripts") OpenText(id, name); else _c.OpenAttachments?.Invoke(); break;
                 case InventoryAction.Wear: case InventoryAction.Replace: if (category == "bodyparts") WearBodyPart(id, name); else Attach("replace"); break;
                 case InventoryAction.Attach: Attach("add"); break;
+                case InventoryAction.AttachHud: if (_c.AttachToHud == null) Say("A HUD só existe dentro de uma ilha.", true); else _c.AttachToHud(id, name); break;
                 case InventoryAction.Detach: if (worn != null) this.Then(_c.Api.ApiAsync("DELETE", AttachmentsWindow.Route + "/" + worn.Id, null), r => { if (r.Status >= 200 && r.Status < 300) { Say(name + " tirado do corpo.", false); _c.AttachmentsChanged?.Invoke(); } else Say(AttachmentsWindow.Explain(r.Body) ?? UiTasks.Explain(r.Status, r.Body), true); }); break;
                 case InventoryAction.ApplyToObject: if (_c.ApplyTexture == null || !_c.ApplyTexture(dropped)) Say("Escolha um objeto seu no modo Construir para aplicar a imagem.", true); else Say("Imagem «" + name + "» aplicada no objeto escolhido.", false); break;
                 case InventoryAction.Copy: Clipboard = (id, false, false, name); Say("«" + name + "» copiado: use Colar numa pasta.", false); break;

@@ -1,4 +1,4 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using System.IdentityModel.Tokens.Jwt;
 using LifeVerse.Api.Data;
 using LifeVerse.Api.Modules.Assets;
@@ -13,6 +13,8 @@ public sealed record AttachRequest(Guid InventoryItemId, string? Point, string? 
 public sealed record AttachTransformRequest(float[]? Position, float[]? Rotation, float[]? Scale, float? Sway = null);
 public sealed record LookAttachment(Guid InventoryItemId, string Point, float[] Position, float[] Rotation, float[] Scale, int Order = 0, float Sway = 0);
 public sealed record AttachMoveRequest(string? Point, string? Mode);
+/// <summary>The personal settings of a HUD; what is left out stays as it is. An empty label clears it.</summary>
+public sealed record HudSettingsRequest(bool? Visible = null, bool? Locked = null, float? Opacity = null, int? Layer = null, bool? Minimized = null, string? Label = null, bool? Interactive = null);
 public sealed record AttachmentResult(bool Ok, string? Error = null, object? Data = null);
 
 /// <summary>
@@ -33,8 +35,15 @@ public static class AvatarAttachments
         id = a.Id, inventoryItemId = a.InventoryItemId, assetId = a.AssetId, name = itemName, point = a.AttachmentPoint, pointName = AttachmentPoints.Find(a.AttachmentPoint)?.Name ?? a.AttachmentPoint,
         position = new[] { (float)a.PositionX, (float)a.PositionY, (float)a.PositionZ }, rotation = new[] { a.RotationX, a.RotationY, a.RotationZ }, scale = new[] { (float)a.ScaleX, (float)a.ScaleY, (float)a.ScaleZ },
         equipped = a.Equipped, order = a.SortOrder, profileVersion = a.SkeletonProfileVersion, revision = a.Revision, canModify = ItemRights.Has(rights, Right.Modify), updatedAt = a.UpdatedAt,
-        originalPoint = OriginalPoint(a), originalPointName = OriginalPoint(a) is { } o ? AttachmentPoints.Find(o)?.Name ?? o : null, sway = Sway(a)
+        originalPoint = OriginalPoint(a), originalPointName = OriginalPoint(a) is { } o ? AttachmentPoints.Find(o)?.Name ?? o : null, sway = Sway(a),
+        hud = Hud(a.AttachmentPoint) ? HudOf(a) : null
     };
+
+    /// <summary>The personal settings of a HUD (shown, locked, opacity, layer, folded, label, clickable), kept with the attachment.</summary>
+    public static HudSettings HudOf(AvatarAttachment a) => HudLayout.Read(SettingsOf(a));
+
+    /// <summary>The limits of a placement at a point: a HUD lives in the screen's own space (HUD metres of 200 pixels) and may go much further from its point than a body attachment.</summary>
+    public static AttachmentPoints.Limits LimitsAt(string point) => Hud(point) ? Limits with { MaxOffset = Math.Max(Limits.MaxOffset, HudLayout.MaxOffset) } : Limits;
 
     /// <summary>The catalog this avatar can use (so a client never has to know the list): every point with its region, bone and Second Life name, and the limits.</summary>
     public static object Catalog(IEnumerable<string>? profiles = null) => new
@@ -119,9 +128,10 @@ public static class AvatarAttachments
     /// <summary>How much a worn object sways with the body (0: not at all, 1: a lot): a light secondary movement, never a physics body.</summary>
     public static float Sway(AvatarAttachment a) => SettingsOf(a) is { ValueKind: JsonValueKind.Object } s && s.TryGetProperty("sway", out var w) && w.TryGetSingle(out var v) ? Math.Clamp(v, 0f, 1f) : 0f;
 
-    private static void WriteSettings(AvatarAttachment a, string? originalPoint, bool keepOriginal, float? sway)
+    private static void WriteSettings(AvatarAttachment a, string? originalPoint, bool keepOriginal, float? sway, HudSettings? hud = null)
     {
         var map = new Dictionary<string, object>();
+        if (HudLayout.Write(hud ?? HudOf(a)) is { } kept) map["hud"] = kept;   // the HUD's settings stay whatever else changes
         var original = keepOriginal ? originalPoint ?? OriginalPoint(a) : null; if (original is not null) map["originalPoint"] = original;
         var s = sway ?? Sway(a); if (s > 0) map["sway"] = Math.Round(s, 3);
         a.SettingsJson = JsonSerializer.Serialize(map);
@@ -171,7 +181,7 @@ public static class AvatarAttachments
             if (item is null) { skipped.Add("attachment:" + label); continue; }
             var asked = AttachmentPoints.Find(w.Point); if (asked is null) { skipped.Add("attachment:" + label); continue; }
             var point = AttachmentPoints.Resolve(asked.Key, profiles) ?? AttachmentPoints.Fallback(asked, profiles); if (point is null) { skipped.Add("attachment:" + label); continue; }
-            var canPlace = ItemRights.Has(item.OwnerRights, Right.Modify) && AttachmentPoints.CheckTransform(Limits, w.Position, w.Rotation, w.Scale) is null;
+            var canPlace = ItemRights.Has(item.OwnerRights, Right.Modify) && AttachmentPoints.CheckTransform(LimitsAt(point.Key), w.Position, w.Rotation, w.Scale) is null;
             if (total >= Limits.MaxTotal || (point.IsHud ? huds >= Limits.MaxHud : perPoint.GetValueOrDefault(point.Key) >= Limits.MaxPerPoint)) { skipped.Add("attachment:" + label); continue; }
             var row = rows.SingleOrDefault(a => a.InventoryItemId == item.Id);
             if (row is null) { row = new AvatarAttachment { Id = Guid.NewGuid(), AvatarId = avatar.Id, InventoryItemId = item.Id, AssetId = item.AssetId, AttachmentPoint = point.Key, CreatedAt = now, SkeletonProfileVersion = AttachmentPoints.SkeletonProfileVersion }; db.AvatarAttachments.Add(row); rows.Add(row); }
@@ -205,7 +215,7 @@ public static class AvatarAttachments
         var profiles = await ProfilesAsync(db, avatar, ct);
         var point = AttachmentPoints.Resolve(r.Point, profiles); if (point is null) return new(false, AttachmentPoints.Find(r.Point) is null ? "unknown_point" : "point_unavailable");
         var (item, error) = await UsableAsync(db, user, r.InventoryItemId, ct); if (item is null) return new(false, error);
-        var transform = AttachmentPoints.CheckTransform(Limits, r.Position, r.Rotation, r.Scale); if (transform is not null) return new(false, transform);
+        var transform = AttachmentPoints.CheckTransform(LimitsAt(point.Key), r.Position, r.Rotation, r.Scale); if (transform is not null) return new(false, transform);
         var customized = r.Position is not null || r.Rotation is not null || r.Scale is not null;
         if (customized && !ItemRights.Has(item.OwnerRights, Right.Modify)) return new(false, "no_modify_right");
 
@@ -254,8 +264,27 @@ public static class AvatarAttachments
         if (!ItemRights.Has(item.OwnerRights, Right.Modify)) return new(false, "no_modify_right");
         if (r.Position is null && r.Rotation is null && r.Scale is null && r.Sway is null) return new(false, "nothing_to_change");
         if (r.Sway is { } sway && (!float.IsFinite(sway) || sway < 0 || sway > 1)) return new(false, "bad_sway");
-        var bad = AttachmentPoints.CheckTransform(Limits, r.Position, r.Rotation, r.Scale); if (bad is not null) return new(false, bad);
+        var bad = AttachmentPoints.CheckTransform(LimitsAt(row.AttachmentPoint), r.Position, r.Rotation, r.Scale); if (bad is not null) return new(false, bad);
         Place(row, r.Position ?? [(float)row.PositionX, (float)row.PositionY, (float)row.PositionZ], r.Rotation ?? [(float)row.RotationX, (float)row.RotationY, (float)row.RotationZ], r.Scale ?? [(float)row.ScaleX, (float)row.ScaleY, (float)row.ScaleZ]); if (r.Sway is { } s) WriteSettings(row, null, true, s);
+        row.UpdatedAt = now; row.Revision++;
+        await db.SaveChangesAsync(ct); return new(true, null, View(row, item.DisplayName, item.OwnerRights));
+    }
+
+    /// <summary>
+    /// The personal settings of an object worn on the screen: shown or hidden, locked, opacity, layer, folded, label, clickable. They are only how the owner sees their own screen, so an
+    /// object that cannot be modified may still be hidden, locked or put on another layer (its placement still needs the right to modify).
+    /// </summary>
+    public static async Task<AttachmentResult> HudAsync(LifeVerseDbContext db, Guid user, Guid id, HudSettingsRequest r, DateTimeOffset now, CancellationToken ct)
+    {
+        var (row, item) = await OwnAsync(db, user, id, ct); if (row is null || item is null) return new(false, "not_found");
+        if (!row.Equipped) return new(false, "not_attached");
+        if (!Hud(row.AttachmentPoint)) return new(false, "not_hud");
+        if (r is { Visible: null, Locked: null, Opacity: null, Layer: null, Minimized: null, Label: null, Interactive: null }) return new(false, "nothing_to_change");
+        var was = HudOf(row);
+        var label = r.Label is null ? was.Label : string.IsNullOrWhiteSpace(r.Label) ? null : r.Label.Trim();
+        var next = new HudSettings(r.Visible ?? was.Visible, r.Locked ?? was.Locked, r.Opacity ?? was.Opacity, r.Layer ?? was.Layer, r.Minimized ?? was.Minimized, label, r.Interactive ?? was.Interactive);
+        if (HudLayout.Check(next) is { } bad) return new(false, bad);
+        WriteSettings(row, null, true, null, next);
         row.UpdatedAt = now; row.Revision++;
         await db.SaveChangesAsync(ct); return new(true, null, View(row, item.DisplayName, item.OwnerRights));
     }
@@ -320,6 +349,7 @@ public static class AvatarAttachments
         g.MapGet("", async (HttpContext c, LifeVerseDbContext db, TimeProvider t, CancellationToken ct) => !Who(c, out var me) ? Results.Unauthorized() : await ListAsync(db, me, t.GetUtcNow(), ct) is { } view ? Results.Ok(view) : Results.NotFound());
         g.MapPost("", async (AttachRequest r, HttpContext c, LifeVerseDbContext db, TimeProvider t, ILoggerFactory log, CancellationToken ct) => await Run(c, log, "attachment_attached", me => AttachAsync(db, me, r, t.GetUtcNow(), ct), created: true));
         g.MapPatch("/{id:guid}", async (Guid id, AttachTransformRequest r, HttpContext c, LifeVerseDbContext db, TimeProvider t, ILoggerFactory log, CancellationToken ct) => await Run(c, log, "attachment_transformed", me => TransformAsync(db, me, id, r, t.GetUtcNow(), ct)));
+        g.MapPatch("/{id:guid}/hud", async (Guid id, HudSettingsRequest r, HttpContext c, LifeVerseDbContext db, TimeProvider t, ILoggerFactory log, CancellationToken ct) => await Run(c, log, "attachment_hud_settings", me => HudAsync(db, me, id, r, t.GetUtcNow(), ct)));
         g.MapPost("/{id:guid}/reset", async (Guid id, HttpContext c, LifeVerseDbContext db, TimeProvider t, ILoggerFactory log, string? part, CancellationToken ct) => await Run(c, log, "attachment_reset", me => ResetAsync(db, me, id, part, t.GetUtcNow(), ct)));
         g.MapPost("/{id:guid}/move", async (Guid id, AttachMoveRequest r, HttpContext c, LifeVerseDbContext db, TimeProvider t, ILoggerFactory log, CancellationToken ct) => await Run(c, log, "attachment_moved", me => MoveAsync(db, me, id, r, t.GetUtcNow(), ct)));
         g.MapDelete("/{id:guid}", async (Guid id, HttpContext c, LifeVerseDbContext db, TimeProvider t, ILoggerFactory log, CancellationToken ct) => await Run(c, log, "attachment_detached", me => DetachAsync(db, me, id, t.GetUtcNow(), ct)));

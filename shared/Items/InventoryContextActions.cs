@@ -7,7 +7,7 @@ public enum InventoryAction
 {
     Open, Preview, Place, Edit, Wear, Replace, Attach, Detach, ApplyToObject, Play,
     Copy, Cut, Paste, Duplicate, Rename, MoveToFolder, Favorite, Unfavorite, Delete, Properties,
-    NewSubfolder, Teleport, StopAnimations,
+    NewSubfolder, Teleport, StopAnimations, AttachHud,
 }
 
 /// <summary>The groups the full menu is divided in (each one under a heading, so no line has to shrink).</summary>
@@ -33,7 +33,7 @@ public static class InventoryContextActions
     public static readonly IReadOnlyDictionary<InventoryAction, string> Labels = new Dictionary<InventoryAction, string>
     {
         [InventoryAction.Open] = "Abrir", [InventoryAction.Preview] = "Pré-visualizar", [InventoryAction.Place] = "Colocar no mundo", [InventoryAction.Edit] = "Editar",
-        [InventoryAction.Wear] = "Vestir", [InventoryAction.Replace] = "Substituir o que está no lugar", [InventoryAction.Attach] = "Anexar", [InventoryAction.Detach] = "Tirar",
+        [InventoryAction.Wear] = "Vestir", [InventoryAction.Replace] = "Substituir o que está no lugar", [InventoryAction.Attach] = "Anexar", [InventoryAction.AttachHud] = "Anexar à HUD", [InventoryAction.Detach] = "Tirar",
         [InventoryAction.ApplyToObject] = "Aplicar no objeto escolhido", [InventoryAction.Play] = "Reproduzir", [InventoryAction.Copy] = "Copiar", [InventoryAction.Cut] = "Recortar",
         [InventoryAction.Paste] = "Colar", [InventoryAction.Duplicate] = "Duplicar", [InventoryAction.Rename] = "Renomear", [InventoryAction.MoveToFolder] = "Mover para pasta…",
         [InventoryAction.Favorite] = "Pôr nos favoritos", [InventoryAction.Unfavorite] = "Tirar dos favoritos", [InventoryAction.Delete] = "Excluir", [InventoryAction.Properties] = "Propriedades",
@@ -62,6 +62,8 @@ public static class InventoryContextActions
             case "packages":
                 Add(InventoryAction.Place, InventoryGroup.Use, f.InWorld, f.InWorld ? (copy ? "Coloca à sua frente; o item fica no inventário." : "Coloca à sua frente; como não pode ser copiado, o item sai do inventário.") : world);
                 Add(InventoryAction.Open, InventoryGroup.Use, true, "Ver as peças e do que é feita.");
+                if (!f.Attached) Add(InventoryAction.AttachHud, InventoryGroup.Use, true, "Põe na sua tela, num dos oito pontos da HUD; só você vê. Os scripts dela continuam funcionando.");
+                else Add(InventoryAction.Detach, InventoryGroup.Use, true, "Tira da tela ou do corpo.");
                 break;
             case "objects": case "models": case "accessories": case "clothing":
                 if (f.Attachable)
@@ -71,6 +73,7 @@ public static class InventoryContextActions
                     {
                         if (f.Category is "clothing" or "accessories") { Add(InventoryAction.Wear, InventoryGroup.Use, true, "Veste no ponto do corpo, trocando o que estiver lá."); Add(InventoryAction.Attach, InventoryGroup.Use, true, "Veste junto do que já está no ponto."); }
                         else { Add(InventoryAction.Attach, InventoryGroup.Use, true, "Prende no corpo (mão direita; muda de ponto em Anexos do corpo)."); Add(InventoryAction.Replace, InventoryGroup.Use, true, "Prende no corpo no lugar do que estiver no ponto."); }
+                        if (f.Category != "clothing") Add(InventoryAction.AttachHud, InventoryGroup.Use, true, "Põe na sua tela, num dos oito pontos da HUD; só você vê.");
                     }
                 }
                 if (f.Category != "clothing") Add(InventoryAction.Place, InventoryGroup.Use, f.InWorld, f.InWorld ? "Coloca à sua frente." : world);

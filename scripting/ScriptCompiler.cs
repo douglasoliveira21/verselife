@@ -15,7 +15,7 @@ public static partial class ScriptCompiler
 {
     [GeneratedRegex(@"^[^:]*:\((?<line>\d+),\d+(?:-\d+)?\):\s*(?<msg>.*)$", RegexOptions.Singleline)]
     private static partial Regex Decorated();
-    [GeneratedRegex(@"\bfunction\s+(?<name>on_[A-Za-z0-9_]*)\s*\(")]
+    [GeneratedRegex(@"\bfunction\s+(?<name>on_[A-Za-z0-9_]*|OnHUD[A-Za-z0-9_]*)\s*\(")]
     private static partial Regex HandlerPattern();
     [GeneratedRegex(@"(?<![A-Za-z0-9_.:])(?<ns>[A-Za-z_][A-Za-z0-9_]*)\.(?<fn>[A-Za-z_][A-Za-z0-9_]*)\s*[\(\{'""]")]
     private static partial Regex CallPattern();
@@ -52,7 +52,7 @@ public static partial class ScriptCompiler
             {
                 var ns = match.Groups["ns"].Value; var fn = match.Groups["fn"].Value;
                 if (ns == "debug" && !DebugAllowed.Contains(fn)) { diagnostics.Add(new("error", line, $"debug.{fn} não existe: só debug.log, debug.warn e debug.error.")); continue; }
-                if (ns is "object" or "chat" or "timer" or "storage" or "region" or "permissions" or "dialog" or "audio" or "script" or "http" or "physics" or "economy" or "inventory" or "avatar" or "hud" or "particles" or "light" or "parcel" or "npc" or "vehicle" or "media" or "animation" && ScriptCatalog.ByNamespace.TryGetValue(ns, out var known) && !known.Contains(fn) && !(ns == "object" && ScriptCatalog.LegacyObject.Contains(fn)))
+                if (ns is "object" or "chat" or "timer" or "storage" or "region" or "permissions" or "dialog" or "audio" or "script" or "http" or "physics" or "economy" or "inventory" or "avatar" or "hud" or "particles" or "light" or "parcel" or "npc" or "vehicle" or "media" or "animation" or "seat" or "attachment" && ScriptCatalog.ByNamespace.TryGetValue(ns, out var known) && !known.Contains(fn) && !(ns == "object" && ScriptCatalog.LegacyObject.Contains(fn)))
                     diagnostics.Add(new("warning", line, $"{ns}.{fn} não existe na API.{Suggest(fn, known, ns + ".")}"));
             }
         }

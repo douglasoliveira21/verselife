@@ -653,6 +653,34 @@ public sealed partial class ScriptHost
             var ok = world.PlayAnimation(instance.Definition, who, name, Math.Clamp(seconds, 1, 15)); if (ok) _gestures[who] = (instance.Definition.Id, name); return DynValue.NewBoolean(ok);
         });
         avatar["stopAnimation"] = Fn(args => { var who = AvatarId(args, 0); Allowed(who); world.StopAnimation(instance.Definition, who); return DynValue.Nil; });
+
+        // seating: through the island's own rules, so the person always gets the "Levantar" button and can always get up
+        avatar["sit"] = Fn(args =>
+        {
+            var who = AvatarId(args, 0);
+            if (!MaySeat(instance, who)) throw new ScriptRuntimeException("this avatar has not allowed CONTROL_AVATAR and did not touch the object in the last " + SitTouchSeconds + " seconds: ask with permissions.request(avatarId, 'CONTROL_AVATAR'), or call avatar.sit from on_touch");
+            var now = world.Now; while (instance.Seatings.Count > 0 && now - instance.Seatings.Peek() > 10) instance.Seatings.Dequeue();
+            if (instance.Seatings.Count >= 5) throw new ScriptRuntimeException("avatar.sit: at most 5 every 10 seconds"); instance.Seatings.Enqueue(now);
+            var refused = world.SitAvatar(instance.Definition, who);
+            return refused is null ? DynValue.True : DynValue.NewTuple(DynValue.False, DynValue.NewString(refused));
+        });
+        avatar["stand"] = Fn(args => DynValue.NewBoolean(world.StandAvatar(instance.Definition, AvatarId(args, 0))));
+        avatar["seatedOn"] = Fn(args => world.SeatOf(AvatarId(args, 0)) is { } seat ? DynValue.NewString(seat.ToString()) : DynValue.Nil);
+    }
+
+    /// <summary>How long after touching the object a script may seat the person without asking (a chair answering a click).</summary>
+    public const double SitTouchSeconds = 30;
+
+    /// <summary>A script may seat a person who allowed CONTROL_AVATAR, or who touched its object a moment ago (the click on a chair is the person's own choice).</summary>
+    private bool MaySeat(Instance instance, Guid avatar) =>
+        _permissions.Has(instance.Definition.Id, avatar, ScriptPermission.ControlAvatar)
+        || (_touchers.TryGetValue(instance.Definition.Id, out var seen) && seen.TryGetValue(avatar, out var when) && world.Now - when <= SitTouchSeconds);
+
+    /// <summary>Somebody sat on an object or got up from it (by a click, the X key, a script, a teleport, the object going away): its scripts hear on_sit / on_stand.</summary>
+    public void SeatChanged(Guid objectId, Guid avatarId, string name, bool sat, string reason)
+    {
+        var data = new Dictionary<string, object?> { ["avatar_id"] = avatarId, ["avatar_name"] = name, ["avatar"] = new Dictionary<string, object?> { ["id"] = avatarId, ["name"] = name }, ["reason"] = reason };
+        Enqueue(new ScriptEvent(objectId, sat ? "sit" : "stand", data));
     }
 
     /// <summary>A gesture a script started ended. The script that started it hears <c>on_animation_finished</c> with the reason (finished, interrupted, stopped, replaced).</summary>

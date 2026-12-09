@@ -63,6 +63,7 @@ namespace LifeVerse.Unity.World
         /// <summary>A material shows a picture: what is there now is given at once (small or full), the rest when it arrives or changes.</summary>
         private void Use(Guid asset, PictureKind kind, Material material, Action<Texture> apply, bool keep = false)
         {
+            keep |= _buildingPackage;   // the parts of a package (worn on the body or on the screen) are not objects of the world: nothing would ever ask for their pictures
             if (!Pictures_.TryGetValue((asset, kind), out var picture)) Pictures_[(asset, kind)] = picture = new Picture { Asset = asset, Kind = kind };
             picture.Slots.Add((material, apply)); picture.Keep |= keep;
             if (picture.Owner != this) { picture.Owner = this; picture.RetryAt = 0f; picture.Failed = false; }   // another world may have failed to reach the file: this one tries with its own loader

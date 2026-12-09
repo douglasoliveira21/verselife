@@ -148,6 +148,26 @@ namespace LifeVerse.Unity.Avatar
             var camera = Camera != null ? Camera : UnityEngine.Camera.main; if (camera != null) { camera.transform.position = at; camera.transform.rotation = Quaternion.Euler(Pitch, Yaw, 0f); }
         }
 
+        // ---- seated: the walking keys move the camera (the body stays on the seat; see AvatarSeating) ----
+
+        /// <summary>How fast the seated keys turn the camera round the avatar (degrees a second), bring it closer or take it away (metres a second) and raise or lower it (degrees a second).</summary>
+        public const float SeatedOrbitSpeed = 75f, SeatedDollySpeed = 4f, SeatedPitchSpeed = 45f, SeatedMinPitch = -60f, SeatedMaxPitch = 80f;
+
+        /// <summary>
+        /// One step of the seated camera. <paramref name="input"/>: x right (D) / left (A), y up (jump) / down (descend), z forward (W) / back (S), each -1..1.
+        /// Outside the head it circles the avatar (A goes left round it, D right), W comes closer and S goes away, up and down tilt it over and under; a point being looked at (ALT) stays the centre.
+        /// In first person A and D turn the head and W and S look up and down. It never touches the avatar.
+        /// </summary>
+        public void MoveSeated(Vector3 input, float dt)
+        {
+            if (dt <= 0f || Detached || Inspecting) return;
+            if (FirstPerson) { Yaw += input.x * SeatedOrbitSpeed * dt; Pitch = Mathf.Clamp(Pitch - input.z * SeatedPitchSpeed * dt, -85f, 85f); return; }
+            Yaw -= input.x * SeatedOrbitSpeed * dt;   // moving the camera to the left round the centre turns it to the right
+            Pitch = Mathf.Clamp(Pitch + input.y * SeatedPitchSpeed * dt, SeatedMinPitch, SeatedMaxPitch);
+            if (ZoomTarget.HasValue) ZoomDistance = Mathf.Clamp(ZoomDistance - input.z * SeatedDollySpeed * dt, FreeOptions.MinDistance + .3f, FreeOptions.MaxDistance);
+            else Distance = Mathf.Clamp(Distance - input.z * SeatedDollySpeed * dt, MinDistance, MaxDistance);
+        }
+
         /// <summary>Whether a click is the second of a double click (within 0.35 s and 6 pixels of the first).</summary>
         public bool IsDoubleClick(float now, Vector2 at)
         {

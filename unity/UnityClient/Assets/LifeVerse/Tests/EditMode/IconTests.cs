@@ -10,7 +10,8 @@ namespace LifeVerse.Unity.Tests.EditMode
         [Test]
         public void EveryIconOfTheGodotClientBecomesADrawing()
         {
-            Assert.AreEqual(111, UiIconData.Icons.Count);
+            Assert.AreEqual(112, UiIconData.Icons.Count);   // 111 of the Godot client + "stand" (the Levantar button, 8/12/2026)
+            Assert.IsTrue(UiIconData.Icons.ContainsKey("stand"));
             foreach (var name in UiIconData.Icons.Keys) Assert.Greater(IconShapes.Of(name).Count, 0, name);
             Assert.AreEqual(IconShapes.Of("dots").Count, IconShapes.Of("nao-existe").Count, "an unknown name draws the dots");
         }

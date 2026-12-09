@@ -162,7 +162,7 @@ namespace LifeVerse.Unity.World
                     break;
                 case BuildOperationAppliedMessage applied:
                     // what a script asks of the person (a dialog, a panel) is for the interface, not for the objects of the world
-                    if (applied.OperationJson.Contains("\"script_dialog\"") || applied.OperationJson.Contains("\"script_hud\"") || applied.OperationJson.Contains("\"script_debug\"")) ScriptOperation?.Invoke(applied.OperationJson); else { Objects?.ApplyOperation(applied.OperationJson); BuildOperation?.Invoke(applied.OperationJson); }   // the world has the object by the time the editor hears of it
+                    if (applied.OperationJson.Contains("\"script_dialog\"") || applied.OperationJson.Contains("\"seat_controls\"") || applied.OperationJson.Contains("\"hud_object\"") || applied.OperationJson.Contains("\"hud_attach_request\"") || applied.OperationJson.Contains("\"script_hud\"") || applied.OperationJson.Contains("\"script_debug\"")) ScriptOperation?.Invoke(applied.OperationJson); else { Objects?.ApplyOperation(applied.OperationJson); BuildOperation?.Invoke(applied.OperationJson); }   // the world has the object by the time the editor hears of it
                     break;
                 case BuildOperationRejectedMessage refused: LastBuildRejection = refused.Code; BuildRejected?.Invoke(refused.Code); break;
                 case TerrainEditRejectedMessage rejection: LastTerrainRejection = rejection.Code; break;

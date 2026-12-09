@@ -925,3 +925,34 @@ A pedido do dono, a interface do cliente Unity **deixou de imitar a do Godot** e
   - quadros por segundo;
   - a API implantada.
 
+
+## Sentar, levantar e HUDs de objeto (8/12/2026)
+
+**Além do Godot:**
+- **Sentar:**
+  - o botão Levantar na HUD;
+  - a câmera com W A S D sentado, sem mover o corpo;
+  - os modos de controle por assento (`SEATED_CAMERA`, `VEHICLE_CONTROL`, `CUSTOM_CONTROL`);
+  - Lua `avatar.sit`/`stand`/`seatedOn` e `seat.*`.
+- **HUDs de objeto, como no Second Life:**
+  - o objeto 3D de verdade na tela, numa câmera ortográfica própria;
+  - cliques por peça que chegam aos scripts;
+  - editor com alças e painel de propriedades;
+  - menu próprio;
+  - persistência;
+  - recuperação depois de trocar a resolução;
+  - API Lua `attachment.*`.
+
+  O cliente Godot só mostrava um modelo GLB na frente da câmera, sem clique e sem scripts.
+
+**Verificado:**
+- .NET (9/12/2026):
+  - ilha: suíte inteira, 103 de 103;
+  - API: suíte inteira, 2929 aprovados, 0 falhas;
+  - Wire: 33 de 33.
+- EditMode: 496 de 498 (2 pulados, como antes).
+- Autoteste com GPU (1280×720): 482 verificações aprovadas, com fotos em `docs/hud/` e `docs/sentar/`. Inclui uma verificação pela imagem do jogo de que a HUD aparece de fato. Essa verificação achou três defeitos de desenho do HDRP que já foram corrigidos (culling, teste de profundidade e luz).
+
+**Não verificado:**
+- uma sessão real com mouse;
+- a API e a ilha implantadas.

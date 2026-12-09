@@ -31,6 +31,8 @@ namespace LifeVerse.Unity.UI
         public Placement Now { get; private set; }
         public bool KeepProportions = true;
         public float PositionStep, RotationStep = 5f;
+        /// <summary>How far from its point the object may go (2 m on the body; a HUD lives in its own space and goes up to 24 HUD metres).</summary>
+        public float Reach = MaxOffset;
         public bool Dirty => !Now.Same(Saved);
         public bool CanUndo => _undo.Count > 0;
         public bool CanRedo => _redo.Count > 0;
@@ -46,7 +48,7 @@ namespace LifeVerse.Unity.UI
             var next = from.Copy();
             switch (tool)
             {
-                case Tool.Move: next.P[axis] = Mathf.Clamp(Snap(from.P[axis] + amount, PositionStep), -MaxOffset, MaxOffset); break;
+                case Tool.Move: next.P[axis] = Mathf.Clamp(Snap(from.P[axis] + amount, PositionStep), -Reach, Reach); break;
                 case Tool.Rotate: next.R[axis] = Wrap(Snap(from.R[axis] + amount, RotationStep)); break;
                 case Tool.Scale:
                     if (KeepProportions) { var factor = Mathf.Max(.05f, 1f + amount / Mathf.Max(.05f, from.S[axis])); for (var i = 0; i < 3; i++) next.S[i] = Mathf.Clamp(from.S[i] * factor, MinScale, MaxScale); }

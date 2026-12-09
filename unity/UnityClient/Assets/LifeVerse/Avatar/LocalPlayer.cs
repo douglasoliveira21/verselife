@@ -24,6 +24,7 @@ namespace LifeVerse.Unity.Avatar
     /// avatar after the last input it processed; the position the player had at that same input is compared with it, and the difference is closed (gently when small, at
     /// once when large), which is what keeps walls, other people's obstacles and a bad connection from drifting the two apart. The server decides; this only predicts.
     /// Sitting on an object is decided by the island: the game asks (<see cref="SitOnObject"/>) and draws the person where the island puts them.
+    /// Whatever puts the person down (X, a chair, a script, a vehicle), <see cref="Seating"/> knows it: while seated the walking keys move the camera, not the body, and the HUD shows "Levantar".
     /// </summary>
     public sealed class LocalPlayer : MonoBehaviour
     {
@@ -31,6 +32,10 @@ namespace LifeVerse.Unity.Avatar
         private int _landingsSeen;
 
         public WorldClient Client; public TerrainView Terrain; public PlayerViews Views; public FollowCamera Follow; public VehicleViews Vehicles;
+        /// <summary>Sitting and getting up, whatever caused it (see <see cref="AvatarSeating"/>).</summary>
+        public readonly AvatarSeating Seating = new AvatarSeating();
+        /// <summary>What the walking keys asked of the camera in the last step while seated: x right, y up, z forward (each -1..1).</summary>
+        public Vector3 SeatedCameraInput { get; private set; }
         /// <summary>True while the person types in the chat: the avatar types on a keyboard for everybody to see (set by the chat window).</summary>
         public bool Typing;
         /// <summary>Running is the normal pace and Shift walks (settings).</summary>
@@ -53,10 +58,64 @@ namespace LifeVerse.Unity.Avatar
 
         private PlayerInputSample Sample()
         {
-            if (Scripted != null) return Scripted();
-            if (Pad == null) return ReadKeyboard();
-            var pad = Pad(); if (OnObjectSeat && (pad.Forward != 0f || pad.Jump)) StandUp();   // walking away stands up, as with the keys
-            return Merge(ReadKeyboard(), pad);
+            var sample = Scripted != null ? Scripted() : Pad == null ? ReadKeyboard() : Merge(ReadKeyboard(), Pad());
+            if (!Seating.KeysToCamera) { ReleaseSeatKeys(); return sample; }
+            var body = ToCamera(sample, out var camera);
+            SeatedCameraInput = SplitSeatKeys(camera, SeatControlsNow, out var held); SendSeatKeys(held); return body;
+        }
+
+        /// <summary>What the walking keys do on the seat now: the camera (a chair, and any seat whose script chose nothing), a vehicle's script, or the keys a custom seat registered. The island tells it when sitting.</summary>
+        public LifeVerse.Shared.Building.SeatControlSet SeatControlsNow { get; private set; } = LifeVerse.Shared.Building.SeatControlSet.Default;
+        public Guid? SeatControlsObject { get; private set; }
+        /// <summary>The seat keys held now (bits in the order of SeatControls.Keys) and how many presses and releases went to the island.</summary>
+        public int SeatKeysHeld { get; private set; }
+        public int SeatKeysSent { get; private set; }
+
+        /// <summary>The island said what the keys do on a seat ("seat_controls"); anything else is ignored.</summary>
+        public bool OnSeatControls(string json)
+        {
+            if (!(LifeVerse.Shared.Building.SeatControls.Parse(json) is { } told)) return false;
+            ReleaseSeatKeys(); SeatControlsNow = told.Set; SeatControlsObject = told.ObjectId; return true;
+        }
+
+        /// <summary>Takes out of the camera's vector the keys the seat gives to its script (registered first, then the mode's default); the bits say which of those are held.
+        /// A key goes one place only: the camera never moves with a key the script hears.</summary>
+        public static Vector3 SplitSeatKeys(Vector3 camera, LifeVerse.Shared.Building.SeatControlSet set, out int held)
+        {
+            held = 0; var keys = LifeVerse.Shared.Building.SeatControls.Keys;
+            bool[] down = { camera.z > .5f, camera.z < -.5f, camera.x < -.5f, camera.x > .5f, camera.y > .5f, camera.y < -.5f };   // W S A D UP DOWN
+            for (var i = 0; i < keys.Length; i++)
+            {
+                if (LifeVerse.Shared.Building.SeatControls.ActionFor(set, keys[i]) == null) continue;
+                if (down[i]) held |= 1 << i;
+                if (i == 0 && camera.z > 0f || i == 1 && camera.z < 0f) camera.z = 0f;
+                if (i == 2 && camera.x < 0f || i == 3 && camera.x > 0f) camera.x = 0f;
+                if (i == 4 && camera.y > 0f || i == 5 && camera.y < 0f) camera.y = 0f;
+            }
+            return camera;
+        }
+
+        private void SendSeatKeys(int held)
+        {
+            var changed = held ^ SeatKeysHeld; if (changed == 0) return;
+            var keys = LifeVerse.Shared.Building.SeatControls.Keys;
+            for (var i = 0; i < keys.Length; i++)
+                if ((changed & (1 << i)) != 0 && Client != null && Client.SendScriptResponse("{\"seat_input\":true,\"key\":\"" + keys[i] + "\",\"pressed\":" + ((held & (1 << i)) != 0 ? "true" : "false") + "}")) SeatKeysSent++;
+            SeatKeysHeld = held;
+        }
+
+        /// <summary>Got up, or the seat changed: whatever the script was told is held is let go.</summary>
+        private void ReleaseSeatKeys()
+        {
+            if (SeatKeysHeld != 0) SendSeatKeys(0);
+        }
+        private bool _seatedBefore;
+
+        /// <summary>Seated (not driving), the directions go to the camera (x right, y up, z forward) and the body gets none: it stays on the seat, whatever is held.</summary>
+        public static PlayerInputSample ToCamera(PlayerInputSample sample, out Vector3 camera)
+        {
+            camera = new Vector3(Mathf.Clamp(sample.Right, -1f, 1f), (sample.Jump ? 1f : 0f) - (sample.Descend ? 1f : 0f), Mathf.Clamp(sample.Forward, -1f, 1f));
+            sample.Forward = 0f; sample.Right = 0f; sample.Jump = false; sample.Descend = false; sample.Run = false; sample.Fast = false; return sample;
         }
 
         public AuthoritativePlayerState State { get; } = new AuthoritativePlayerState();
@@ -138,7 +197,7 @@ namespace LifeVerse.Unity.Avatar
 
         private void Update()
         {
-            if (!Typing) { if (KeyBindings.Pressed(GameAction.Fly)) _flyEdge = true; if (KeyBindings.Pressed(GameAction.Sit)) _sitEdge = true; if (KeyBindings.Pressed(GameAction.Vehicle)) ToggleVehicle(); if (OnObjectSeat && (KeyBindings.Pressed(GameAction.Forward) || KeyBindings.Pressed(GameAction.Back) || KeyBindings.Pressed(GameAction.Left) || KeyBindings.Pressed(GameAction.Right) || KeyBindings.Pressed(GameAction.Jump))) StandUp(); }
+            if (!Typing) { if (KeyBindings.Pressed(GameAction.Fly)) _flyEdge = true; if (KeyBindings.Pressed(GameAction.Sit)) RequestSit(); if (KeyBindings.Pressed(GameAction.Vehicle)) ToggleVehicle(); }   // seated, the walking keys move the camera (see Sample)
             if (Gestures.Tick(Time.deltaTime, Time.unscaledTime, KeyBindings.Held(GameAction.Forward), KeyBindings.Held(GameAction.Jump), Typing || (Follow != null && Follow.Detached), Spawned && !State.Flying && !State.Swimming && !State.Seated && Driving == null)) _flyEdge = true;
             GestureKeys();
             Advance(Time.deltaTime);
@@ -156,6 +215,11 @@ namespace LifeVerse.Unity.Avatar
             if (Driving != null) { State.X = Driving.GamePosition.x; State.Y = Driving.GamePosition.y + LifeVerse.Shared.Vehicles.VehicleFleet.DriverHeight; State.Z = Driving.GamePosition.z; State.Seated = true; Motion = NetworkMotionState.Sit; HeadingDegrees = -Driving.Yaw * Mathf.Rad2Deg; }
             SendHeadLook();
             KeepAskingForSeat();
+            Seating.Observe(Posture, Time.realtimeSinceStartup);
+            if (_seatedBefore && !Seating.Seated) { ReleaseSeatKeys(); SeatControlsNow = LifeVerse.Shared.Building.SeatControlSet.Default; SeatControlsObject = null; }   // up: the next seat says its own
+            _seatedBefore = Seating.Seated;
+            if (!Seating.KeysToCamera) SeatedCameraInput = Vector3.zero;
+            else if (Follow != null && SeatedCameraInput != Vector3.zero) Follow.MoveSeated(SeatedCameraInput, delta);   // the body stays, the view moves
             _ease = Vector3.Lerp(_ease, Vector3.zero, 1f - Mathf.Exp(-14f * delta));
             DrawnPosition = Driving == null && (GamePosition - _before).sqrMagnitude < 1f ? Vector3.Lerp(_before, GamePosition, Mathf.Clamp01(_accumulator / Step)) + _ease : GamePosition;
             var posture = Posture; var shown = DrawnPosition;
@@ -168,7 +232,7 @@ namespace LifeVerse.Unity.Avatar
             {
                 var inside = Follow != null && Follow.FirstPerson;
                 // from inside the head the body turns with the look, so that looking down shows it where it should be
-                view.External = true; view.SetPose(shown, inside && posture != NetworkPosture.SeatedObject && Driving == null ? Follow.Yaw : shownHeading, new Vector3(State.VelocityX, State.VelocityY, State.VelocityZ), Motion, posture);
+                view.External = true; view.SetPose(shown, inside && !AvatarSeating.IsSeated(posture) ? Follow.Yaw : shownHeading, new Vector3(State.VelocityX, State.VelocityY, State.VelocityZ), Motion, posture);
                 if (Follow != null) view.SetFirstPersonView(inside);
             }
             if (Follow != null)
@@ -206,16 +270,26 @@ namespace LifeVerse.Unity.Avatar
         public bool SitOnObject(Guid objectId)
         {
             if (!Spawned || Client == null || State.Seated || ServerSeated || State.Flying || State.Swimming || Driving != null) return false;
-            StopWalking(); _wantSeat = null; return Client.Send(new SitOnObjectMessage(objectId.ToString()));
+            StopWalking(); _wantSeat = null; Seating.AskedForObject(Time.realtimeSinceStartup); return Client.Send(new SitOnObjectMessage(objectId.ToString()));
         }
 
-        /// <summary>Gets up from the seat (the same toggle as X).</summary>
-        public void StandUp() { if (ServerSeated || State.Seated) { _sitEdge = true; _wantSeat = false; _retries = 0; _retryAt = Time.realtimeSinceStartup + 1.2f; } }
+        /// <summary>Gets up, however the person sat down: the "Levantar" button, X, the menu. Out of a vehicle when driving. False when not seated or already getting up (pressing twice sends one request).</summary>
+        public bool StandUp()
+        {
+            var now = Time.realtimeSinceStartup;
+            if (!Seating.RequestStand(now))
+            {
+                if (Seating.Seated || !(ServerSeated || State.Seated || Driving != null)) return false;
+                Seating.Observe(Posture, now); if (!Seating.RequestStand(now)) return false;   // sat down this very frame: the controller has not seen it yet
+            }
+            if (Driving != null || Seating.Origin == SeatOrigin.Vehicle) { if (Client != null) Client.Send(new ExitVehicleMessage()); return true; }
+            _sitEdge = true; _wantSeat = false; _retries = 0; _retryAt = now + 1.2f; return true;
+        }
 
         /// <summary>Asks to start or stop flying (the F key, the radial menu).</summary>
         public void RequestFlight() => _flyEdge = true;
         /// <summary>Sits where the person is, or stands up (the X key).</summary>
-        public void RequestSit() => _sitEdge = true;
+        public void RequestSit() { if (Seating.Seated || ServerSeated || State.Seated) StandUp(); else _sitEdge = true; }
 
         // ---- vehicles: the server drives the car and pins the driver to it; the client sends the throttle, the steering and the brake ----
 
@@ -305,7 +379,7 @@ namespace LifeVerse.Unity.Avatar
             if (State.Flying ? sample.Fast : sample.Run) flags |= InputFlags.Run; if (sample.Jump) flags |= InputFlags.Jump; if (sample.Descend) flags |= InputFlags.Descend;
             if (sample.Fly) flags |= InputFlags.Fly; if (sample.Sit) flags |= InputFlags.Sit; if (sample.Typing) flags |= InputFlags.Typing;
             // the way the body faces, as everybody will see it: where it walks, or where one looks from inside the head
-            var facing = Mathf.DeltaAngle(0f, Follow != null && Follow.FirstPerson ? Follow.Yaw : HeadingDegrees) * Mathf.Deg2Rad;
+            var facing = Mathf.DeltaAngle(0f, Follow != null && Follow.FirstPerson && !Seating.Seated ? Follow.Yaw : HeadingDegrees) * Mathf.Deg2Rad;
             Sequence++; if (_asking) { _askSeq = Sequence; _asking = false; } Client.SendInput(Sequence, x, z, flags, facing);
             var map = Terrain != null ? Terrain.Map : null;
             Motion = AuthoritativeMovement.Step(State, new MovementInput(Sequence, x, z, flags), Step, map != null ? map.SampleHeight : (Func<float, float, float>)null,

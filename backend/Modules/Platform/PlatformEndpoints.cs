@@ -60,6 +60,9 @@ public static class PlatformEndpoints
             var avatar = await db.Avatars.AsNoTracking().Include(x => x.Appearance).Include(x => x.EquippedItems).SingleOrDefaultAsync(x => x.Id == avatarId, ct);
             return avatar is null ? Results.NotFound() : Results.Ok(new { displayName = avatar.DisplayName, appearanceJson = await AvatarAppearanceJson.BuildAsync(db, avatar, ct) });
         }).WithTags("Platform");
+        // an island server asks for the Lua scripts of the HUDs a player wears (they run there, for that player only); read from the constructions, never from the client
+        endpoints.MapGet("/api/v1/platform/avatars/{avatarId:guid}/hud-scripts", async (Guid avatarId, HttpContext context, LifeVerseDbContext db, LifeVerse.Api.Modules.Assets.AssetStorageService storage, IConfiguration config, CancellationToken ct) =>
+            !HasValidServiceKey(context, config) ? Results.Unauthorized() : Results.Ok(new { huds = await LifeVerse.Api.Modules.Users.HudScripts.ForAvatarAsync(db, storage, avatarId, ct) })).WithTags("Platform");
         endpoints.MapIslandContentEndpoints();
         endpoints.MapSupervisorEndpoints();
         endpoints.MapGet("/api/v1/platform/servers/{instanceId:guid}/island-snapshot", GetServerSnapshotAsync).WithTags("Platform");

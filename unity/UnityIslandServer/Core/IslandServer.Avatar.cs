@@ -55,6 +55,7 @@ public sealed partial class IslandServer
             {
                 if (!_players.TryGetValue(player.PeerId, out var current) || !ReferenceEquals(current, player) || player.AvatarId != avatarId || !player.Authenticated) return; // they left while we asked
                 player.AppearanceJson = json; if (name.Length > 0) player.DisplayName = name;
+                _scripting?.HudsMayHaveChanged(player.AvatarId, player.UserId);   // a HUD put on or taken off
                 foreach (var target in _players.Values.Where(x => x.Authenticated)) _wire.Send(target.PeerId, new AppearanceChangedMessage(player.PeerId, player.DisplayName, json));
                 _log.Write("appearance_refreshed", new { player.PeerId, avatarId });
             });

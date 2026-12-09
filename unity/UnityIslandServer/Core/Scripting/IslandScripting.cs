@@ -60,6 +60,7 @@ public sealed partial class IslandScripting : IScriptWorld
     private readonly Queue<(ScriptDefinition Script, ObjectChange Change)> _changes = new();
     private readonly HashSet<Guid> _inFlight = [];
     private readonly Dictionary<Guid, Dictionary<string, string>> _unsentState = [];
+    private readonly Dictionary<Guid, Dictionary<string, string>> _hudState = [];
     private double _lastProximity;
     private bool _refreshing;
 
@@ -120,7 +121,8 @@ public sealed partial class IslandScripting : IScriptWorld
                 foreach (var scriptState in states.EnumerateObject()) state[Guid.Parse(scriptState.Name)] = scriptState.Value.EnumerateObject().ToDictionary(p => p.Name, p => p.Value.GetString() ?? "null");
             if (root.TryGetProperty("islandName", out var islandName) && islandName.ValueKind == JsonValueKind.String) _regionName = islandName.GetString() ?? _regionName;
             foreach (var (id, fresher) in fresh) if (previousOwners.TryGetValue(id, out var before) && before != fresher.OwnerUserId) _host.OwnerChanged(id, fresher.OwnerUserId);
-            _host.Sync(definitions, id => state.GetValueOrDefault(id));
+            _worldDefinitions = definitions; _worldState = id => state.GetValueOrDefault(id) ?? _hudState.GetValueOrDefault(id);
+            SyncAll();   // with the scripts of the HUDs people wear
             NoteContents(previousContents);
             if (!_regionStarted) { _regionStarted = true; _host.RegionStarted(); }
             _log("scripts_loaded", new { objects = _objects.Count, scripts = definitions.Count });
@@ -130,7 +132,7 @@ public sealed partial class IslandScripting : IScriptWorld
 
     public async Task FlushStateAsync(CancellationToken ct)
     {
-        foreach (var (id, values) in _host.TakeDirtyState()) _unsentState[id] = values;
+        foreach (var (id, values) in _host.TakeDirtyState()) if (_hudScriptIds.Contains(id)) _hudState[id] = values; else _unsentState[id] = values;   // a HUD's memory stays on the island while its owner is here
         if (_unsentState.Count == 0) { await ReportRuntimeAsync(ct); return; }
         var batch = new { states = _unsentState.Select(pair => new { scriptId = pair.Key, values = pair.Value }).ToArray() };
         using var response = await _api.PutAsJsonAsync($"{_config.ApiBaseUrl}/api/v1/platform/servers/{_config.InstanceId}/script-state", batch, ct);
@@ -233,7 +235,7 @@ public sealed partial class IslandScripting : IScriptWorld
     public void OnChat(AvatarPresence speaker, string message)
     {
         foreach (var objectId in _host.ObjectsWanting("chat").ToList())
-            if (_objects.TryGetValue(objectId, out var target) && Distance(speaker, target) <= 20)
+            if (_objects.TryGetValue(objectId, out var target) ? Distance(speaker, target) <= 20 : HudHears(objectId, speaker))
                 _host.Enqueue(new ScriptEvent(objectId, "chat", new Dictionary<string, object?> { ["channel"] = 0, ["avatar_id"] = speaker.AvatarId, ["avatar_name"] = speaker.Name, ["sender"] = speaker.Name, ["avatar"] = new Dictionary<string, object?> { ["id"] = speaker.AvatarId, ["name"] = speaker.Name }, ["message"] = message }));
     }
 
@@ -282,7 +284,7 @@ public sealed partial class IslandScripting : IScriptWorld
 
     public void Say(ScriptDefinition script, string text)
     {
-        if (_objects.TryGetValue(script.ObjectId, out var source)) _say(source.Name, source.Position, text, 30f);
+        if (_objects.TryGetValue(script.ObjectId, out var source)) _say(source.Name, source.Position, text, 30f); else SayFromHud(script, text);
     }
 
     private void DrainChanges()
