@@ -672,3 +672,18 @@ TextField:focus .unity-base-text-field__input, .unity-base-text-field:focus > .u
 .lv-root .lv-appearance-bar > .lv-btn { margin-left: 4px; flex-shrink: 0; white-space: nowrap; }
 .lv-root .lv-skin-buttons { flex-direction: row; flex-wrap: wrap; margin-top: 2px; margin-bottom: 4px; }
 .lv-root .lv-skin-buttons > .lv-btn { flex-shrink: 0; white-space: nowrap; margin-right: 6px; }
+/* ------------------------------------------------ anexar à HUD: a tela desenhada com os oito pontos ------------------------------------------------ */
+.lv-root .lv-hud-screen { margin: 8px 0 6px 0; border-width: 2px; border-color: var(--lv-line); border-radius: 10px; background-color: var(--lv-raised); flex-shrink: 0; }
+.lv-root .lv-hud-screen > .lv-btn.lv-hud-spot { margin: 0; padding: 2px 4px; min-height: 0; border-radius: 8px; white-space: normal; font-size: 13px; -unity-text-align: middle-center; background-color: var(--lv-sand); }
+.lv-root .lv-hud-screen > .lv-btn.lv-hud-spot:hover { background-color: var(--lv-sea); color: var(--lv-on-fill); }
+.lv-root .lv-hud-spot-count { position: absolute; right: 3px; top: 2px; min-width: 16px; height: 16px; border-radius: 8px; padding: 0 3px; margin: 0; font-size: 11px; background-color: var(--lv-clay); color: var(--lv-on-fill); -unity-text-align: middle-center; }
+
+/* ------------------------------------------------ inventário compacto: linhas e botões menores, pastas e itens da mesma altura ------------------------------------------------ */
+.lv-root .lv-inventory .lv-btn { min-height: 26px; padding: 1px 10px; margin: 1px 2px; border-radius: 13px; font-size: 13px; }
+.lv-root .lv-inventory .lv-btn.lv-tab { min-height: 26px; padding-top: 2px; padding-bottom: 2px; border-radius: 7px; margin: 1px 0; }
+.lv-root .lv-inventory .lv-btn.lv-nav-icon { width: 24px; height: 24px; min-height: 24px; padding: 0; margin: 0 2px 0 0; border-radius: 6px; flex-shrink: 0; align-items: center; justify-content: center; }
+.lv-root .lv-inventory .lv-row { min-height: 28px; padding: 1px 8px; margin: 1px 0; border-radius: 6px; border-bottom-width: 1px; }
+.lv-root .lv-inventory .lv-row .lv-btn { min-height: 24px; padding: 0 10px; }
+.lv-root .lv-inventory .unity-base-text-field__input { min-height: 28px; padding: 2px 9px; border-radius: 8px; }
+.lv-root .lv-inventory .unity-base-popup-field__input { min-height: 28px; }
+.lv-root .lv-inventory .lv-window-body { padding: 8px 10px 10px 10px; }

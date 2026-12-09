@@ -253,23 +253,8 @@ namespace LifeVerse.Unity.UI
         });
 
         /// <summary>The eight points of the screen to choose from (the inventory and the world menu ask with it).</summary>
-        public void AskHudPoint(string title, Action<string> chosen, Vector2? at = null)
-        {
-            var window = new FloatingWindow(Ui, "hud-point", title, 300f, -1f, at ?? new Vector2(420, 160)); if (at is { } p) window.MoveTo(p);
-            window.Body.Add(UiKit.Text("Em que ponto da tela?", "lv-small", "lv-muted"));
-            string[][] grid = { new[] { "hud_top_left", "hud_top", "hud_top_right" }, new[] { "", "hud_center", "" }, new[] { "", "hud_center2", "" }, new[] { "hud_bottom_left", "hud_bottom", "hud_bottom_right" } };
-            foreach (var line in grid)
-            {
-                var row = UiKit.Row();
-                foreach (var key in line)
-                {
-                    if (key.Length == 0) { var gap = new VisualElement(); gap.style.flexGrow = 1; gap.style.flexBasis = 0; row.Add(gap); continue; }
-                    var k = key; var b = UiKit.Button((AttachmentPoints.Find(k)?.Name ?? k).Replace("HUD · ", ""), () => { window.Close(); chosen(k); }); b.style.flexGrow = 1; b.style.flexBasis = 0; row.Add(b);
-                }
-                window.Body.Add(row);
-            }
-            window.Open();
-        }
+        public FloatingWindow AskHudPoint(string title, Action<string> chosen, Vector2? at = null) =>
+            HudPointPicker.Open(Ui, title, chosen, at, point => HudWorn == null ? 0 : HudWorn.Ordered().Count(s => s.Data.Point == point));
 
         /// <summary>Every frame: the frames of edit mode, the editor's shortcut.</summary>
         private void HudTick()

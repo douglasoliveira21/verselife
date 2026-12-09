@@ -378,7 +378,14 @@ Pedido em 8 fases. Estado atual, problemas, os 55 estados, recursos gratuitos e 
 - Som de vento e rastro no voo rápido; animações próprias de voo.
 - Fases 6 em diante: horário da ilha igual para todos, céu, sol, lua, desempenho, o que resta de rede e validação.
 
-## 5.12. Sentar, levantar e HUDs de objeto (8/12/2026, sem commit)
+## 5.12. Sentar, levantar e HUDs de objeto (8/12/2026; publicado na 0.9.14 em 9/12/2026)
+
+- **Depois da 0.9.14 (9/12/2026, sem commit):**
+  - **Inventário compacto:** botões, abas, campos e linhas menores, só nessa janela (classe `lv-inventory` em `Theme.uss`). Pastas e itens da árvore têm a mesma altura (até 32 px), e o campo de busca não empurra mais os botões do alto para fora da janela.
+  - **Escolha do ponto da HUD:** agora é um desenho da tela com os oito pontos no lugar real, mostrando quantas HUDs já há em cada um (`UI/HudPointPicker.cs`).
+  - **Verificações novas no autoteste:** os oito pontos dentro do desenho, sem um cobrir o outro e cada um no seu lugar; o clique escolhe o ponto; as linhas do inventário com a mesma altura; botões de até 30 px; nenhum texto transbordando; os botões do alto e de baixo inteiros.
+  - **Resultado:** autoteste com GPU aprovado com 484 verificações, e EditMode com 497 de 499 (os 2 de sempre pulados). Fotos: [escolher o ponto](../hud/hud-escolher-ponto.png) e [inventário compacto](../hud/inventario-compacto.png). Falta gerar um pacote novo (0.9.15) para chegar aos jogadores.
+
 
 - **Sentar e levantar** ([docs/sentar/SENTAR.md](../sentar/SENTAR.md)):
   - o botão Levantar;

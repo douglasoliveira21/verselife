@@ -102,6 +102,7 @@ O Godot usa o serviço de busca próprio (`/api/v1/search`, `search/suggest`, `p
 - **Mover e copiar** itens (`inventory/move`, `items/{id}/copy`).
 - **Abrir pacotes** (`packs/unpack`), **espaço usado** (`inventory/storage`), **verificar e consertar** (`integrity`, `integrity/repair`).
 - **Vestir pelo inventário** (`items/{id}/equip`), marcar como usado, aceitar atualização de item, visibilidade do histórico.
+- **Aparência (Unity, 9/12/2026, sem commit):** a janela ficou compacta, com botões, abas e linhas menores; pastas e itens da árvore têm a mesma altura. O "Anexar à HUD" escolhe o ponto num desenho da tela.
 - Ordenação e "incluir subpastas" pelas configurações.
 
 ### 7. Grupos (Godot: `Groups/`, `GroupsWindow.*`)

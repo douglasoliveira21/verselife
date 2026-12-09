@@ -57,7 +57,7 @@ namespace LifeVerse.Unity.UI
 
         private VisualElement Header()
         {
-            _searchBox = UiKit.Field("", false, 60, _find); _searchBox.name = "inventory-search"; _searchBox.tooltip = "Procura em todo o inventário: itens e pastas de qualquer tipo"; _searchBox.style.flexGrow = 1; _searchBox.style.marginRight = 6;
+            _searchBox = UiKit.Field("", false, 60, _find); _searchBox.name = "inventory-search"; _searchBox.tooltip = "Procura em todo o inventário: itens e pastas de qualquer tipo"; _searchBox.style.flexGrow = 1; _searchBox.style.flexShrink = 1; _searchBox.style.flexBasis = 0; _searchBox.style.minWidth = 0; _searchBox.style.marginRight = 6;
             _searchBox.textEdition.placeholder = "Buscar itens e pastas";
             _searchBox.RegisterValueChangedCallback(e => { _searchTimer?.Pause(); _searchTimer = schedule.Execute(() => SetFind(e.newValue)); _searchTimer.ExecuteLater(300); });
             _searchBox.RegisterCallback<KeyDownEvent>(e => { if (e.keyCode == KeyCode.Escape && _find.Length > 0) { _searchBox.value = ""; SetFind(""); e.StopPropagation(); } }, TrickleDown.TrickleDown);
@@ -122,7 +122,7 @@ namespace LifeVerse.Unity.UI
             {
                 var arrow = UiKit.Button("", toggle, "lv-btn-flat"); arrow.name = "tree-" + id; arrow.AddToClassList("lv-nav-icon"); arrow.tooltip = "Abrir ou fechar a pasta"; caret = new Icon(open ? "caret-down" : "caret-right", 12); arrow.Add(caret); row.Add(arrow);
             }
-            else { var gap = new VisualElement(); gap.style.width = 30; gap.style.flexShrink = 0; row.Add(gap); }
+            else { var gap = new VisualElement(); gap.style.width = 26; gap.style.flexShrink = 0; row.Add(gap); }   // as wide as the arrow of a folder (24 + 2), so names line up
             var picture = Tinted(new Icon(icon, 17), iconClass); picture.style.marginRight = 8; picture.style.flexShrink = 0; row.Add(picture);
             var text = UiKit.Text(label, kind == "item" ? "lv-small" : "lv-bold"); text.style.marginRight = 8; text.style.flexShrink = 1; row.Add(text);
             if (meta.Length > 0) { var note = UiKit.Text(meta, "lv-small", "lv-muted"); note.style.flexShrink = 0; row.Add(note); }

@@ -97,5 +97,16 @@ namespace LifeVerse.Unity.Tests.EditMode
             var model = InventoryContextActions.For(new InventoryFacts("models", ItemRights.All, Attachable: true)); Assert.IsTrue(model.Any(c => c.Action == InventoryAction.AttachHud)); Assert.IsTrue(model.Any(c => c.Action == InventoryAction.Attach));
             var worn = InventoryContextActions.For(new InventoryFacts("packages", ItemRights.All, Attached: true)); Assert.IsFalse(worn.Any(c => c.Action == InventoryAction.AttachHud)); Assert.IsTrue(worn.Any(c => c.Action == InventoryAction.Detach));
         }
+
+        [Test]
+        public void ThePointChoiceOffersTheEightPointsInTheirPlaces()
+        {
+            var points = HudPointPicker.Places.Select(p => p.Point).ToList();
+            CollectionAssert.AreEquivalent(HudLayout.Points, points);
+            foreach (var place in HudPointPicker.Places) Assert.IsTrue(place.X is >= 0f and <= 1f && place.Y is >= 0f and <= 1f && place.Top.Length > 0 && place.Bottom.Length > 0, place.Point);
+            var place2 = HudPointPicker.Places.First(p => p.Point == "hud_top_right"); Assert.AreEqual(1f, place2.X); Assert.AreEqual(0f, place2.Y);
+            Assert.Greater(HudPointPicker.ScreenWidth, HudPointPicker.ButtonWidth * 3f + HudPointPicker.Gap * 2f - 1f, "three buttons fit across the drawing");
+            Assert.Greater(HudPointPicker.ScreenHeight, HudPointPicker.ButtonHeight * 3f + HudPointPicker.Gap * 2f - 1f, "three buttons fit down the drawing");
+        }
     }
 }

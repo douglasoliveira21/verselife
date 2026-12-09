@@ -12,6 +12,13 @@ Um objeto pode ir para a tela da pessoa: um medidor, um painel de botões, um co
 | Do inventário | Botão direito num item (modelo, construção, objeto, acessório) › **Anexar à HUD** › escolher o ponto. |
 | De um script | `attachment.toHud(avatarId, 'TOP_RIGHT')` num objeto do mundo. Só o dono do objeto pode receber, e ele precisa clicar em **Permitir**. |
 
+**Escolher o ponto** (`UI/HudPointPicker.cs`, desde 9/12/2026): a janela mostra um desenho da tela com os oito pontos no lugar real. São os quatro cantos, o meio de cima, o meio de baixo e os dois centros lado a lado.
+- Cada botão diz o ponto em duas linhas curtas (por exemplo, "Superior / esquerdo"). O nome inteiro aparece ao passar o mouse.
+- Um número vermelho no botão diz quantas HUDs você já tem naquele ponto.
+- Antes eram botões de um terço de 300 px, onde "Superior esquerdo" não cabia.
+
+![Escolher o ponto da HUD](hud-escolher-ponto.png)
+
 Limites (os da API, sem mudança): até 8 HUDs ao mesmo tempo, que contam no total de anexos.
 
 ## 2. O espaço da HUD (`shared/Avatar/HudLayout.cs`)

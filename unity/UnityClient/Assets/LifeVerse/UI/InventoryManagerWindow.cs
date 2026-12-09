@@ -39,6 +39,7 @@ namespace LifeVerse.Unity.UI
         public InventoryManagerWindow(ApiContext context, SettingsStore settings = null) : base(context, "inventory-manager", "Inventário", Sections, 820f, 560f, new Vector2(240, 70), 170f)
         {
             if (settings != null) { var (sort, dir) = SettingsEffects.InventorySort(settings.Int("inventory.default_sort")); _sort = sort; _dir = dir; _subfolders = settings.Bool("inventory.subfolders"); }
+            AddToClassList("lv-inventory");   // the compact look of Theme.uss: smaller buttons, rows of one height
             LoadView(); Show("arvore");
         }
 
