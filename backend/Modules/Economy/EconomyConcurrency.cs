@@ -16,5 +16,11 @@ public static class EconomyConcurrency
     }
 
     /// <summary>A lost race: the concurrency token of a wallet or order moved, the same idempotency key was written a moment before (unique violation), or the database picked this operation to give way (serialization failure, deadlock). Other database errors are real errors and stay errors.</summary>
-    public static bool IsRace(Exception exception) => exception is DbUpdateConcurrencyException || exception is DbUpdateException { InnerException: Npgsql.PostgresException { SqlState: "23505" or "40001" or "40P01" } };
+    // The database layer may wrap the cause ("an exception has been raised that is likely due to a transient failure", for a deadlock): the whole chain is looked through.
+    public static bool IsRace(Exception exception)
+    {
+        for (var e = exception; e is not null; e = e.InnerException)
+            if (e is DbUpdateConcurrencyException || e is Npgsql.PostgresException { SqlState: "23505" or "40001" or "40P01" }) return true;
+        return false;
+    }
 }

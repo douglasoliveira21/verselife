@@ -51,6 +51,14 @@ public sealed class ScriptPayoutTests : IDisposable
     }
 
     [Fact]
+    public async Task APayoutWritesItsDebitAndCredit()
+    {
+        Authorize();
+        await LedgerBooks.KeptAsync(_db, async () => Assert.Equal(200, Status(await Payout(50))));
+        Assert.Equal(2, await _db.LedgerEntries.CountAsync());
+    }
+
+    [Fact]
     public async Task AnAuthorizedPayoutLeavesTheOwnersWalletAndReachesTheWinnerOnce()
     {
         Authorize();

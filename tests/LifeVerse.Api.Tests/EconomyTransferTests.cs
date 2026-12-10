@@ -45,6 +45,16 @@ public sealed class EconomyTransferTests
     }
 
     [Fact]
+    public async Task ATransferWritesItsDebitAndCredit_AndARetryWritesNothing()
+    {
+        using var db = Seed();
+        await LedgerBooks.KeptAsync(db, async () => { Assert.Equal(200, Status(await Send(db, _a, _b, 300))); Assert.Equal(200, Status(await Send(db, _a, _b, 300))); });
+        Assert.Equal(2, await db.LedgerEntries.CountAsync());
+        await LedgerBooks.KeptAsync(db, async () => Assert.Equal(409, Status(await Send(db, _a, _b, 5000, "key-00000002"))));                                                  // refused: nothing written
+        Assert.Equal(2, await db.LedgerEntries.CountAsync());
+    }
+
+    [Fact]
     public async Task NothingMovesWhenItMustNot()
     {
         using var db = Seed(100, 0);

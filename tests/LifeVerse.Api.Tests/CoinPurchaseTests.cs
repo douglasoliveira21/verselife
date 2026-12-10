@@ -31,6 +31,17 @@ public sealed class CoinPurchaseTests : IDisposable
     }
 
     [Fact]
+    public async Task APaidOrderIssuesTheCoinsAndARefundBurnsThem_WithTheirEntries()
+    {
+        var order = await Order();
+        var paid = await LedgerBooks.KeptAsync(_db, async () => { Assert.Equal(PaymentOutcome.Credited, await Hook(order, "paid")); Assert.Equal(PaymentOutcome.AlreadyApplied, await Hook(order, "paid")); });
+        Assert.Equal((2750L, 0L, 2750L), (paid.Issued, paid.Burned, paid.InCirculation));                                                                                       // created once, through the issuance account
+        var refunded = await LedgerBooks.KeptAsync(_db, async () => Assert.Equal(PaymentOutcome.Refunded, await Hook(order, "refunded")));
+        Assert.Equal((2750L, 2750L, 0L), (refunded.Issued, refunded.Burned, refunded.InCirculation));
+        Assert.True(refunded.Balanced);
+    }
+
+    [Fact]
     public async Task TheSameKeyGivesTheSameOrder()
     {
         var a = await Order(); var (b, existed) = await CoinPurchases.CreateAsync(_db, _provider, _user, Pack, "pix", "order-key-0001", _now, default);

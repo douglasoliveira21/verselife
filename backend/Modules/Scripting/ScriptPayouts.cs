@@ -83,7 +83,7 @@ public static partial class ScriptingEndpoints
         if (owner.AvailableCoins < call.Amount) return Results.Json(new ScriptPaymentResult("rejected", "insufficient_balance"), statusCode: StatusCodes.Status409Conflict);
         owner.AvailableCoins -= call.Amount; receiver.AvailableCoins += call.Amount; owner.UpdatedAt = receiver.UpdatedAt = now;
         var transaction = new LedgerTransaction { Id = Guid.NewGuid(), IdempotencyKey = key, Type = "script_payout", Status = "completed", Amount = call.Amount, InitiatorUserId = target.OwnerUserId, CounterpartyUserId = call.RecipientUserId, MetadataJson = JsonSerializer.Serialize(new { scriptId = call.ScriptId, objectName = target.Name }), CreatedAt = now, CompletedAt = now };
-        db.LedgerTransactions.Add(transaction);
+        db.LedgerTransactions.Add(transaction); await Ledger.MoveAsync(db, transaction, target.OwnerUserId, call.RecipientUserId, call.Amount, now, ct);
         Land.PropertyNotices.Add(db, call.RecipientUserId, "payment_received", $"Pagamento recebido: {EconomyEndpoints.Coins(call.Amount)}", $"“{target.Name}” pagou {EconomyEndpoints.Coins(call.Amount)} para você.", $"scriptpayout:{transaction.Id}", now);
         db.ScriptLogs.Add(new ScriptLogLine { Id = Guid.NewGuid(), ScriptId = call.ScriptId, Level = "info", EventName = "payout", Text = $"paid VC$ {call.Amount} to {call.RecipientUserId.ToString()[..8]}…", CreatedAt = now });
         if (!await EconomyConcurrency.CommitAsync(db, tx, ct)) return Results.Json(new ScriptPaymentResult("rejected", EconomyConcurrency.TryAgain), statusCode: StatusCodes.Status409Conflict); await EconomyPush.WalletChangedAsync(context.RequestServices, db, ct, target.OwnerUserId, call.RecipientUserId);

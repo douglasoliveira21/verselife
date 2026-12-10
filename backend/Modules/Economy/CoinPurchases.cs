@@ -83,7 +83,8 @@ public static class CoinPurchases
                 if (evt.AmountCents != order.PriceCents) { order.Status = "failed"; order.Reason = $"amount_mismatch:{evt.AmountCents}"; result = PaymentOutcome.AmountMismatch; break; }
                 var wallet = await EconomyEndpoints.EnsureWallet(db, order.UserId, ct);
                 wallet.AvailableCoins += order.Coins; wallet.UpdatedAt = now; order.Status = "paid"; order.PaidAt = now;
-                db.LedgerTransactions.Add(new LedgerTransaction { Id = Guid.NewGuid(), IdempotencyKey = $"coin-order:{order.Id}", Type = "coin_purchase", Status = "completed", Amount = order.Coins, InitiatorUserId = order.UserId, MetadataJson = JsonSerializer.Serialize(new { orderId = order.Id, order.PackageId, order.PriceCents, provider = provider.Name }), CreatedAt = now, CompletedAt = now });
+                var purchase = new LedgerTransaction { Id = Guid.NewGuid(), IdempotencyKey = $"coin-order:{order.Id}", Type = "coin_purchase", Status = "completed", Amount = order.Coins, InitiatorUserId = order.UserId, MetadataJson = JsonSerializer.Serialize(new { orderId = order.Id, order.PackageId, order.PriceCents, provider = provider.Name }), CreatedAt = now, CompletedAt = now };
+                db.LedgerTransactions.Add(purchase); await Ledger.IssueAsync(db, purchase, order.UserId, order.Coins, now, ct); // the coins are created here, and only here, for a payment the gateway confirmed
                 Land.PropertyNotices.Add(db, order.UserId, "coins_credited", $"Compra concluída: {EconomyEndpoints.Coins(order.Coins)}", $"Seu pagamento foi confirmado e {EconomyEndpoints.Coins(order.Coins)} já estão na sua carteira.", $"coin-order:{order.Id}", now);
                 result = PaymentOutcome.Credited; break;
             case "refunded":
@@ -92,7 +93,8 @@ public static class CoinPurchases
                 var taken = Math.Min(held.AvailableCoins, order.Coins); held.AvailableCoins -= taken; held.UpdatedAt = now;
                 if (taken < order.Coins) { held.IsBlocked = true; order.Status = "chargeback_review"; order.Reason = $"short:{order.Coins - taken}"; result = PaymentOutcome.HeldForReview; } else { order.Status = "refunded"; result = PaymentOutcome.Refunded; }
                 Land.PropertyNotices.Add(db, order.UserId, "coins_refunded", "Compra de VerseCoin estornada", $"O pagamento do pedido foi estornado: {EconomyEndpoints.Coins(taken)} saíram da sua carteira." + (taken < order.Coins ? " Como parte já tinha sido gasta, sua carteira ficou em análise." : ""), $"coin-refund:{order.Id}", now);
-                db.LedgerTransactions.Add(new LedgerTransaction { Id = Guid.NewGuid(), IdempotencyKey = $"coin-refund:{order.Id}", Type = "coin_refund", Status = "completed", Amount = taken, InitiatorUserId = order.UserId, MetadataJson = JsonSerializer.Serialize(new { orderId = order.Id, owed = order.Coins }), CreatedAt = now, CompletedAt = now });
+                var refund = new LedgerTransaction { Id = Guid.NewGuid(), IdempotencyKey = $"coin-refund:{order.Id}", Type = "coin_refund", Status = "completed", Amount = taken, InitiatorUserId = order.UserId, MetadataJson = JsonSerializer.Serialize(new { orderId = order.Id, owed = order.Coins }), CreatedAt = now, CompletedAt = now };
+                db.LedgerTransactions.Add(refund); await Ledger.BurnAsync(db, refund, order.UserId, taken, now, ct); // what could be taken back leaves circulation
                 break;
             case "failed":
                 if (order.Status != "pending") return PaymentOutcome.AlreadyApplied; order.Status = "failed"; order.Reason = "gateway_failed"; result = PaymentOutcome.Failed; break;

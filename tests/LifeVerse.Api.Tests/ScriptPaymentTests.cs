@@ -55,6 +55,14 @@ public sealed class ScriptPaymentTests : IDisposable
     }
 
     [Fact]
+    public async Task APaymentWritesItsDebitAndCredit()
+    {
+        var books = await LedgerBooks.KeptAsync(_db, async () => Assert.Equal(200, Status(await Pay(_script, _payer, 120))));
+        var tx = await _db.LedgerTransactions.AsNoTracking().SingleAsync(); var entries = await _db.LedgerEntries.AsNoTracking().Where(e => e.TransactionId == tx.Id).ToListAsync();
+        Assert.Equal((120L, 120L), (entries.Sum(e => e.Debit), entries.Sum(e => e.Credit))); Assert.Equal(0L, books.Issued);                                                   // a payment moves coins, it never makes them
+    }
+
+    [Fact]
     public async Task MoneyIsNeverMadeUpOrOverdrawn()
     {
         var poor = await Pay(_script, _payer, 501); Assert.Equal(409, Status(poor)); Assert.Equal("insufficient_balance", Body(poor).Error); Assert.Equal((500L, 10L), (Balance(_payer), Balance(_owner))); Assert.Empty(await _db.LedgerTransactions.ToListAsync());

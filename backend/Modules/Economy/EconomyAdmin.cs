@@ -18,7 +18,7 @@ public static class EconomyAdmin
     {
         var admin = endpoints.MapGroup("/api/v1/admin/economy").WithTags("Economy administration").RequireAuthorization();
         admin.MapGet("/summary", SummaryAsync); admin.MapGet("/wallets/{userId:guid}", WalletAsync);
-        admin.MapPost("/wallets/{userId:guid}/limit", LimitAsync); admin.MapGet("/suspicious", SuspiciousAsync); admin.MapPost("/wallets/{userId:guid}/block", BlockAsync); admin.MapPost("/wallets/{userId:guid}/adjust", AdjustAsync);
+        admin.MapPost("/wallets/{userId:guid}/limit", LimitAsync); admin.MapGet("/suspicious", SuspiciousAsync); admin.MapPost("/wallets/{userId:guid}/block", BlockAsync); admin.MapPost("/wallets/{userId:guid}/adjust", AdjustAsync); admin.MapReconciliation();
         return endpoints;
     }
 
@@ -33,7 +33,7 @@ public static class EconomyAdmin
         {
             coinsInWallets = inCirculation, wallets = await db.Wallets.CountAsync(ct), blockedWallets = await db.Wallets.CountAsync(x => x.IsBlocked, ct),
             coinsSoldTotal = issued, coinsRefundedTotal = takenBack, adminAdjustmentsTotal = adjusted,
-            transactionsLast24h = await db.LedgerTransactions.CountAsync(x => x.CreatedAt >= since, ct), volumeLast24h = await db.LedgerTransactions.Where(x => x.CreatedAt >= since).SumAsync(x => (long?)x.Amount, ct) ?? 0,
+            transactionsLast24h = await db.LedgerTransactions.CountAsync(x => x.CreatedAt >= since && x.Type != Ledger.Opening, ct), volumeLast24h = await db.LedgerTransactions.Where(x => x.CreatedAt >= since && x.Type != Ledger.Opening).SumAsync(x => (long?)x.Amount, ct) ?? 0,
             pendingCoinOrders = await db.CoinOrders.CountAsync(x => x.Status == "pending", ct), ordersInReview = await db.CoinOrders.CountAsync(x => x.Status == "chargeback_review", ct),
             revenueCentsTotal = await db.CoinOrders.Where(x => x.Status == "paid").SumAsync(x => (long?)x.PriceCents, ct) ?? 0
         };
@@ -89,6 +89,12 @@ public static class EconomyAdmin
     private static async Task<IResult> AdjustAsync(Guid userId, [FromBody] WalletAdjustRequest request, HttpContext c, LifeVerseDbContext db, TimeProvider clock, CancellationToken ct)
     {
         if (!AdminEndpoints.Admin(c, out var admin)) return Results.Forbid();
+        return await AdjustAsAsync(admin, userId, request, c.RequestServices, db, clock, ct);
+    }
+
+    /// <summary>The adjustment itself, once the administrator is known (the route checks the list and the second factor first).</summary>
+    internal static async Task<IResult> AdjustAsAsync(Guid admin, Guid userId, WalletAdjustRequest request, IServiceProvider? services, LifeVerseDbContext db, TimeProvider clock, CancellationToken ct)
+    {
         if (request.Amount == 0 || Math.Abs(request.Amount) > EconomyEndpoints.MaxPriceCoins || request.Reason is not { Length: >= 3 and <= 200 } || request.IdempotencyKey is not { Length: >= 8 and <= 128 }) return Results.BadRequest(new { error = "invalid_adjustment" });
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         var key = $"admin-adjust:{request.IdempotencyKey}";
@@ -97,10 +103,12 @@ public static class EconomyAdmin
         var wallet = await EconomyEndpoints.EnsureWallet(db, userId, ct);                      // somebody who never had coins has no wallet yet: it is made
         if (wallet.AvailableCoins + request.Amount < 0) return Results.Conflict(new { error = "would_be_negative" });
         var now = clock.GetUtcNow(); wallet.AvailableCoins += request.Amount; wallet.UpdatedAt = now;
-        db.LedgerTransactions.Add(new LedgerTransaction { Id = Guid.NewGuid(), IdempotencyKey = key, Type = "admin_adjustment", Status = "completed", Amount = request.Amount, InitiatorUserId = userId, MetadataJson = JsonSerializer.Serialize(new { admin, reason = request.Reason }), CreatedAt = now, CompletedAt = now });
+        var adjustment = new LedgerTransaction { Id = Guid.NewGuid(), IdempotencyKey = key, Type = "admin_adjustment", Status = "completed", Amount = request.Amount, InitiatorUserId = userId, MetadataJson = JsonSerializer.Serialize(new { admin, reason = request.Reason }), CreatedAt = now, CompletedAt = now };
+        db.LedgerTransactions.Add(adjustment); // a credit creates coins and a debit destroys them: never a balance changed without its entries
+        if (request.Amount > 0) await Ledger.IssueAsync(db, adjustment, userId, request.Amount, now, ct); else await Ledger.BurnAsync(db, adjustment, userId, -request.Amount, now, ct);
         await AdminEndpoints.Audit(db, admin, "wallet_adjust", "wallet", wallet.Id, now, ct);
         if (request.Amount > 0) Land.PropertyNotices.Add(db, userId, "admin_credit", $"Crédito da administração: {EconomyEndpoints.Coins(request.Amount)}", $"A administração enviou {EconomyEndpoints.Coins(request.Amount)} para a sua carteira. Motivo: {request.Reason.Trim()}", $"admin-adjust:{request.IdempotencyKey}", now);
-        if (!await EconomyConcurrency.CommitAsync(db, tx, ct)) return Results.Conflict(new { error = EconomyConcurrency.TryAgain }); await EconomyPush.WalletChangedAsync(c.RequestServices, db, ct, userId);
+        if (!await EconomyConcurrency.CommitAsync(db, tx, ct)) return Results.Conflict(new { error = EconomyConcurrency.TryAgain }); await EconomyPush.WalletChangedAsync(services, db, ct, userId);
         return Results.Ok(new { status = "completed", balance = wallet.AvailableCoins });
     }
 }
