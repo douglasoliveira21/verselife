@@ -36,6 +36,19 @@ namespace LifeVerse.Unity.UI
             catch (Exception exception) when (exception is System.Text.Json.JsonException || exception is InvalidOperationException || exception is FormatException) { return false; }
         }
 
+        /// <summary>
+        /// What a left click on the object does by itself, from the click action its owner chose in the Geral tab (like the Second Life "click action"):
+        /// buy, pay, sit, open or zoom, when that action is in this person's menu and usable now (one does not buy one's own object, so its owner gets the menu).
+        /// Null for "touch", for nothing chosen and for an action this person cannot use: then the click opens the menu, as before.
+        /// </summary>
+        public ObjectAction? PrimaryClickAction(Guid id)
+        {
+            var (state, _, facts) = ObjectFactsOf(id); if (state == null) return null;
+            ObjectAction? wanted = state.ClickAction switch { "buy" => ObjectAction.Buy, "pay" => ObjectAction.Pay, "sit" => ObjectAction.Sit, "open" => ObjectAction.Open, "zoom" => ObjectAction.Zoom, _ => (ObjectAction?)null };
+            if (wanted is not { } action) return null;
+            return ObjectContextActions.For(facts).Any(choice => choice.Action == action && choice.Enabled) ? action : null;
+        }
+
         /// <summary>The quick ring for an object: the first actions that can be used now, then "Mais…" for the full menu.</summary>
         public List<RadialItem> ObjectRadial(Guid id, Vector2 screen, UnityEngine.Bounds box, Vector3 topGame)
         {

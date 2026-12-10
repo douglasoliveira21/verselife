@@ -41,7 +41,7 @@ namespace LifeVerse.Unity.UI
             OnCheck("checkbox share with group", v => SendProperties(new JsonObject { ["groupShare"] = v }));
             Choices("clickaction", ClickActions.Select(c => c.Label));
             OnPick("clickaction", i => SendProperties(new JsonObject { ["clickAction"] = ClickActions[i].Id }));
-            if (ClickAction != null) ClickAction.tooltip = "A escolha é guardada no objeto; o clique no mundo ainda abre o menu (a ação direta chega numa próxima fase).";
+            if (ClickAction != null) ClickAction.tooltip = "O que o clique esquerdo faz para quem não é o dono: Comprar abre a compra, Pagar abre o pagamento, Sentar senta. Tocar abre o menu do objeto. O dono sempre vê o menu.";
             Choices("sale type", SaleModes.Select(s => s.Label));
             OnPick("sale type", i => { _saleMode = SaleModes[i].Id; if (_ui.Check("checkbox for sale").value) PutOnSale(); });
             OnNumber("Edit Cost", 0f, 10_000_000f, 1f, "0", _ => { if (_ui.Check("checkbox for sale").value) PutOnSale(); });

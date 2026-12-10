@@ -805,7 +805,7 @@ namespace LifeVerse.Unity.UI
                 if (KeyBindings.Pressed(GameAction.Terrain)) ToggleTerrain();
                 var editing = (Builder != null && Builder.Active) || (TerrainTools != null && TerrainTools.Active);
                 var cameraGesture = Follow != null && (Follow.Inspecting || Follow.Gesture != LifeVerse.Shared.Camera.CameraGesture.None || LifeVerse.Shared.Camera.CameraInputRules.IsCameraGesture(keyboard.ctrlKey.isPressed, keyboard.altKey.isPressed, keyboard.shiftKey.isPressed, Follow.FreeOptions));
-                if (!editing && !cameraGesture && _holding == Guid.Empty && Time.frameCount != _holdEndFrame && Mouse.current is { } mouse && mouse.leftButton.wasPressedThisFrame && UnityEngine.Cursor.lockState != CursorLockMode.Locked && !UiKit.IsOver(Ui.Root, mouse.position.ReadValue()) && !ClickHud(mouse.position.ReadValue())) ClickWorld(mouse.position.ReadValue());
+                if (!editing && !cameraGesture && _holding == Guid.Empty && Time.frameCount != _holdEndFrame && Mouse.current is { } mouse && mouse.leftButton.wasPressedThisFrame && UnityEngine.Cursor.lockState != CursorLockMode.Locked && !UiKit.IsOver(Ui.Root, mouse.position.ReadValue()) && !ClickHud(mouse.position.ReadValue())) ClickWorld(mouse.position.ReadValue(), primary: true);
                 if (Mouse.current is { } right)
                 {
                     // a quick click of the right button (little movement) opens the menu of what is under it; held and dragged, it turns the camera
@@ -826,12 +826,14 @@ namespace LifeVerse.Unity.UI
         public FloatingWindow ObjectMenu { get; private set; }
 
         /// <summary>Opens the menu of the object a click on the screen points at. False when the click hits no object (or the person is not playing).</summary>
-        public bool ClickWorld(Vector2 screen, Vector2? menuAt = null)
+        /// <param name="primary">A left click in the world: the object's own click action (Comprar, Sentar, Pagar, Abrir, Aproximar) runs at once when this person can use it; otherwise the menu opens.</param>
+        public bool ClickWorld(Vector2 screen, Vector2? menuAt = null, bool primary = false)
         {
             if (Current != Phase.Playing || Client?.Objects == null || Follow == null || Follow.Camera == null) return false;
             if (!Client.Objects.Pick(Follow.Camera.ScreenPointToRay(screen), 40f, out var id, out var box)) return false;
             ClickedObject = id; var state = Client.Objects.StateOf(id); var top = LifeVerse.Unity.World.GameSpace.ToGame(new Vector3(box.center.x, box.max.y, box.center.z));
             ObjectMenu?.Close(); var at = menuAt ?? new Vector2(screen.x, Screen.height - screen.y) / Ui.Panel.scale;
+            if (primary && PrimaryClickAction(id) is { } direct) { RunObjectAction(direct, id, box, top, at); return true; }
             var menu = new FloatingWindow(Ui, "object-menu", state != null && state.Name.Length > 0 ? state.Name : "Objeto", 240f, -1f, at); menu.MoveTo(at); ObjectMenu = menu;
             FillObjectMenu(menu, id, box, top, at);   // every action that fits the object, greyed out with the reason when it cannot be used now
             if (state != null && Builder != null && state.OwnerUserId == Api.UserId) menu.Body.Add(UiKit.Button("Assentos…", () => { OpenSeats(state, at); menu.Close(); }));
