@@ -195,6 +195,7 @@ namespace LifeVerse.Unity.UI
             Live ??= gameObject.AddComponent<LiveChannel>();
             if (Events == null) { Events = new LiveEvents(Context, Settings) { Me = () => _api.UserId, MoveTo = MoveToSpot, BellChanged = CountBellSoon }; Live.Received += Events.Handle; Events.BalanceChanged += b => Hud.SetBalance(b); }
             LifeVerse.Unity.Avatar.AvatarWardrobe.Files = async (kind, id) => { var r = await _api.GetBytesAsync("/api/v1/avatars/" + kind + "/" + id + "/file"); return r.Status == 200 ? r.Bytes : null; };
+            LifeVerse.Unity.Avatar.PlayerViews.PlayedFiles = async (avatar, item) => { var r = await _api.GetBytesAsync("/api/v1/avatars/" + avatar + "/played/" + item + "/file"); return r.Status == 200 ? r.Bytes : null; };
             Ui.ScreenLayer.Then(_api.ApiAsync("GET", "/api/v1/economy/wallet"), r => { if (r.Status == 200) try { using var d = System.Text.Json.JsonDocument.Parse(r.Body); if (d.RootElement.TryGetProperty("availableCoins", out var c) && c.TryGetInt64(out var coins)) Hud.SetBalance(coins); } catch (System.Text.Json.JsonException) { } });
             if (string.IsNullOrEmpty(LiveAddress)) Live.Begin(ApiBase, () => _api.AccessToken); else Live.BeginAt(LiveAddress, () => _api.AccessToken); CountBell(); WatchPropertyNotices();
         }
@@ -572,10 +573,22 @@ namespace LifeVerse.Unity.UI
             Context.PlaceItem = item => DropFromInventory(item, false, new Vector2(Screen.width / 2f, Screen.height * .42f));
             Context.ObjectChosen = () => Builder != null && Builder.Selection.Count > 0;
             Context.ApplyTexture = item => Builder != null && Builder.Selection.Count > 0 && Builder.Edit(Builder.Selection.ToList(), s => s.MaterialJson = InventoryDrop.WithTexture(s.MaterialJson, item.AssetId), "textura " + item.Name);
+            Context.ApplyMaterial = (json, name) => Builder != null && Builder.Selection.Count > 0 && Builder.Edit(Builder.Selection.ToList(), s => s.MaterialJson = json, "material " + name);
+            Context.PlayInWorld = (item, loop) => PeopleViews != null ? PeopleViews.PlaySelf(item, loop) : System.Threading.Tasks.Task.FromResult("Entre numa ilha primeiro.");
+            Context.ShowOnMap = (island, x, z) => { if (Hud.Show("map", MapWindow) is WorldMapWindow map) map.ShowPlace(island, x, z); };
+            Context.Sky = () => Client != null ? Client.Environment : null;
             Context.AttachmentsChanged = OwnAttachmentsChanged;
             Context.AttachToHud = (item, name) => AskHudPoint("Anexar à HUD: " + (string.IsNullOrWhiteSpace(name) ? "item" : name), point => WearItem(item, name, point));
             Context.OpenAppearance = item => OpenAppearance("corpo", item);
             Context.OpenAttachments = () => ShowWindow("attachments", () => new AttachmentsWindow(Context, OwnAttachmentsChanged, EditAttachment, () => OwnAttachments));
+            Context.OpenAnotherInventory = () =>
+            {
+                var n = InventoryManagerWindow.NextNumber(InventoryManagerWindow.Windows.Select(w => w.Number)); if (n == 0) return 0;
+                Hud.Show(InventoryManagerWindow.HudId(n), () => new InventoryManagerWindow(Context, Store, n)); return n;
+            };
+            Context.LiveConnected = () => Live != null ? Live.Connected : (bool?)null;
+            Context.OverOwnAvatar = () => UnityEngine.InputSystem.Mouse.current != null && OverOwnAvatarAt(UnityEngine.InputSystem.Mouse.current.position.ReadValue());
+            BuildEditor.WholeObjectHeld = () => UnityEngine.InputSystem.Keyboard.current != null && UnityEngine.InputSystem.Keyboard.current.shiftKey.isPressed;
             Context.DropInWorld = (item, ctrl) => UnityEngine.InputSystem.Mouse.current != null && DropFromInventory(item, ctrl, UnityEngine.InputSystem.Mouse.current.position.ReadValue());
             // sound: the soundscape, what scripts play, the music of the parcel, and proximity voice
             Ambient = new GameObject("Ambient").AddComponent<AmbientSound>(); Ambient.transform.SetParent(_world.transform); var thunderTo = Ambient; environment.Thunder += (seconds, loudness) => { if (thunderTo != null) thunderTo.ThunderIn(seconds, loudness); };
@@ -590,6 +603,14 @@ namespace LifeVerse.Unity.UI
             TerrainTools = new TerrainEditor(Context, () => Client, () => Follow != null ? Follow.Camera : null, () => Client != null ? Client.Terrain : null);
             Effects = new GameObject("Effects").AddComponent<ObjectEffects>(); Effects.transform.SetParent(_world.transform); Effects.Attach(Client);
             HudWorn = new HudAttachments(Ui, () => Follow != null ? Follow.Camera : null); RefreshOwnAttachments();
+        }
+
+        /// <summary>Whether a point of the screen (pixels, origin at the bottom left) is over the own avatar in the world, with no window in between.</summary>
+        public bool OverOwnAvatarAt(Vector2 screen)
+        {
+            if (UiKit.IsOver(Ui.Root, screen) || Follow == null || Follow.Camera == null || Client == null) return false;
+            var view = PeopleViews?.ViewOf(Client.SelfPeerId); if (view == null) return false;
+            return InventoryDrop.HitsAvatar(Follow.Camera.ScreenPointToRay(screen), view.transform.position);
         }
 
         /// <summary>An item of the inventory let go over the world at a point of the screen (pixels, origin at the bottom left). False when a window is under that point.</summary>

@@ -14,7 +14,6 @@ namespace LifeVerse.Unity.UI
     /// </summary>
     public sealed partial class InventoryManagerWindow
     {
-        private const string ViewKey = "lv.inventory.view";
         private bool _liveOn; private IVisualElementScheduledItem _liveTimer;
         /// <summary>How many times the tree was read again because the server said so (for the checks).</summary>
         public int LiveRefreshes { get; private set; }
@@ -34,11 +33,11 @@ namespace LifeVerse.Unity.UI
             _liveTimer?.Pause(); _liveTimer = schedule.Execute(() => { LiveRefreshes++; if (Section == "arvore") Refresh(); else Show(Section); }); _liveTimer.ExecuteLater(400);
         }
 
-        /// <summary>Reads the folders and draws the tree again, keeping the scroll place and what was picked.</summary>
+        /// <summary>Reads the folders and the open parts of the tree again and puts the new reading in the place of the old one at once, keeping the scroll place and what was picked.</summary>
         public void Refresh()
         {
-            var scroll = _tree?.parent as ScrollView; var at = scroll != null ? scroll.scrollOffset : Vector2.zero;
-            LoadFolders(() => { Redraw(); if (scroll != null) schedule.Execute(() => scroll.scrollOffset = at).ExecuteLater(350); });
+            _reading = true; PaintSync();
+            LoadFolders(() => { _reading = false; Redraw(true); });   // in place: the tree on screen stays until the new reading is whole, so the scroll and the pick stay
         }
 
         // ---- view preferences, on this computer ----
@@ -51,13 +50,14 @@ namespace LifeVerse.Unity.UI
                 using var d = JsonDocument.Parse(json); var r = d.RootElement;
                 if (S(r, "tab") == "recent") _tab = "recent"; if (r.TryGetProperty("sort", out _)) { _sort = S(r, "sort"); _dir = S(r, "dir"); }
                 foreach (var id in Arr(r, "open")) if (Guid.TryParse(id.GetString(), out var g)) _expanded.Add(g);
+                _side = Flag(r, "side");
             }
             catch (Exception e) when (e is JsonException || e is InvalidOperationException) { }
         }
 
         private void SaveView()
         {
-            try { PlayerPrefs.SetString(ViewKey, JsonSerializer.Serialize(new { tab = _tab, sort = _sort, dir = _dir, open = _expanded.Take(200).ToArray() }, Options)); } catch (Exception e) when (e is InvalidOperationException) { }
+            try { PlayerPrefs.SetString(ViewKey, JsonSerializer.Serialize(new { tab = _tab, sort = _sort, dir = _dir, open = _expanded.Take(200).ToArray(), side = _side }, Options)); } catch (Exception e) when (e is InvalidOperationException) { }
         }
 
         // ---- small menus ----
@@ -88,14 +88,27 @@ namespace LifeVerse.Unity.UI
         /// <summary>What the server knows about an item, in one small window (the rights and the history open from there).</summary>
         public FloatingWindow ShowProperties(JsonElement item)
         {
-            var id = G(item, "itemId"); var name = S(item, "name"); var window = new FloatingWindow(_c.Ui, "inventory-properties", "Propriedades: " + name, 360f, -1f, ContextAt); window.MoveTo(ContextAt);
-            void Add(string label, string value) { if (string.IsNullOrWhiteSpace(value)) return; var line = UiKit.Row(UiKit.Text(label, "lv-small", "lv-muted"), UiKit.Spacer(), UiKit.Text(value, "lv-small")); line.style.marginBottom = 2; window.Body.Add(line); }
-            Add("Nome", name); Add("Tipo", CategoryWords(S(item, "category"))); Add("Formato", S(item, "mimeType")); Add("Tamanho", Size(I(item, "size"))); Add("Versão", I(item, "version") > 0 ? I(item, "version").ToString() : "");
+            var name = S(item, "name"); var window = new FloatingWindow(_c.Ui, "inventory-properties", "Propriedades: " + name, 360f, -1f, ContextAt); window.MoveTo(ContextAt);
+            FillProperties(window.Body, item, false);
+            window.RegisterCallback<KeyDownEvent>(e => { if (e.keyCode == KeyCode.Escape) { window.Close(); e.StopPropagation(); } }, TrickleDown.TrickleDown); window.Open(); return window;
+        }
+
+        /// <summary>The lines of the properties of an item (in their window, or narrow, one under the other, beside the tree).</summary>
+        private void FillProperties(VisualElement into, JsonElement item, bool narrow)
+        {
+            var id = G(item, "itemId"); var name = S(item, "name");
+            void Add(string label, string value)
+            {
+                if (string.IsNullOrWhiteSpace(value)) return;
+                if (narrow) { var key = UiKit.Text(label, "lv-small", "lv-muted"); var val = UiKit.Text(value, "lv-small"); val.style.whiteSpace = WhiteSpace.Normal; val.style.marginBottom = 4; into.Add(key); into.Add(val); return; }
+                var line = UiKit.Row(UiKit.Text(label, "lv-small", "lv-muted"), UiKit.Spacer(), UiKit.Text(value, "lv-small")); line.style.marginBottom = 2; into.Add(line);
+            }
+            if (!narrow) Add("Nome", name); Add("Tipo", CategoryWords(S(item, "category"))); Add("Formato", S(item, "mimeType")); Add("Tamanho", Size(I(item, "size"))); Add("Versão", I(item, "version") > 0 ? I(item, "version").ToString() : "");
             Add("Pasta", Has(item, "folderId") && _folders.Count > 0 ? PathOf(G(item, "folderId")) : "fora das pastas"); Add("Origem", S(item, "origin")); Add("Você criou", Flag(item, "isCreator") ? "sim" : "não");
             Add("Recebido em", When(Date(item, "createdAt"))); if (Has(item, "lastUsedAt")) Add("Usado em", When(Date(item, "lastUsedAt")));
             Add("Você pode", RightsWords((int)I(item, "ownerRights"))); Add("Quem receber poderá", RightsWords((int)I(item, "nextOwnerRights"))); if (Flag(item, "favorite")) Add("Favorito", "sim");
-            window.Body.Add(UiKit.Button("Direitos e histórico…", () => new ItemWindow(_c, id, name, G(item, "assetId")).Open(), "lv-btn-primary"));
-            window.RegisterCallback<KeyDownEvent>(e => { if (e.keyCode == KeyCode.Escape) { window.Close(); e.StopPropagation(); } }, TrickleDown.TrickleDown); window.Open(); return window;
+            if (_worn.Contains(id)) Add("No avatar", "vestido agora");
+            var more = UiKit.Button("Direitos e histórico…", () => new ItemWindow(_c, id, name, G(item, "assetId")).Open(), "lv-btn-primary"); if (narrow) more.name = "inventory-side-more"; into.Add(more);
         }
     }
 }

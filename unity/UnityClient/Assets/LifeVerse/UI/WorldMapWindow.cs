@@ -263,6 +263,21 @@ namespace LifeVerse.Unity.UI
             _parcelLine.text = "Terreno: " + (parcel.Code.Length > 0 ? parcel.Code + " — " : "") + parcel.Name + " (" + parcel.StateWords.ToLowerInvariant() + ")" + (parcel.SalePrice is { } sale ? "  ·  " + LandText.Money(sale) : "") + (parcel.RentPrice is { } rent ? "  ·  " + LandText.Money(rent) + " / " + LandText.Period(parcel.RentPeriodDays ?? 30) : "") + (parcel.Owner.Length > 0 ? "  ·  de " + parcel.Owner : "") + (parcel.Teleport ? "" : "  ·  não aceita teletransporte");
         }
 
+        private (Guid Island, float X, float Z)? _wanted;
+
+        /// <summary>
+        /// Shows a place on the map (a landmark of the inventory): the island is chosen and framed, the spot is marked and written in the field, so «Ir» goes right there.
+        /// When the atlas is still loading, it is shown as soon as it arrives.
+        /// </summary>
+        public void ShowPlace(Guid island, float x, float z) { _wanted = (island, x, z); if (Page.Items.Count > 0) ApplyWanted(); }
+
+        private void ApplyWanted()
+        {
+            if (_wanted is not { } w) return; _wanted = null;
+            var island = Page.Items.FirstOrDefault(i => i.Id == w.Island); if (island == null) { _status.text = "A ilha deste marco não aparece no mapa (fechada ou fora da busca)."; return; }
+            Choose(island, true); Canvas.Spot = MapCoordinates.ToGlobal(island, w.X, w.Z); _spotField.value = w.X.ToString("0", System.Globalization.CultureInfo.InvariantCulture) + " " + w.Z.ToString("0", System.Globalization.CultureInfo.InvariantCulture); Canvas.Refresh();
+        }
+
         public void LoadAtlas() => this.Then(_c.Api.ApiAsync("GET", MapApi.AtlasPath(_search.value)), r =>
         {
             if (r.Status != 200) { _status.text = UiTasks.Explain(r.Status, r.Body); return; }
@@ -270,6 +285,7 @@ namespace LifeVerse.Unity.UI
             _results.Clear(); foreach (var island in Page.Items.Take(60)) { var captured = island; _results.Add(UiKit.Button(island.Name + "  ·  " + island.AccessWords, () => Choose(captured, true), "lv-btn-flat")); }
             Canvas.FeaturedIslands.Clear(); foreach (var id in MapLayers.FeaturedOf(Page.Items)) Canvas.FeaturedIslands.Add(id);
             UpdateYou(); if (Canvas.Centre == Vector2.zero && Canvas.Scale <= .05f) { var current = Page.Items.FirstOrDefault(i => i.Id == Canvas.Current); if (current != null) Canvas.Fit(current); else Canvas.Fit(); } else Canvas.Refresh(); RebuildPins();
+            ApplyWanted();
         });
 
         private void UpdateYou()

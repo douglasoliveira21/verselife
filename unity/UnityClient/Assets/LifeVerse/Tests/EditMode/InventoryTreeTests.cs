@@ -11,7 +11,8 @@ namespace LifeVerse.Unity.Tests.EditMode
         [Test]
         public void EverySystemFolderHasItsOwnPicture()
         {
-            var keys = new[] { "animations", "body_parts", "clothing", "gestures", "landmarks", "notecards", "objects", "scripts", "sounds", "textures" };
+            var keys = new[] { "animations", "body_parts", "clothing", "gestures", "landmarks", "notecards", "objects", "scripts", "sounds", "textures",
+                "received", "outfits", "favorites", "materials", "calling_cards", "photo_album", "settings" };
             var icons = keys.Select(InventoryManagerWindow.IconOfSystem).ToList();
             CollectionAssert.AllItemsAreUnique(icons); Assert.IsFalse(icons.Contains("folder"));
             Assert.AreEqual("folder", InventoryManagerWindow.IconOfSystem("minha"));
@@ -25,6 +26,25 @@ namespace LifeVerse.Unity.Tests.EditMode
         }
 
         [Test]
+        public void CallingCardsPhotosMaterialsAndSettingsHaveWordsPicturesAndOnlyWorkingActions()
+        {
+            Assert.AreEqual(("cartão de contato", "foto", "material", "configuração"), (InventoryManagerWindow.CategoryWords("callingcards"), InventoryManagerWindow.CategoryWords("photos"), InventoryManagerWindow.CategoryWords("materials"), InventoryManagerWindow.CategoryWords("settings")));
+            Assert.AreEqual(("people", "photo", "grid-dots", "settings"), (InventoryManagerWindow.IconOfCategory("callingcards"), InventoryManagerWindow.IconOfCategory("photos"), InventoryManagerWindow.IconOfCategory("materials"), InventoryManagerWindow.IconOfCategory("settings")));
+            var card = InventoryContextActions.For(new InventoryFacts("callingcards", ItemRights.Standard)).Where(c => c.Group == InventoryGroup.Use).ToList();
+            Assert.AreEqual(1, card.Count); Assert.AreEqual((InventoryAction.Open, "Ver perfil"), (card[0].Action, card[0].Label));
+            Assert.AreEqual(new[] { InventoryAction.Preview, InventoryAction.Export }, InventoryContextActions.For(new InventoryFacts("photos", ItemRights.Standard)).Where(c => c.Group == InventoryGroup.Use).Select(c => c.Action).ToArray());
+            // since the menus phase (phase 4) a material goes on the chosen object and a setting into the own sky; each is greyed out with the reason when it cannot work now
+            Assert.AreEqual(new[] { InventoryAction.ApplyMaterial }, InventoryContextActions.For(new InventoryFacts("materials", ItemRights.Standard)).Where(c => c.Group == InventoryGroup.Use).Select(c => c.Action).ToArray());
+            Assert.IsFalse(InventoryContextActions.For(new InventoryFacts("materials", ItemRights.Standard)).Single(c => c.Action == InventoryAction.ApplyMaterial).Enabled, "sem objeto escolhido no modo Construir");
+            Assert.AreEqual(new[] { InventoryAction.UseSetting, InventoryAction.SaveSkyHere }, InventoryContextActions.For(new InventoryFacts("settings", ItemRights.Standard)).Where(c => c.Group == InventoryGroup.Use).Select(c => c.Action).ToArray());
+            foreach (var kind in new[] { "materials", "settings" })
+            {
+                var menu = InventoryContextActions.For(new InventoryFacts(kind, ItemRights.Standard));
+                Assert.IsTrue(menu.Any(c => c.Action == InventoryAction.Copy)); Assert.IsTrue(menu.Any(c => c.Action == InventoryAction.Delete));
+            }
+        }
+
+        [Test]
         public void ASystemFolderCannotBeRenamedMovedCutOrDeleted_ButCanBeOpenedAndGetSubfolders()
         {
             var menu = InventoryContextActions.For(new InventoryFacts("", 0, true, SystemFolder: true));
@@ -32,6 +52,48 @@ namespace LifeVerse.Unity.Tests.EditMode
             { var choice = menu.Single(c => c.Action == action); Assert.IsFalse(choice.Enabled, action.ToString()); StringAssert.Contains("sistema", choice.Hint); }
             Assert.IsTrue(menu.Single(c => c.Action == InventoryAction.Open).Enabled); Assert.IsTrue(menu.Single(c => c.Action == InventoryAction.NewSubfolder).Enabled);
             Assert.IsTrue(InventoryContextActions.For(new InventoryFacts("", 0, true)).Single(c => c.Action == InventoryAction.Rename).Enabled);
+        }
+
+        [Test]
+        public void ALinkOffersOnlyWhatALinkCanDo_AndABrokenOneCannotUseTheOriginal()
+        {
+            var live = InventoryContextActions.For(new InventoryFacts("clothing", 0, Link: true)); var actions = live.Select(c => c.Action).ToList();
+            CollectionAssert.AreEquivalent(new[] { InventoryAction.UseOriginal, InventoryAction.ShowOriginal, InventoryAction.Cut, InventoryAction.MoveToFolder, InventoryAction.Rename, InventoryAction.Delete }, actions);
+            Assert.IsTrue(live.All(c => c.Enabled)); StringAssert.Contains("original continua", live.Single(c => c.Action == InventoryAction.Delete).Hint);
+            var broken = InventoryContextActions.For(new InventoryFacts("", 0, Link: true, Broken: true));
+            Assert.IsFalse(broken.Single(c => c.Action == InventoryAction.UseOriginal).Enabled); Assert.IsFalse(broken.Single(c => c.Action == InventoryAction.ShowOriginal).Enabled);
+            Assert.IsTrue(broken.Single(c => c.Action == InventoryAction.Delete).Enabled); StringAssert.Contains("quebrado", broken.Single(c => c.Action == InventoryAction.UseOriginal).Hint);
+        }
+
+        [Test]
+        public void AnOutfitFolderIsWornAddedAndUpdated_AparenciasSavesTheCurrentOne_AndAnItemOnTheClipboardCanBePastedAsALink()
+        {
+            var outfit = InventoryContextActions.For(new InventoryFacts("", 0, true, Outfit: true)).Where(c => c.Group == InventoryGroup.Use).Select(c => c.Action).ToList();
+            Assert.AreEqual(InventoryAction.WearOutfit, outfit[0]); CollectionAssert.Contains(outfit, InventoryAction.AddOutfit);
+            CollectionAssert.Contains(InventoryContextActions.For(new InventoryFacts("", 0, true, Outfit: true)).Select(c => c.Action).ToList(), InventoryAction.UpdateOutfit);
+            var plain = InventoryContextActions.For(new InventoryFacts("", 0, true)).Select(c => c.Action).ToList();
+            foreach (var action in new[] { InventoryAction.WearOutfit, InventoryAction.AddOutfit, InventoryAction.UpdateOutfit, InventoryAction.SaveOutfit, InventoryAction.PasteLink }) CollectionAssert.DoesNotContain(plain, action);
+            CollectionAssert.Contains(InventoryContextActions.For(new InventoryFacts("", 0, true, SystemFolder: true, OutfitsFolder: true)).Select(c => c.Action).ToList(), InventoryAction.SaveOutfit);
+            CollectionAssert.Contains(InventoryContextActions.For(new InventoryFacts("", 0, true, ClipboardItem: true)).Select(c => c.Action).ToList(), InventoryAction.PasteLink);
+        }
+
+        [Test]
+        public void AFolderRowSaysItemsLinksAndOutfit()
+        {
+            Assert.AreEqual("0 itens", InventoryManagerWindow.FolderMeta(0, 0, false)); Assert.AreEqual("1 item", InventoryManagerWindow.FolderMeta(1, 0, false));
+            Assert.AreEqual("aparência · 3 links", InventoryManagerWindow.FolderMeta(0, 3, true)); Assert.AreEqual("2 itens · 1 link", InventoryManagerWindow.FolderMeta(2, 1, false));
+            using var outfit = System.Text.Json.JsonDocument.Parse("{\"id\":\"" + System.Guid.NewGuid() + "\",\"lookId\":\"" + System.Guid.NewGuid() + "\"}");
+            using var plain = System.Text.Json.JsonDocument.Parse("{\"id\":\"" + System.Guid.NewGuid() + "\",\"lookId\":null}");
+            Assert.IsTrue(InventoryManagerWindow.IsOutfit(outfit.RootElement)); Assert.IsFalse(InventoryManagerWindow.IsOutfit(plain.RootElement));
+        }
+
+        [Test]
+        public void TheOriginalOfALinkHasTheShapeOfAnItem()
+        {
+            var target = System.Guid.NewGuid();
+            using var link = System.Text.Json.JsonDocument.Parse("{\"linkId\":\"" + System.Guid.NewGuid() + "\",\"name\":\"Atalho\",\"targetItemId\":\"" + target + "\",\"targetName\":\"Chapéu\",\"category\":\"clothing\"}");
+            var item = InventoryManagerWindow.Original(link.RootElement);
+            Assert.AreEqual((target.ToString(), "Chapéu", "clothing"), (item.GetProperty("itemId").GetString(), item.GetProperty("name").GetString(), item.GetProperty("category").GetString()));
         }
 
         [Test]

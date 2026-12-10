@@ -128,10 +128,32 @@ namespace LifeVerse.Unity.UI
         public OffersWindow(ApiContext context) : base(context.Ui, "offers", "Ofertas de itens", 460f, 480f, new Vector2(430, 100))
         {
             _c = context; _status = UiKit.Text("", "lv-small", "lv-muted"); Body.Add(_status); Body.Add(UiKit.Text("Recebidas", "lv-bold", "lv-accent"));
-            _offers = new ApiList(context, () => "/api/v1/inventory/offers", row => { var id = row.Id(); return UiKit.Row(UiKit.Text(row.First("itemName", "name") + " (de " + row.First("fromUsername", "fromUserId") + ")", "lv-bold"), UiKit.Spacer(), UiKit.Button("Aceitar", () => Act(id, "accept"), "lv-btn-primary"), UiKit.Button("Recusar", () => Act(id, "reject"))); }, "Nenhuma oferta.");
+            _offers = new ApiList(context, () => "/api/v1/inventory/offers", row =>
+            {
+                var id = row.Id(); var batch = row.Id("batchId");
+                if (batch != Guid.Empty)   // one item of a folder given whole: the folder is answered at once (the first row of the batch carries the buttons)
+                {
+                    var path = row.Text("folderPath"); var top = path.Split('/')[0].Trim(); if (top.Length == 0) top = "pasta";
+                    if (!_batchesShown.Add(batch)) return UiKit.Text("    " + path + " › " + row.First("itemName", "name"), "lv-small", "lv-muted");
+                    var head = UiKit.Row(UiKit.Text("Pasta «" + top + "» (de " + row.First("fromUsername", "fromUserId") + ")", "lv-bold"), UiKit.Spacer(), Named(UiKit.Button("Aceitar a pasta", () => ActBatch(batch, true), "lv-btn-primary"), "offer-batch-accept"), Named(UiKit.Button("Recusar", () => ActBatch(batch, false)), "offer-batch-reject"));
+                    var box = new VisualElement(); box.Add(head); box.Add(UiKit.Text("    " + path + " › " + row.First("itemName", "name"), "lv-small", "lv-muted")); return box;
+                }
+                return UiKit.Row(UiKit.Text(row.First("itemName", "name") + " (de " + row.First("fromUsername", "fromUserId") + ")", "lv-bold"), UiKit.Spacer(), UiKit.Button("Aceitar", () => Act(id, "accept"), "lv-btn-primary"), UiKit.Button("Recusar", () => Act(id, "reject")));
+            }, "Nenhuma oferta.");
+            _offers.BeforeFill = () => _batchesShown.Clear();
             _offers.style.maxHeight = 180; Body.Add(_offers); Body.Add(UiKit.Text("Transferências", "lv-bold", "lv-accent"));
             _transfers = new ApiList(context, () => "/api/v1/inventory/transfers", row => UiKit.Row(UiKit.Text(row.First("itemName", "name", "summary"), "lv-muted"), UiKit.Spacer(), UiKit.Text(row.First("status"), "lv-dim", "lv-small")), "Nenhuma transferência."); Body.Add(_transfers);
         }
+
+        private readonly HashSet<Guid> _batchesShown = new HashSet<Guid>();
+        private static Button Named(Button b, string name) { b.name = name; return b; }
+
+        /// <summary>Accepts or refuses a whole folder that was given (all its items, keeping the folders, in Itens recebidos).</summary>
+        public void ActBatch(Guid batch, bool accept) => this.Then(_c.Api.ApiAsync("POST", "/api/v1/inventory/offers/batches/" + batch + "/" + (accept ? "accept" : "reject")), r =>
+        {
+            if (r.Status >= 200 && r.Status < 300) { var o = Json.One(r.Body); _c.Notices.Show(accept ? "Pasta recebida em Itens recebidos (" + o.Number("done").ToString("0") + " itens)." : "Pasta recusada.", NoticeKind.Good); _offers.Reload(); _transfers.Reload(); }
+            else { _status.text = UiTasks.Explain(r.Status, r.Body); _status.AddToClassList("lv-bad"); }
+        });
 
         private void Act(Guid id, string verb) => this.Then(_c.Api.ApiAsync("POST", "/api/v1/inventory/offers/" + id + "/" + verb), r => { if (r.Status >= 200 && r.Status < 300) { _c.Notices.Show(verb == "accept" ? "Item recebido." : "Oferta recusada.", NoticeKind.Good); _offers.Reload(); _transfers.Reload(); } else { _status.text = UiTasks.Explain(r.Status); _status.AddToClassList("lv-bad"); } });
     }

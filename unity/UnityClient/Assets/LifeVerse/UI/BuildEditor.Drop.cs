@@ -17,6 +17,11 @@ namespace LifeVerse.Unity.UI
         public string LastDrop { get; private set; } = "";
         /// <summary>The script made in an object by the last drop of a script (for the checks).</summary>
         public Guid LastDroppedScript { get; private set; }
+        /// <summary>The face the last picture dropped went on (-1: the whole object), for the checks.</summary>
+        public int LastDropFace { get; private set; } = -1;
+        /// <summary>Asked before each drop: true puts a picture on the whole object instead of the face under the cursor (Shift held).</summary>
+        public static Func<bool> WholeObjectHeld = () => false;
+        private static bool WholeObject => WholeObjectHeld?.Invoke() == true;
 
         /// <summary>Drops an item where a ray of the screen meets the world. <paramref name="ctrl"/> puts any item into the contents of the object under it.</summary>
         public DropAction DropItem(DroppedItem item, Ray ray, bool ctrl, Action<string, bool> say)
@@ -34,8 +39,10 @@ namespace LifeVerse.Unity.UI
                 case DropAction.None: Tell(InventoryDrop.GroundRefusal(item.Category), true); return action;
                 case DropAction.Script: ScriptInto(item, overObject, Tell); return action;
                 case DropAction.Texture:
-                    if (!Edit(new[] { overObject }, s => s.MaterialJson = InventoryDrop.WithTexture(s.MaterialJson, item.AssetId), "textura " + item.Name)) { Tell("Não deu para mudar a textura desse objeto agora.", true); return DropAction.None; }
-                    Tell("Textura «" + item.Name + "» aplicada em " + NameOf(overObject) + ".", false); return action;
+                    // on the face under the cursor (Second Life); with Shift, or when no face is found, on the whole object
+                    var face = !WholeObject && Objects.PickFace(overObject, ray, out var hit) ? hit : -1; LastDropFace = face;
+                    if (!Edit(new[] { overObject }, s => s.MaterialJson = InventoryDrop.WithFaceTexture(s.MaterialJson, item.AssetId, face), "textura " + item.Name)) { Tell("Não deu para mudar a textura desse objeto agora.", true); return DropAction.None; }
+                    Tell("Textura «" + item.Name + "» aplicada " + (face >= 0 ? "na face " + BuildWindow.FaceName(face).ToLowerInvariant() + " de " : "em ") + NameOf(overObject) + ".", false); return action;
                 case DropAction.Content: return ContentInto(item, overObject, Tell) ? action : DropAction.None;
             }
             if (!SurfaceAt(ray, out var point, out var normal)) { Tell("Solte no chão ou num objeto.", true); return DropAction.None; }

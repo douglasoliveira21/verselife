@@ -18,6 +18,8 @@ namespace LifeVerse.Unity.Avatar
         public Dictionary<string, float> Body = AvatarRules.ReadSettings("{}", AvatarRules.BodyRanges), Face = AvatarRules.ReadSettings("{}", AvatarRules.FaceRanges);
         /// <summary>The skin beyond its colour: gloss and the pictures of each region (<see cref="SkinRules"/>).</summary>
         public SkinSettings SkinSettings = SkinSettings.Plain;
+        /// <summary>The tattoos, alpha masks and universal layers worn on the skin, in order.</summary>
+        public System.Collections.Generic.IReadOnlyList<BodyLayer> BodyLayers = System.Array.Empty<BodyLayer>();
         public Dictionary<string, (string Item, Color Tint)> Worn = new Dictionary<string, (string, Color)>();
         /// <summary>What is worn on the body, as the platform sent it (a JSON list).</summary>
         public string AttachmentsJson = "[]";
@@ -57,7 +59,7 @@ namespace LifeVerse.Unity.Avatar
                     }
                 if (root.TryGetProperty("customModelId", out var model) && model.ValueKind == JsonValueKind.String && Guid.TryParse(model.GetString(), out var id)) result.CustomModelId = id;
                 if (root.TryGetProperty("customModelScale", out var scale) && scale.ValueKind == JsonValueKind.Number && scale.TryGetSingle(out var factor) && factor > 0f && float.IsFinite(factor)) result.CustomModelScale = factor;
-                result.CustomWearablesJson = Text("customWearablesJson", "[]"); result.SkinSettings = SkinRules.Read(Text("skinSettingsJson", "{}"));
+                result.CustomWearablesJson = Text("customWearablesJson", "[]"); result.SkinSettings = SkinRules.Read(Text("skinSettingsJson", "{}")); result.BodyLayers = BodyLayerRules.ReadWorn(Text("bodyLayersJson", "[]"));
                 try { using var o = JsonDocument.Parse(Text("animationOverridesJson", "{}")); if (o.RootElement.ValueKind == JsonValueKind.Object) foreach (var p in o.RootElement.EnumerateObject()) if (p.Value.ValueKind == JsonValueKind.String && result.AnimationOverrides.Count < 24) result.AnimationOverrides[p.Name] = p.Value.GetString(); } catch (JsonException) { }
                 result.CustomModelBonesJson = Text("customModelBonesJson", "{}"); result.AttachmentsJson = Text("bodyAttachmentsJson", "[]");
                 if (root.TryGetProperty("customModelTriangles", out var triangles) && triangles.TryGetInt32(out var count)) result.CustomModelTriangles = count;

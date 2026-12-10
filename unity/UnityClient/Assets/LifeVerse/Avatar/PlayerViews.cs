@@ -48,11 +48,66 @@ namespace LifeVerse.Unity.Avatar
         public void Attach(WorldClient client)
         {
             Client = client;
-            client.PlayerSpawned += OnSpawn; client.PlayerDespawned += OnDespawn; client.SnapshotReceived += OnSnapshot; client.GestureChanged += OnGesture;
+            client.PlayerSpawned += OnSpawn; client.PlayerDespawned += OnDespawn; client.SnapshotReceived += OnSnapshot; client.GestureChanged += OnGesture; client.AnimationPlayed += OnAnimationPlayed;
             client.AppearanceChanged += OnAppearanceChanged; client.HeadLookChanged += OnHeadLook;
         }
 
         private void OnGesture(GestureChangedMessage gesture) { if (_views.TryGetValue(gesture.PeerId, out var view)) view.PlayGesture(gesture.GestureId, ExtraGestures.Seconds); }
+
+        // ---- animations of the inventory played in the world (protocol 14) ----
+
+        /// <summary>The file of an animation someone plays, by their avatar and the item (<c>/api/v1/avatars/{avatar}/played/{item}/file</c>): the platform gives it only for an animation of that person.</summary>
+        public static System.Func<System.Guid, System.Guid, System.Threading.Tasks.Task<byte[]>> PlayedFiles;
+        private static readonly Dictionary<(System.Guid, System.Guid), System.Threading.Tasks.Task<byte[]>> PlayedCache = new Dictionary<(System.Guid, System.Guid), System.Threading.Tasks.Task<byte[]>>();
+        private readonly Dictionary<int, System.Guid> _avatars = new Dictionary<int, System.Guid>();
+        private readonly Dictionary<int, int> _playTurn = new Dictionary<int, int>();   // a stop that comes while the file is on its way wins
+
+        public System.Guid? AvatarOf(int peer) => _avatars.TryGetValue(peer, out var avatar) ? avatar : (System.Guid?)null;
+
+        private static System.Threading.Tasks.Task<byte[]> PlayedFile(System.Guid avatar, System.Guid item)
+        {
+            if (PlayedFiles == null) return System.Threading.Tasks.Task.FromResult<byte[]>(null);
+            lock (PlayedCache) { if (!PlayedCache.TryGetValue((avatar, item), out var task) || task.IsFaulted || task.IsCompleted && task.Result == null) { task = PlayedFiles(avatar, item); PlayedCache[(avatar, item)] = task; } return task; }
+        }
+
+        private int NextTurn(int peer) { _playTurn.TryGetValue(peer, out var turn); _playTurn[peer] = ++turn; return turn; }
+
+        private async void OnAnimationPlayed(AnimationPlayedMessage played)
+        {
+            var turn = NextTurn(played.PeerId);
+            if (!_views.TryGetValue(played.PeerId, out var view)) return;
+            if (string.IsNullOrEmpty(played.ItemId)) { view.StopPlayed(); return; }
+            if (!System.Guid.TryParse(played.ItemId, out var item) || !_avatars.TryGetValue(played.PeerId, out var avatar)) return;
+            byte[] bytes; try { bytes = await PlayedFile(avatar, item); } catch (System.Exception) { return; }
+            if (this == null || _playTurn[played.PeerId] != turn || bytes == null || !_views.TryGetValue(played.PeerId, out view) || view == null) return;
+            var clip = SkeletonClip.Read(bytes, played.Clip); if (clip != null) view.PlayAnimation(clip, played.Loop);
+        }
+
+        /// <summary>
+        /// Plays an animation of the own inventory on the own avatar and tells the island, so everyone nearby sees it (Inventário › Tocar no mundo). The first clip of the file is played.
+        /// Null when it plays, otherwise why not. When it ends by itself after playing over and over (the person walked, made a gesture or sat), the island is told to stop.
+        /// </summary>
+        public async System.Threading.Tasks.Task<string> PlaySelf(System.Guid item, bool loop)
+        {
+            if (Client == null || Client.SelfPeerId < 0 || !_views.TryGetValue(Client.SelfPeerId, out var view)) return "Entre numa ilha primeiro.";
+            if (!_avatars.TryGetValue(Client.SelfPeerId, out var avatar)) return "O seu avatar ainda não chegou à ilha.";
+            var turn = NextTurn(Client.SelfPeerId);
+            byte[] bytes; try { bytes = await PlayedFile(avatar, item); } catch (System.Exception) { bytes = null; }
+            if (this == null || Client == null || _playTurn[Client.SelfPeerId] != turn) return null;
+            if (bytes == null) return "Não foi possível baixar a animação.";
+            var names = SkeletonClip.Names(bytes); var name = names != null && names.Count > 0 ? names[0] : null;
+            var clip = name != null ? SkeletonClip.Read(bytes, name) : null; if (clip == null) return "Este arquivo não tem uma animação que o corpo possa fazer.";
+            if (!_views.TryGetValue(Client.SelfPeerId, out view) || view == null) return "Entre numa ilha primeiro.";
+            view.PlayAnimation(clip, loop); view.PlayedEnded = wasLoop => { if (wasLoop && Client != null) Client.PlayAnimation(null, null, false); };
+            Client.PlayAnimation(item, name, loop); return null;
+        }
+
+        /// <summary>Stops the animation of the inventory on the own avatar, here and for the others.</summary>
+        public void StopSelfPlayed()
+        {
+            if (Client == null || !_views.TryGetValue(Client.SelfPeerId, out var view)) return;
+            NextTurn(Client.SelfPeerId); var was = view.Played != null; view.StopPlayed(); if (was) Client.PlayAnimation(null, null, false);
+        }
         private void OnHeadLook(HeadLookChangedMessage look) { if (_views.TryGetValue(look.PeerId, out var view)) view.ApplyHeadLook(look.Pitch); }
         private void OnAppearanceChanged(AppearanceChangedMessage changed) => ApplyAppearance(changed.PeerId, changed.AppearanceJson);
 
@@ -66,6 +121,7 @@ namespace LifeVerse.Unity.Avatar
             if (_views.TryGetValue(spawn.PeerId, out var existing)) { existing.PlaceAt(new Vector3(spawn.X, spawn.Y, spawn.Z)); return; }
             var view = AvatarView.Create(spawn.PeerId, spawn.DisplayName, ColorOf(spawn.DisplayName)); view.transform.SetParent(transform, false); view.Ground = GroundUnder; var sounds = view.GetComponent<AvatarSounds>(); if (sounds != null) sounds.SurfaceAt = SurfaceUnder;
             view.PlaceAt(new Vector3(spawn.X, spawn.Y, spawn.Z)); view.External = spawn.PeerId == Client.SelfPeerId && SelfIsExternal; _views[spawn.PeerId] = view;
+            if (System.Guid.TryParse(spawn.AvatarId, out var avatar)) _avatars[spawn.PeerId] = avatar;
             if (!string.IsNullOrWhiteSpace(spawn.AppearanceJson) && spawn.AppearanceJson != "{}") ApplyAppearance(spawn.PeerId, spawn.AppearanceJson);
         }
 
@@ -111,7 +167,7 @@ namespace LifeVerse.Unity.Avatar
             if (source != null && view.Skeleton != null && _bodySource.TryGetValue(peerId, out var had) && had == source)
             {
                 if (appearance.CustomModelId == null) view.Skeleton.TintSkin(appearance.Skin);
-                view.Skeleton.ApplySkin(appearance.SkinSettings, appearance.CustomModelId); view.Skeleton.ApplyShape(appearance.Body, appearance.Face); Dress(view, appearance); BodiesReshaped++; return;
+                view.Skeleton.ApplySkin(appearance.SkinSettings, appearance.CustomModelId); view.Skeleton.ApplyLayers(appearance.BodyLayers, appearance.CustomModelId); view.Skeleton.ApplyShape(appearance.Body, appearance.Face); Dress(view, appearance); BodiesReshaped++; return;
             }
             _bodySource.Remove(peerId);
             if (appearance.CustomModelId is { } model && (AssetLoader ?? Client?.AssetLoader) != null) _ = LoadBodyAsync(view, model, generation, appearance);
@@ -127,7 +183,7 @@ namespace LifeVerse.Unity.Avatar
                 _ = DefaultClips.Preload(); var import = await BuiltInBodies.ImportAsync(); if (import == null || view == null || _bodyGeneration[view.PeerId] != generation) return;
                 var skeleton = await SkeletalBody.CreateAsync(view.transform, import); if (skeleton == null) return;
                 if (view == null || _bodyGeneration[view.PeerId] != generation) { Destroy(skeleton.gameObject); return; }
-                skeleton.TintSkin(appearance.Skin); skeleton.ApplySkin(appearance.SkinSettings, null); skeleton.ApplyShape(appearance.Body, appearance.Face); appearance.CustomModelTriangles = skeleton.Triangles;
+                skeleton.TintSkin(appearance.Skin); skeleton.ApplySkin(appearance.SkinSettings, null); skeleton.ApplyLayers(appearance.BodyLayers, null); skeleton.ApplyShape(appearance.Body, appearance.Face); appearance.CustomModelTriangles = skeleton.Triangles;
                 if (view.Skeleton != null) Destroy(view.Skeleton.gameObject); view.UseSkeleton(skeleton); _bodySource[view.PeerId] = appearance.BaseModel; CustomBodiesLoaded++; Dress(view, appearance);
             }
             catch (Exception exception) { Debug.LogWarning("[LifeVerse] corpo do jogo: " + exception.Message); }
@@ -143,7 +199,7 @@ namespace LifeVerse.Unity.Avatar
                 if (skeleton == null) return;
                 if (view == null || _bodyGeneration[view.PeerId] != generation) { Destroy(skeleton.gameObject); return; }
                 if (view.Skeleton != null) Destroy(view.Skeleton.gameObject);
-                skeleton.ApplySkin(appearance.SkinSettings, model); skeleton.ApplyShape(appearance.Body, appearance.Face); view.UseSkeleton(skeleton); _bodySource[view.PeerId] = model.ToString(); CustomBodiesLoaded++; Dress(view, appearance);
+                skeleton.ApplySkin(appearance.SkinSettings, model); skeleton.ApplyLayers(appearance.BodyLayers, model); skeleton.ApplyShape(appearance.Body, appearance.Face); view.UseSkeleton(skeleton); _bodySource[view.PeerId] = model.ToString(); CustomBodiesLoaded++; Dress(view, appearance);
             }
             catch (Exception exception) { Debug.LogWarning("[LifeVerse] corpo personalizado: " + exception.Message); }
         }
@@ -198,7 +254,7 @@ namespace LifeVerse.Unity.Avatar
         private void OnDestroy()
         {
             if (Client == null) return;
-            Client.PlayerSpawned -= OnSpawn; Client.PlayerDespawned -= OnDespawn; Client.SnapshotReceived -= OnSnapshot; Client.GestureChanged -= OnGesture; Client.AppearanceChanged -= OnAppearanceChanged; Client.HeadLookChanged -= OnHeadLook;
+            Client.PlayerSpawned -= OnSpawn; Client.PlayerDespawned -= OnDespawn; Client.SnapshotReceived -= OnSnapshot; Client.GestureChanged -= OnGesture; Client.AnimationPlayed -= OnAnimationPlayed; Client.AppearanceChanged -= OnAppearanceChanged; Client.HeadLookChanged -= OnHeadLook;
         }
     }
 }

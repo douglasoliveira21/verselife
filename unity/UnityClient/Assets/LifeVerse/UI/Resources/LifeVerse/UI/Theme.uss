@@ -684,6 +684,14 @@ TextField:focus .unity-base-text-field__input, .unity-base-text-field:focus > .u
 .lv-root .lv-inventory .lv-btn.lv-nav-icon { width: 24px; height: 24px; min-height: 24px; padding: 0; margin: 0 2px 0 0; border-radius: 6px; flex-shrink: 0; align-items: center; justify-content: center; }
 .lv-root .lv-inventory .lv-row { min-height: 28px; padding: 1px 8px; margin: 1px 0; border-radius: 6px; border-bottom-width: 1px; }
 .lv-root .lv-inventory .lv-row .lv-btn { min-height: 24px; padding: 0 10px; }
+/* the tree is a list that draws only the lines on screen: its places take no look of their own, the row inside has the look of LifeVerse */
+.lv-root .lv-inventory .lv-tree .unity-collection-view__item { padding: 0; margin: 0; background-color: rgba(0, 0, 0, 0); border-width: 0; }
+.lv-root .lv-inventory .lv-tree .unity-collection-view__item:hover { background-color: rgba(0, 0, 0, 0); }
+.lv-root .lv-inventory .lv-tree .unity-collection-view__item:checked { background-color: rgba(0, 0, 0, 0); }
+.lv-root .lv-inventory .lv-tree-line { margin: 1px 0; }
+/* phase 5: the word "vestido" on a row, and the properties beside the tree */
+.lv-root .lv-inventory .lv-chip { color: var(--lv-sea-text); border-width: 1px; border-color: var(--lv-sea-text); border-radius: 8px; padding: 0 6px; font-size: 11px; -unity-font-style: bold; }
+.lv-root .lv-inventory .lv-inventory-side { background-color: rgba(255, 255, 255, 0.03); border-radius: 6px; padding-top: 6px; padding-right: 6px; }
 .lv-root .lv-inventory .unity-base-text-field__input { min-height: 28px; padding: 2px 9px; border-radius: 8px; }
 .lv-root .lv-inventory .unity-base-popup-field__input { min-height: 28px; }
 .lv-root .lv-inventory .lv-window-body { padding: 8px 10px 10px 10px; }

@@ -65,11 +65,15 @@ namespace LifeVerse.Unity.World
         public event Action<DespawnPlayerMessage> PlayerDespawned;
         public event Action<AppearanceChangedMessage> AppearanceChanged;
         public event Action<GestureChangedMessage> GestureChanged;
+        /// <summary>Someone nearby plays (or stops) an animation of their inventory (protocol 14).</summary>
+        public event Action<AnimationPlayedMessage> AnimationPlayed;
         public event Action<WorldSnapshot> SnapshotReceived;
         private SnapshotOrder _snapshotOrder, _carOrder;   // late packets are dropped here: the network keeps no order for them
         public event Action<ReceiveChatMessage> ChatReceived;
         public event Action<string> DisconnectedBy;
         public bool SendChat(string text) => Send(new SendChatMessage(text));
+        /// <summary>Plays an animation of the inventory on the own avatar for everyone nearby; no item stops it.</summary>
+        public bool PlayAnimation(Guid? item, string clip, bool loop) => Send(item is { } id ? new PlayAnimationMessage(id.ToString(), clip ?? "", loop) : new PlayAnimationMessage("", "", false));
         /// <summary>After the platform accepted a change of the avatar (clothes, body, animations, worn objects): asks the island to read it again and show it to everybody here.</summary>
         public bool RefreshAppearance() => Send(new RefreshAppearanceMessage());
         /// <summary>Asks the island to move the avatar inside it: to a parcel (its arrival point) or to a spot (x, z). The island applies the parcel's rules and answers with <see cref="TeleportResult"/>.</summary>
@@ -138,6 +142,7 @@ namespace LifeVerse.Unity.World
                 case DespawnPlayerMessage gone: PlayerDespawned?.Invoke(gone); break;
                 case AppearanceChangedMessage changed: AppearanceChanged?.Invoke(changed); break;
                 case GestureChangedMessage gesture: GestureChanged?.Invoke(gesture); break;
+                case AnimationPlayedMessage played: AnimationPlayed?.Invoke(played); break;
                 case ReceiveChatMessage chat: ChatReceived?.Invoke(chat); break;
                 case TeleportResultMessage teleported: LastTeleport = teleported; TeleportResult?.Invoke(teleported); break;
                 case ReceiveVoiceMessage voice: VoiceReceived?.Invoke(voice); break;

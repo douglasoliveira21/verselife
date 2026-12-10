@@ -63,6 +63,12 @@ namespace LifeVerse.Unity.Avatar
 
         public void StopGesture() { ActiveGesture = Gesture.None; _gestureLeft = 0f; }
 
+        /// <summary>The animation of the inventory this avatar plays in the world (kept here so a body made again keeps playing it), and what is told when it ends by itself (true if it was over and over).</summary>
+        public LifeVerse.Shared.Avatar.SkeletonClip Played { get; private set; } public bool PlayedLoops { get; private set; }
+        public System.Action<bool> PlayedEnded;
+        public void PlayAnimation(LifeVerse.Shared.Avatar.SkeletonClip clip, bool loop) { StopGesture(); Played = clip; PlayedLoops = loop; Skeleton?.Play(clip, loop); }
+        public void StopPlayed() { Played = null; Skeleton?.StopPlayed(); }
+
         /// <summary>Shows or hides the body and the name.</summary>
         public void SetVisible(bool visible)
         {
@@ -234,7 +240,7 @@ namespace LifeVerse.Unity.Avatar
         /// <summary>Takes the person's own skeleton in place of the procedural body (null goes back to the procedural one).</summary>
         public void UseSkeleton(SkeletalBody skeleton)
         {
-            Skeleton = skeleton; if (skeleton != null) { skeleton.Ground = _ground; skeleton.HoldsHand = side => { var worn = GetComponent<AvatarAttachments>(); return worn != null && worn.HoldsHand(side); }; skeleton.HideHead(FirstPersonView); } ApplyDetail();
+            Skeleton = skeleton; if (skeleton != null && Played != null) skeleton.Play(Played, PlayedLoops); if (skeleton != null) { skeleton.Ground = _ground; skeleton.HoldsHand = side => { var worn = GetComponent<AvatarAttachments>(); return worn != null && worn.HoldsHand(side); }; skeleton.HideHead(FirstPersonView); } ApplyDetail();
         }
 
         /// <summary>How much is drawn and moved: hidden, the simple body, or the custom body (Reduced and Full draw it; Full adds the custom clips and items).</summary>
@@ -479,7 +485,8 @@ namespace LifeVerse.Unity.Avatar
             {
                 // the bodies of others with less detail are posed less often (every other frame; off screen a few times a second): where they are and what they do keep coming every frame
                 _skeletonOwed += delta; var every = External || Detail >= AvatarDetail.Full ? 1 : OnScreen() ? ReducedEvery : OffScreenEvery;
-                if (++_skeletonFrame >= every) { _skeletonFrame = 0; Skeleton.Tick(_skeletonOwed, motion, ActiveGesture, Speed, _phase, pose, HeadPitch, Detail >= AvatarDetail.Full); _skeletonOwed = 0f; SkeletonTicks++; } else SkeletonSkips++;
+                if (++_skeletonFrame >= every) { _skeletonFrame = 0; Skeleton.Tick(_skeletonOwed, motion, ActiveGesture, Speed, _phase, pose, HeadPitch, Detail >= AvatarDetail.Full); _skeletonOwed = 0f; SkeletonTicks++;
+                    if (Played != null && Skeleton.Played == null) { var loops = PlayedLoops; Played = null; PlayedEnded?.Invoke(loops); } } else SkeletonSkips++;
                 Aim(delta); return;
             }
             pose.Drop += Airtime.Depth(Landing) * LandingWeight; pose.Pitch += Airtime.Bend(Landing) * LandingWeight * .5f;

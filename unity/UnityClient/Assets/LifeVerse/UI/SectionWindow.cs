@@ -37,6 +37,7 @@ namespace LifeVerse.Unity.UI
         protected SectionWindow(ApiContext context, string id, string title, (string Id, string Text)[] sections, float width, float height, Vector2 position, float menuWidth = 190f) : base(context.Ui, id, title, width, height, position)
         {
             _c = context; _summary = UiKit.Text("Carregando…", "lv-small", "lv-summary"); _summary.style.whiteSpace = WhiteSpace.Normal; _status = UiKit.Text("", "lv-small", "lv-muted"); _status.style.whiteSpace = WhiteSpace.Normal;
+            _summary.style.flexShrink = 0; _status.style.flexShrink = 0;   // a long list shrinks, never the lines of text above it (they would be cut in half)
             var menu = new ScrollView { name = "sections" }; menu.AddToClassList("lv-sidebar"); menu.style.width = menuWidth; menu.style.marginRight = 10;
             foreach (var (sid, text) in sections) { var section = sid; var b = UiKit.Button(text, () => Show(section), "lv-btn-flat"); b.AddToClassList("lv-tab"); UiKit.WithIcon(b, IconOfSection(sid), 15); b.style.whiteSpace = WhiteSpace.Normal; _menu[sid] = b; menu.Add(b); }
             FitScreen();

@@ -13,6 +13,8 @@ namespace LifeVerse.Unity.UI
         public int Count => _scroll.contentContainer.childCount;
         public int LastStatus { get; private set; }
         public event Action Loaded;
+        /// <summary>Runs before the rows of a reload are made (a list that groups rows resets its groups here).</summary>
+        public Action BeforeFill;
 
         public ApiList(ApiContext context, Func<string> path, Func<Row, VisualElement> make, string empty = "Nada por aqui.", bool loadNow = true)
         {
@@ -26,7 +28,7 @@ namespace LifeVerse.Unity.UI
             {
                 LastStatus = r.Status; _scroll.Clear();
                 if (r.Status != 200) { _status.text = UiTasks.Explain(r.Status); _status.AddToClassList("lv-bad"); Loaded?.Invoke(); return; }
-                _status.RemoveFromClassList("lv-bad"); var rows = Json.Rows(r.Body); _status.text = rows.Count == 0 ? _empty : "";
+                _status.RemoveFromClassList("lv-bad"); var rows = Json.Rows(r.Body); _status.text = rows.Count == 0 ? _empty : ""; BeforeFill?.Invoke();
                 foreach (var row in rows) { var element = _make(row); if (element != null) { element.AddToClassList("lv-row"); _scroll.Add(element); } }
                 Loaded?.Invoke();
             });

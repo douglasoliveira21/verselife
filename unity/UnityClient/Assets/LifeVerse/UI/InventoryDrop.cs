@@ -56,6 +56,25 @@ namespace LifeVerse.Unity.UI
             entry["assetId"] = asset.ToString(); entry["name"] = name.Length > 120 ? name.Substring(0, 120) : name; return array.ToJsonString();
         }
 
+        /// <summary>
+        /// Whether a ray of the screen meets the own avatar: a box around the body (0,7 m wide, as tall as the person) standing on the feet. A box and not the meshes, so it works
+        /// with any body, in first person (the body hidden) and while the clothes are still loading.
+        /// </summary>
+        public static bool HitsAvatar(UnityEngine.Ray ray, UnityEngine.Vector3 feet, float height = 1.85f)
+        {
+            if (height <= 0f) return false;
+            return new UnityEngine.Bounds(feet + UnityEngine.Vector3.up * (height / 2f), new UnityEngine.Vector3(.7f, height, .7f)).IntersectRay(ray);
+        }
+
+        /// <summary>The material with a picture of the inventory on one face only (the face under the cursor, as in Second Life); a negative face means the whole object.</summary>
+        public static string WithFaceTexture(string materialJson, Guid asset, int face)
+        {
+            if (face < 0) return WithTexture(materialJson, asset);
+            JsonObject material; try { material = JsonNode.Parse(string.IsNullOrWhiteSpace(materialJson) ? "{}" : materialJson) as JsonObject ?? new JsonObject(); } catch (JsonException) { material = new JsonObject(); }
+            BuildWindow.EditFaces(material, new[] { face }, e => { e.Remove("builtin"); e.Remove("noTexture"); e["texture"] = asset.ToString(); });
+            return material.ToJsonString();
+        }
+
         /// <summary>The material of an object with a picture of the inventory as its texture (the patterns of the system are taken off).</summary>
         public static string WithTexture(string materialJson, Guid asset)
         {

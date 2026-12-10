@@ -79,7 +79,15 @@ namespace LifeVerse.Unity.Avatar
         /// Puts the skin beyond its colour on the body: the gloss on every skin material, and the pictures of each region when they were made for this body (<paramref name="customModel"/> is
         /// the person's own model, null for the man of LifeVerse). Regions without a picture keep what the body came with. The pictures arrive when downloaded; a newer skin wins.
         /// </summary>
-        public async void ApplySkin(SkinSettings skin, Guid? customModel)
+        public void ApplySkin(SkinSettings skin, Guid? customModel) => _skinTask = ApplySkinAsync(skin, customModel);
+
+        private async Task ApplySkinAsync(SkinSettings skin, Guid? customModel)
+        {
+            try { await PutSkinAsync(skin, customModel); }
+            catch (Exception exception) when (!(exception is OutOfMemoryException)) { Debug.LogWarning("[LifeVerse] pele: " + exception.Message); }
+        }
+
+        private async Task PutSkinAsync(SkinSettings skin, Guid? customModel)
         {
             skin ??= SkinSettings.Plain; Skin = skin; var generation = ++_skinGeneration; SkinFits = !skin.HasPictures || SkinRules.Fits(skin, customModel); SkinPicturesShown = 0;
             var materials = SkinMaterials(); var glossy = Mathf.Abs(skin.Gloss - SkinRules.DefaultGloss) > .05f; var smooth = SkinRules.Smoothness(skin.Gloss);
@@ -89,16 +97,20 @@ namespace LifeVerse.Unity.Avatar
                 var was = _skinWas[material];
                 if (material.HasProperty("roughnessFactor")) material.SetFloat("roughnessFactor", glossy ? 1f - smooth : was.Roughness);
                 if (material.HasProperty("_Smoothness")) material.SetFloat("_Smoothness", glossy ? smooth : was.Smoothness);
-                Set(material, BaseMaps, was.Base); Set(material, NormalMaps, was.Normal);
+                SetBase(material, was.Base); Set(material, NormalMaps, was.Normal); if (_tint is { } colour) SetColour(material, colour);   // painted layers come back after
             }
-            if (!skin.HasPictures || !SkinFits) return;
+            var painted = _painted.Count > 0 || Layers.Count > 0; foreach (var old in _painted.Values) if (old != null) Destroy(old); _painted.Clear();
+            if (!skin.HasPictures || !SkinFits) { if (painted) LayersReady = RepaintAsync(); return; }
             foreach (var (material, region) in materials)
             {
                 if (!skin.Regions.TryGetValue(region, out var layer)) continue;
-                if (layer.Texture is { } picture) { var texture = await SkinPictures.Get(picture, false); if (generation != _skinGeneration || material == null) return; if (texture != null) { Set(material, BaseMaps, texture); SkinPicturesShown++; } }
+                if (layer.Texture is { } picture) { var texture = await SkinPictures.Get(picture, false); if (generation != _skinGeneration || material == null) return; if (texture != null) { SetBase(material, texture); SkinPicturesShown++; } }
                 if (layer.Normal is { } relief) { var texture = await SkinPictures.Get(relief, true); if (generation != _skinGeneration || material == null) return; if (texture != null) { Set(material, NormalMaps, texture); SkinPicturesShown++; } }
             }
+            if (painted) LayersReady = RepaintAsync();
         }
+
+        private void SetBase(Material material, Texture texture) { _skinBase[material] = texture; Set(material, BaseMaps, texture); }
 
         private static Texture First(Material material, string[] names) { foreach (var n in names) if (material.HasProperty(n)) return material.GetTexture(n); return null; }
         private static void Set(Material material, string[] names, Texture texture) { foreach (var n in names) if (material.HasProperty(n)) { material.SetTexture(n, texture); return; } }

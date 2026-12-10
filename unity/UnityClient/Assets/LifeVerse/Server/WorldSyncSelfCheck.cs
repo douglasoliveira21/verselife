@@ -101,6 +101,26 @@ namespace LifeVerse.Unity.Server
             var clicked = typeof(UnityEngine.UIElements.Clickable).GetField("clicked", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)?.GetValue(button.clickable) as Action; Expect(clicked != null, "o botão faz alguma coisa: " + button.name); clicked();
         }
 
+        /// <summary>A picture for a layer: stripes on a see-through ground (or rings for the universal layer), white so the tint gives the colour.</summary>
+        private static byte[] LayerPicture(bool rings)
+        {
+            var t = new Texture2D(256, 256, TextureFormat.RGBA32, false);
+            for (var y = 0; y < 256; y++) for (var x = 0; x < 256; x++)
+            {
+                var on = rings ? ((int)(Mathf.Sqrt((x - 128) * (x - 128) + (y - 128) * (y - 128)) / 14f) % 2 == 0) : ((x + y) / 18) % 2 == 0;
+                t.SetPixel(x, y, on ? Color.white : new Color(1f, 1f, 1f, 0f));
+            }
+            t.Apply(); var png = t.EncodeToPNG(); UnityEngine.Object.Destroy(t); return png;
+        }
+
+        /// <summary>The picture of an alpha mask: see-through on the left third, opaque elsewhere.</summary>
+        private static byte[] MaskPicture()
+        {
+            var t = new Texture2D(128, 128, TextureFormat.RGBA32, false);
+            for (var y = 0; y < 128; y++) for (var x = 0; x < 128; x++) t.SetPixel(x, y, new Color(1f, 1f, 1f, x < 43 ? 0f : 1f));
+            t.Apply(); var png = t.EncodeToPNG(); UnityEngine.Object.Destroy(t); return png;
+        }
+
         private IEnumerator Until(Func<bool> condition, string what, float seconds = 8f, Func<string> detail = null)
         {
             var until = Time.realtimeSinceStartup + seconds;
@@ -623,6 +643,49 @@ namespace LifeVerse.Unity.Server
             yield return new WaitForSeconds(.4f); Expect(view.Skeleton.ClipName == "Aceno", "parado, o corpo toca a animação própria: " + view.Skeleton.ClipName); _checks++;
             LifeVerse.Unity.Avatar.AvatarWardrobe.Files = oldFiles; editor.Views.ApplyAppearance(peer, DressedAppearance.TrimEnd('}') + ",\"customModelId\":\"" + assetId + "\",\"customModelTriangles\":24}");
             yield return Until(() => view.Skeleton != null && editor.Views.WardrobeOf(peer) is { } w2 && w2.Wearables == 0, "voltar ao corpo sem as roupas próprias", 15f);
+            // an animation of the inventory played in the world (protocol 14): the island passes it on, the others fetch the file by avatar and item and their copy of the body plays it
+            {
+                var danceItem = Guid.NewGuid(); var dressedAvatar = dressed.Views.AvatarOf(peer); var oldPlayed = PlayerViews.PlayedFiles; var asked = new List<(Guid, Guid)>();
+                Expect(dressedAvatar != null && editor.Views.AvatarOf(peer) == dressedAvatar, "todos sabem o avatar de cada pessoa");
+                PlayerViews.PlayedFiles = (avatar, item) => { lock (asked) asked.Add((avatar, item)); return System.Threading.Tasks.Task.FromResult(avatar == dressedAvatar && item == danceItem ? waveGlb : null); };
+                var playing = dressed.Views.PlaySelf(danceItem, true); yield return Until(() => playing.IsCompleted, "tocar a animação no próprio avatar");
+                Expect(playing.Result == null && dressed.Views.ViewOf(peer).Played != null, "a animação toca no próprio avatar: " + playing.Result);
+                yield return Until(() => view.Played != null && view.Skeleton.Played != null && view.Skeleton.ClipName == "Aceno" && viewer.Views.ViewOf(peer)?.Played != null, "quem está perto vê o avatar fazer a animação", 10f,
+                    () => "editor: " + (view.Played != null) + " corpo " + (view.Skeleton.Played != null) + " clipe " + view.Skeleton.ClipName + " / viewer: " + (viewer.Views.ViewOf(peer)?.Played != null) + " / pedidos " + asked.Count + " / movimento " + (editor.Views.TryGetSnapshot(peer, out var ps) ? ps.Motion.ToString() : "?"));
+                lock (asked) Expect(asked.Contains((dressedAvatar.Value, danceItem)), "o arquivo vem pelo avatar de quem toca e pelo item");
+                yield return new WaitForSeconds(1.5f); Expect(view.Skeleton.Played != null && view.Skeleton.PlayedLoops, "sem parar, a animação continua depois do fim do clipe"); _checks++;
+                IEnumerator PlayedShot(string name) { viewer.Views.gameObject.SetActive(false); dressed.Views.gameObject.SetActive(false); var at = view.GamePosition; _camera.transform.position = GameSpace.ToUnity(at.x + .6f, at.y + 1.4f, at.z - 3.4f); _camera.transform.LookAt(GameSpace.ToUnity(at.x, at.y + 1f, at.z)); yield return Shot(name); viewer.Views.gameObject.SetActive(true); dressed.Views.gameObject.SetActive(true); }
+                if (_shots != null) yield return PlayedShot("played-animation");
+                dressed.Views.StopSelfPlayed(); yield return Until(() => view.Played == null && view.Skeleton.Played == null && viewer.Views.ViewOf(peer).Played == null, "parar a animação para para todos"); _checks++;
+                if (_shots != null) { yield return new WaitForSeconds(.6f); yield return PlayedShot("played-stopped"); }
+                var once = dressed.Views.PlaySelf(danceItem, false); yield return Until(() => once.IsCompleted && view.Played != null, "tocar uma vez");
+                Expect(!view.PlayedLoops, "uma vez não repete"); yield return Until(() => view.Played == null, "uma vez termina sozinha no fim do clipe", 5f); _checks++;
+                var notMine = dressed.Views.PlaySelf(Guid.NewGuid(), true); yield return Until(() => notMine.IsCompleted, "pedir um item que a plataforma não dá");
+                Expect(notMine.Result != null && view.Played == null, "um item que a plataforma não dá não toca: " + notMine.Result); _checks++;
+                var late = dressed.Views.PlaySelf(danceItem, true); yield return Until(() => late.IsCompleted && view.Played != null, "tocar sem parar de novo");
+                view.PlayGesture(0, 2f); yield return Until(() => view.Played == null, "um gesto interrompe a animação"); _checks++;
+                dressed.Views.StopSelfPlayed(); yield return new WaitForSeconds(.3f); PlayerViews.PlayedFiles = oldPlayed;
+            }
+            // phase 3 of the inventory: layers on the skin of an imported body (its own pictures paint it, the man's do not; an alpha mask hides a region on any body)
+            {
+                var ownTattoo = Guid.NewGuid(); var manTattoo = Guid.NewGuid(); var oldLoader = LifeVerse.Unity.Avatar.SkinPictures.Loader; LifeVerse.Unity.Avatar.SkinPictures.Forget();
+                LifeVerse.Unity.Avatar.SkinPictures.Loader = id => System.Threading.Tasks.Task.FromResult(id == ownTattoo || id == manTattoo ? LayerPicture(false) : null);
+                string Layers(params LifeVerse.Shared.Avatar.BodyLayer[] layers) => System.Text.Json.JsonSerializer.Serialize(LifeVerse.Shared.Avatar.BodyLayerRules.WriteWorn(layers));
+                var regions = new Dictionary<string, LifeVerse.Shared.Avatar.BodyLayerRegion> { ["upper"] = new LifeVerse.Shared.Avatar.BodyLayerRegion(ownTattoo, "#2A4BD7", 1f) };
+                var own = new LifeVerse.Shared.Avatar.BodyLayer("tattoo", "model:" + assetId, regions, Guid.NewGuid(), "Tatuagem do corpo próprio");
+                var forMan = new LifeVerse.Shared.Avatar.BodyLayer("tattoo", "lifeverse_man", new Dictionary<string, LifeVerse.Shared.Avatar.BodyLayerRegion> { ["upper"] = new LifeVerse.Shared.Avatar.BodyLayerRegion(manTattoo) }, Guid.NewGuid(), "Feita para o homem");
+                editor.Views.ApplyAppearance(peer, DressedAppearance.TrimEnd('}') + ",\"customModelId\":\"" + assetId + "\",\"customModelTriangles\":24,\"bodyLayersJson\":" + Layers(own, forMan) + "}");
+                yield return Until(() => view.Skeleton != null && view.Skeleton.PaintedMaterials > 0 && view.Skeleton.LayersReady.IsCompleted, "a tatuagem pintar o corpo importado", 15f, () => view.Skeleton == null ? "sem corpo" : view.Skeleton.PaintedMaterials + " " + view.Skeleton.LayerPicturesShown);
+                Expect(view.Skeleton.LayerPicturesShown == 1 && !view.Skeleton.LayersFit, "só a imagem feita para este corpo aparece; a feita para o homem fica de fora: " + view.Skeleton.LayerPicturesShown); _checks++;
+                if (_shots != null) { yield return new WaitForSeconds(.4f); viewer.Views.gameObject.SetActive(false); dressed.Views.gameObject.SetActive(false); var at = view.GamePosition; _camera.transform.position = GameSpace.ToUnity(at.x + .6f, at.y + 1.4f, at.z - 3.4f); _camera.transform.LookAt(GameSpace.ToUnity(at.x, at.y + 1f, at.z)); yield return Shot("layers-imported"); viewer.Views.gameObject.SetActive(true); dressed.Views.gameObject.SetActive(true); }
+                var hideAll = new LifeVerse.Shared.Avatar.BodyLayer("alpha", "lifeverse_man", new Dictionary<string, LifeVerse.Shared.Avatar.BodyLayerRegion> { ["upper"] = new LifeVerse.Shared.Avatar.BodyLayerRegion(null, Hide: true) }, Guid.NewGuid(), "Esconde o tronco");
+                editor.Views.ApplyAppearance(peer, DressedAppearance.TrimEnd('}') + ",\"customModelId\":\"" + assetId + "\",\"customModelTriangles\":24,\"bodyLayersJson\":" + Layers(hideAll) + "}");
+                yield return Until(() => view.Skeleton != null && view.Skeleton.AlphaHiddenTriangles > 0 && view.Skeleton.PaintedMaterials == 0, "a máscara alfa esconder a parte no corpo importado (feita para outro corpo)", 15f, () => view.Skeleton == null ? "sem corpo" : view.Skeleton.AlphaHiddenTriangles + " " + view.Skeleton.PaintedMaterials);
+                _checks++;
+                editor.Views.ApplyAppearance(peer, DressedAppearance.TrimEnd('}') + ",\"customModelId\":\"" + assetId + "\",\"customModelTriangles\":24}");
+                yield return Until(() => view.Skeleton != null && view.Skeleton.AlphaHiddenTriangles == 0 && view.Skeleton.PaintedMaterials == 0, "tirar as camadas mostrar o corpo inteiro de novo", 15f); _checks++;
+                LifeVerse.Unity.Avatar.SkinPictures.Loader = oldLoader;
+            }
             // the planner: near and in front the whole body, far away nothing
             var lens = new GameObject("Planner camera").AddComponent<Camera>(); var seat = GameSpace.ToUnity(view.GamePosition);
             lens.transform.position = seat + new Vector3(0, 1.6f, 4f); lens.transform.LookAt(seat + Vector3.up); editor.Views.PlanDetail(lens); Expect(view.Detail == LifeVerse.Shared.Avatar.AvatarDetail.Full, "perto e à frente o corpo é inteiro: " + view.Detail); _checks++;
@@ -636,6 +699,32 @@ namespace LifeVerse.Unity.Server
             Console.WriteLine($"event=builtin_body seconds={Time.realtimeSinceStartup - loadStart:F1} bones={view.Skeleton.BoneCount} triangles={view.Skeleton.Triangles} height={view.Skeleton.RenderBounds.size.y:F2}");
             Expect(Mathf.Abs(view.Skeleton.RenderBounds.size.y - 1.8f) < .15f && view.Skeleton.Triangles > 2000 && view.Appearance.CustomModelTriangles == view.Skeleton.Triangles, "o homem do LifeVerse tem 1,8 m, esqueleto padrão e a conta de triângulos: " + view.Skeleton.RenderBounds.size + " " + view.Skeleton.Triangles); _checks++;
             if (_shots != null) { yield return new WaitForSeconds(.5f); viewer.Views.gameObject.SetActive(false); dressed.Views.gameObject.SetActive(false); var manAt = view.GamePosition; _camera.transform.position = GameSpace.ToUnity(manAt.x + .6f, manAt.y + 1.4f, manAt.z - 3.4f); _camera.transform.LookAt(GameSpace.ToUnity(manAt.x, manAt.y + 1f, manAt.z)); yield return Shot("man"); viewer.Views.gameObject.SetActive(true); dressed.Views.gameObject.SetActive(true); }
+            // phase 3 of the inventory: a tattoo and a universal layer painted on the man of LifeVerse, then an alpha mask that hides the legs (and part of the body where its picture is see-through)
+            {
+                var tattoo = Guid.NewGuid(); var universal = Guid.NewGuid(); var mask = Guid.NewGuid(); var oldLoader = LifeVerse.Unity.Avatar.SkinPictures.Loader; LifeVerse.Unity.Avatar.SkinPictures.Forget();
+                LifeVerse.Unity.Avatar.SkinPictures.Loader = id => System.Threading.Tasks.Task.FromResult(id == tattoo ? LayerPicture(false) : id == universal ? LayerPicture(true) : id == mask ? MaskPicture() : null);
+                string Layers(params LifeVerse.Shared.Avatar.BodyLayer[] layers) => System.Text.Json.JsonSerializer.Serialize(LifeVerse.Shared.Avatar.BodyLayerRules.WriteWorn(layers));
+                LifeVerse.Shared.Avatar.BodyLayer Paint(string kind, Guid picture, string tint, params string[] where) => new LifeVerse.Shared.Avatar.BodyLayer(kind, "lifeverse_man", where.ToDictionary(r => r, r => new LifeVerse.Shared.Avatar.BodyLayerRegion(picture, tint, .9f)), Guid.NewGuid(), kind);
+                var manBody = view.Skeleton; var reshaped = editor.Views.BodiesReshaped;
+                editor.Views.ApplyAppearance(peer, DressedAppearance.TrimEnd('}') + ",\"baseModel\":\"lifeverse_man\",\"bodyLayersJson\":" + Layers(Paint("tattoo", tattoo, "#1E2A6B", "upper", "lower"), Paint("universal", universal, "#B0342A", "head")) + "}");
+                yield return Until(() => view.Skeleton == manBody && view.Skeleton.PaintedMaterials >= 2 && view.Skeleton.LayersReady.IsCompleted, "a tatuagem e a camada universal pintarem o homem do LifeVerse", 20f, () => view.Skeleton.PaintedMaterials + " " + view.Skeleton.LayerPicturesShown);
+                Expect(editor.Views.BodiesReshaped > reshaped && view.Skeleton.LayersFit && view.Skeleton.LayerPicturesShown >= 3, "as camadas vão no corpo que já estava (sem carregar de novo) e as imagens aparecem: " + view.Skeleton.LayerPicturesShown); _checks++;
+                if (_shots != null) { yield return new WaitForSeconds(.5f); viewer.Views.gameObject.SetActive(false); dressed.Views.gameObject.SetActive(false); var at = view.GamePosition; _camera.transform.position = GameSpace.ToUnity(at.x + .6f, at.y + 1.4f, at.z - 3.4f); _camera.transform.LookAt(GameSpace.ToUnity(at.x, at.y + 1f, at.z)); yield return Shot("layers-man"); viewer.Views.gameObject.SetActive(true); dressed.Views.gameObject.SetActive(true); }
+                var legs = new LifeVerse.Shared.Avatar.BodyLayer("alpha", "lifeverse_man", new Dictionary<string, LifeVerse.Shared.Avatar.BodyLayerRegion> { ["lower"] = new LifeVerse.Shared.Avatar.BodyLayerRegion(null, Hide: true), ["upper"] = new LifeVerse.Shared.Avatar.BodyLayerRegion(mask) }, Guid.NewGuid(), "Alfa");
+                editor.Views.ApplyAppearance(peer, DressedAppearance.TrimEnd('}') + ",\"baseModel\":\"lifeverse_man\",\"bodyLayersJson\":" + Layers(Paint("tattoo", tattoo, "#1E2A6B", "upper"), legs) + "}");
+                yield return Until(() => view.Skeleton.AlphaHiddenTriangles > 0 && view.Skeleton.LayersReady.IsCompleted, "a máscara alfa esconder as pernas do homem", 20f, () => view.Skeleton.AlphaHiddenTriangles.ToString());
+                Console.WriteLine($"event=alpha_mask hidden={view.Skeleton.AlphaHiddenTriangles} triangles={view.Skeleton.Triangles} painted={view.Skeleton.PaintedMaterials}");
+                Expect(view.Skeleton.AlphaHiddenTriangles < view.Skeleton.Triangles && view.Skeleton.PaintedMaterials >= 1, "só o que a máscara marca some (o resto do corpo fica, com a tatuagem): " + view.Skeleton.AlphaHiddenTriangles + " de " + view.Skeleton.Triangles); _checks++;
+                if (_shots != null) { yield return new WaitForSeconds(.5f); viewer.Views.gameObject.SetActive(false); dressed.Views.gameObject.SetActive(false); var at = view.GamePosition; _camera.transform.position = GameSpace.ToUnity(at.x + .6f, at.y + 1.4f, at.z - 3.4f); _camera.transform.LookAt(GameSpace.ToUnity(at.x, at.y + 1f, at.z)); yield return Shot("layers-alpha"); viewer.Views.gameObject.SetActive(true); dressed.Views.gameObject.SetActive(true); }
+                // the colour of the skin changes under the layers: painted again, not tinted twice
+                editor.Views.ApplyAppearance(peer, DressedAppearance.TrimEnd('}').Replace("#8D5524", "#F1C27D") + ",\"baseModel\":\"lifeverse_man\",\"bodyLayersJson\":" + Layers(Paint("tattoo", tattoo, "#1E2A6B", "upper"), legs) + "}");
+                yield return new WaitForSeconds(.2f); yield return Until(() => view.Skeleton.LayersReady.IsCompleted && view.Skeleton.PaintedMaterials >= 1, "a pele mudar de cor debaixo da tatuagem", 15f);
+                var painted = view.Skeleton.SkinMaterials().Where(m => m.Material.HasProperty("baseColorFactor") && m.Material.GetTexture("baseColorTexture") is Texture2D t && t.name == "Pele com camadas").ToList();
+                Expect(painted.Count >= 1 && painted.All(m => m.Material.GetColor("baseColorFactor") == Color.white), "a cor da pele vai dentro da imagem pintada e o material fica branco (sem tingir duas vezes): " + painted.Count); _checks++;
+                editor.Views.ApplyAppearance(peer, DressedAppearance.TrimEnd('}') + ",\"baseModel\":\"lifeverse_man\"}");
+                yield return Until(() => view.Skeleton.LayersReady.IsCompleted && view.Skeleton.PaintedMaterials == 0 && view.Skeleton.AlphaHiddenTriangles == 0, "tirar as camadas devolver a pele e as pernas", 15f); _checks++;
+                LifeVerse.Unity.Avatar.SkinPictures.Loader = oldLoader; LifeVerse.Unity.Avatar.SkinPictures.Forget();
+            }
             // the body faces where the avatar goes: the toes are ahead of the heels (a body turned around walks backwards in every direction)
             {
                 var bones = view.Skeleton.Content.GetComponentsInChildren<Transform>(true); Transform Named(string name) => System.Linq.Enumerable.First(bones, t => t.name == name);
@@ -1507,6 +1596,16 @@ namespace LifeVerse.Unity.Server
             app.ZoomTo(faceBox); yield return new WaitForSeconds(.8f); Expect(app.Follow.ZoomTarget.HasValue && Vector3.Distance(app.Follow.Focus, faceBox.center) < .05f, "o zoom olha para o objeto: " + app.Follow.Focus + " " + faceBox.center); app.Follow.ZoomTarget = null; yield return null; Expect(Vector3.Distance(app.Follow.Focus, faceBox.center) > .5f, "sem o zoom a câmera volta à pessoa"); _checks++;
             app.Builder.Select(new[] { madeId, twinId });
             Expect(LifeVerse.Unity.UI.BuildWindow.MediaProblem("image", "http://exemplo.com/a.png") != null && LifeVerse.Unity.UI.BuildWindow.MediaProblem("video", "https://localhost/a.mp4") != null && LifeVerse.Unity.UI.BuildWindow.MediaProblem("image", "https://10.0.0.1/a.png") != null && LifeVerse.Unity.UI.BuildWindow.MediaProblem("image", "https://user:senha@exemplo.com/a.png") != null && LifeVerse.Unity.UI.BuildWindow.MediaProblem("audio", "https://exemplo.com/a") != null && LifeVerse.Unity.UI.BuildWindow.MediaProblem("image", "https://exemplo.com/a.png") == null, "a mídia só vale de um endereço https público");
+            {   // a picture of the inventory let go on an object goes on the face under the cursor (phase 5 of the inventory); the rest of the object keeps its look
+                var p5Pic = new LifeVerse.Unity.UI.DroppedItem(Guid.NewGuid(), Guid.NewGuid(), "Tijolo", "textures"); var p5Close = new Ray(faceBox.center - sideRay.direction * (faceBox.extents.magnitude + .4f), sideRay.direction);   // just outside the box, so nothing else is in the way
+                Expect(app.Builder.DropItem(p5Pic, p5Close, false, null) == LifeVerse.Unity.UI.DropAction.Texture, "soltar uma imagem num objeto é textura: " + app.Builder.LastDrop);
+                yield return Until(() => app.Client.Objects.StateOf(madeId).MaterialJson.Contains(p5Pic.AssetId.ToString()), "a imagem chega ao material do objeto", 8f, () => app.Builder.LastDrop + " / face " + app.Builder.LastDropFace + " / " + app.Client.Objects.StateOf(madeId).MaterialJson + " / esperando " + app.Builder.Waiting);
+                using (var p5Mat = System.Text.Json.JsonDocument.Parse(app.Client.Objects.StateOf(madeId).MaterialJson))
+                    Expect(app.Builder.LastDropFace == sideFace && !(p5Mat.RootElement.TryGetProperty("texture", out var whole) && whole.GetString() == p5Pic.AssetId.ToString()) && p5Mat.RootElement.GetProperty("faces").EnumerateArray().Any(x => x.GetProperty("index").GetInt32() == sideFace && x.TryGetProperty("texture", out var t) && t.GetString() == p5Pic.AssetId.ToString()),
+                        "a imagem vai só na face sob o cursor (" + app.Builder.LastDropFace + ", esperada " + sideFace + "): " + app.Client.Objects.StateOf(madeId).MaterialJson);
+                _checks++;
+                app.ZoomTo(faceBox); yield return new WaitForSeconds(1.2f); yield return Snap("build-face-texture"); app.Follow.ZoomTarget = null; yield return null;
+            }
             app.Builder.Select(new[] { madeId }); app.BuildPanel.EditFace(f => f["color"] = "#00FF00"); yield return Until(() => { var m = app.Client.Objects.StateOf(madeId).MaterialJson; return m.Contains("\"faces\"") && m.Contains("#00FF00"); }, "a cor de uma face só entrar no material"); Expect(app.Client.Objects.StateOf(madeId).MaterialJson.Contains("#FF0000"), "a cor do objeto inteiro continua"); _checks++;
             var saleSample = new LifeVerse.Unity.World.WorldObjectState { PermissionsJson = "{\"saleType\":\"copy\",\"salePrice\":120,\"payPrice\":5}" }; Expect(LifeVerse.Unity.UI.BuildEditor.SaleOf(saleSample) == ("copy", 120L) && LifeVerse.Unity.UI.BuildEditor.PayPriceOf(saleSample) == 5L && LifeVerse.Unity.UI.BuildEditor.SaleOf(new LifeVerse.Unity.World.WorldObjectState()) == ("none", 0L), "a venda e o preço de pagar são lidos das permissões do objeto");
             Expect(app.Builder.Buy(madeId, 10) && app.Builder.Return(new[] { madeId }) && !app.Builder.Return(System.Array.Empty<Guid>()), "comprar e devolver viram pedidos à ilha");
@@ -1925,7 +2024,15 @@ namespace LifeVerse.Unity.Server
             var inv = "/api/v1/inventory"; var fA = Guid.NewGuid(); var fB = Guid.NewGuid(); var fT = Guid.NewGuid(); var i1 = Guid.NewGuid(); var i2 = Guid.NewGuid();
             var invSaved = new[] { "GET " + inv + "/items", "GET " + inv + "/folders", "GET " + inv + "/summary" }.ToDictionary(k => k, k => stub.Routes.TryGetValue(k, out var v) ? v : null);
             stub.Routes["GET " + inv + "/summary"] = "{\"total\":3,\"favorites\":1,\"unfiled\":1,\"recent\":2,\"trash\":1,\"trashFolders\":1}";
-            stub.Routes["GET " + inv + "/folders"] = "[{\"id\":\"" + fA + "\",\"parentId\":null,\"name\":\"Roupas\",\"itemCount\":1},{\"id\":\"" + fB + "\",\"parentId\":\"" + fA + "\",\"name\":\"Verão\",\"itemCount\":1}]";
+            var fO = Guid.NewGuid(); var l1 = Guid.NewGuid(); var l2 = Guid.NewGuid(); var l3 = Guid.NewGuid();
+            var foldersPlain = "[{\"id\":\"" + fA + "\",\"parentId\":null,\"name\":\"Roupas\",\"itemCount\":1},{\"id\":\"" + fB + "\",\"parentId\":\"" + fA + "\",\"name\":\"Verão\",\"itemCount\":1,\"linkCount\":2}";
+            stub.Routes["GET " + inv + "/folders"] = foldersPlain + "]";   // the outfit folder joins when the tree is shown (the older list views pick folders by their place in the list)
+            var foldersWithOutfit = foldersPlain + ",{\"id\":\"" + fO + "\",\"parentId\":null,\"name\":\"Visual de praia\",\"itemCount\":0,\"linkCount\":1,\"lookId\":\"" + Guid.NewGuid() + "\"}]";
+            stub.Routes["GET " + inv + "/links?folderId=" + fB] = "[{\"linkId\":\"" + l1 + "\",\"name\":\"Atalho do chapéu\",\"folderId\":\"" + fB + "\",\"targetItemId\":\"" + i1 + "\",\"targetName\":\"Chapeu\",\"category\":\"accessories\",\"assetId\":\"" + Guid.NewGuid() + "\",\"broken\":false,\"targetFolderId\":\"" + fB + "\"},"
+                + "{\"linkId\":\"" + l2 + "\",\"name\":\"Sapato dado\",\"folderId\":\"" + fB + "\",\"targetItemId\":\"" + Guid.NewGuid() + "\",\"targetName\":null,\"category\":null,\"assetId\":null,\"broken\":true}]";
+            stub.Routes["GET " + inv + "/links?folderId=" + fO] = "[{\"linkId\":\"" + l3 + "\",\"name\":\"Chapeu\",\"folderId\":\"" + fO + "\",\"targetItemId\":\"" + i1 + "\",\"targetName\":\"Chapeu\",\"category\":\"accessories\",\"assetId\":\"" + Guid.NewGuid() + "\",\"broken\":false}]";
+            stub.Routes["POST " + inv + "/outfits/" + fO + "/wear"] = "{\"lookSkipped\":[]}"; stub.Routes["PUT " + inv + "/outfits/" + fO] = "{}"; stub.Routes["POST " + inv + "/links"] = "{}"; stub.Routes["DELETE " + inv + "/links/" + l2] = "{}";
+            stub.Routes["GET " + inv + "/items/" + i1 + "/links"] = "{\"itemId\":\"" + i1 + "\",\"count\":2,\"outfits\":[\"Visual de praia\"]}";
             stub.Routes["GET " + inv + "/items"] = "{\"page\":1,\"pageSize\":30,\"total\":2,\"hasMore\":false,\"items\":[{\"itemId\":\"" + i1 + "\",\"assetId\":\"" + Guid.NewGuid() + "\",\"name\":\"Chapeu\",\"category\":\"accessories\",\"size\":2048,\"folderId\":\"" + fB + "\",\"ownerRights\":7,\"nextOwnerRights\":5,\"favorite\":false,\"hasUpdate\":false,\"version\":1,\"createdAt\":" + at + "},"
                 + "{\"itemId\":\"" + i2 + "\",\"assetId\":\"" + Guid.NewGuid() + "\",\"name\":\"Tijolo\",\"category\":\"textures\",\"size\":512,\"folderId\":null,\"ownerRights\":15,\"nextOwnerRights\":7,\"favorite\":true,\"hasUpdate\":true,\"version\":2,\"createdAt\":" + at + "}]}";
             stub.Routes["GET " + inv + "/trash"] = "{\"retentionDays\":30,\"folders\":[{\"id\":\"" + fT + "\",\"name\":\"Velha\",\"items\":2,\"deletedAt\":" + at + ",\"purgeAt\":" + at + "}]}";
@@ -1951,8 +2058,153 @@ namespace LifeVerse.Unity.Server
             yield return new WaitForSeconds(.6f); iv.Press("Abrir"); yield return Until(() => iv.Folder == fA && iv.RowIds.Contains(fB) && iv.RowIds.Contains(i1), "abrir uma pasta mostra as subpastas e os itens"); yield return new WaitForSeconds(.3f);
             iv.Fields["Nome (para criar ou renomear)"].value = "Inverno"; iv.Press("Renomear"); iv.Press("Levar para o início"); iv.Press("Apagar a pasta");
             yield return Until(() => stub.ReceivedAny(b => b.Route == "PATCH " + inv + "/folders/" + fB && b.Body.Contains("Inverno")) && stub.ReceivedAny(b => b.Route == "PATCH " + inv + "/folders/" + fB && b.Body.Contains("\"toTop\":true")) && Sent("DELETE " + inv + "/folders/" + fB), "renomear, subir e apagar uma pasta chegarem à API"); _checks++;
-            iv.Show("arvore"); yield return Until(() => iv.RowIds.Contains(fA) && iv.RowIds.Contains(i2) && !iv.RowIds.Contains(fB), "a árvore com as pastas do alto e os itens soltos");
+            stub.Routes["GET " + inv + "/folders"] = foldersWithOutfit;
+            iv.Show("arvore"); yield return Until(() => iv.RowIds.Contains(fA) && iv.RowIds.Contains(fO) && iv.RowIds.Contains(i2) && !iv.RowIds.Contains(fB), "a árvore com as pastas do alto, a aparência e os itens soltos");
             iv.ToggleNode(fA); yield return Until(() => iv.Expanded(fA) && iv.RowIds.Contains(fB) && iv.Under(fA) >= 2, "abrir uma pasta da árvore no lugar"); iv.ToggleNode(fB); yield return Until(() => iv.Expanded(fB) && iv.Under(fB) >= 1, "abrir a pasta de dentro");
+            {   // links and outfits (phase 2 of the full inventory): links in a folder, a broken one, the menus of a link and of an outfit, paste as link, the warning before deleting an item with links
+                yield return Until(() => iv.RowIds.Contains(l1) && iv.RowIds.Contains(l2), "os links da pasta, um deles quebrado");
+                var linkRow = UnityEngine.UIElements.UQueryExtensions.Q<UnityEngine.UIElements.VisualElement>(iv, "r-" + l2); Expect(linkRow != null && UnityEngine.UIElements.UQueryExtensions.Query<UnityEngine.UIElements.Label>(linkRow).ToList().Any(t => t.text == "link quebrado"), "o link quebrado diz que está quebrado");
+                using (var brokenDoc = System.Text.Json.JsonDocument.Parse("{\"linkId\":\"" + l2 + "\",\"name\":\"Sapato dado\",\"broken\":true}")) iv.OpenLinkMenu(brokenDoc.RootElement.Clone(), new Vector2(500, 300));
+                Expect(!iv.ContextChoices.Single(c => c.Action == LifeVerse.Shared.Items.InventoryAction.UseOriginal).Enabled && iv.ContextChoices.Single(c => c.Action == LifeVerse.Shared.Items.InventoryAction.Delete).Enabled, "um link quebrado não usa o original, mas pode ser apagado");
+                yield return Snap("ui-inventory-links"); iv.ContextMenu?.Close();
+                iv.RunLink(LifeVerse.Shared.Items.InventoryAction.Delete, System.Text.Json.JsonDocument.Parse("{\"linkId\":\"" + l2 + "\",\"name\":\"Sapato dado\"}").RootElement.Clone());
+                yield return Until(() => Sent("DELETE " + inv + "/links/" + l2), "apagar um link chegar à API"); yield return new WaitForSeconds(.6f);
+                iv.ToggleNode(fO); yield return Until(() => iv.Expanded(fO) && iv.RowIds.Contains(l3), "a aparência abre com os links das peças");
+                iv.OpenFolderMenu(fO, "Visual de praia", null, new Vector2(500, 300)); var outfitActions = iv.ContextChoices.Select(c => c.Action).ToList();
+                Expect(outfitActions.Contains(LifeVerse.Shared.Items.InventoryAction.WearOutfit) && outfitActions.Contains(LifeVerse.Shared.Items.InventoryAction.AddOutfit) && outfitActions.Contains(LifeVerse.Shared.Items.InventoryAction.UpdateOutfit), "o menu da aparência tem Vestir, Adicionar e Atualizar");
+                yield return Snap("ui-inventory-outfit-menu"); iv.ContextMenu?.Close();
+                iv.RunFolder(LifeVerse.Shared.Items.InventoryAction.AddOutfit, fO, "Visual de praia", null);
+                yield return Until(() => stub.ReceivedAny(b => b.Route == "POST " + inv + "/outfits/" + fO + "/wear" && b.Body.Contains("\"add\"")), "adicionar a aparência chegar à API"); yield return new WaitForSeconds(.6f);
+                iv.RunFolder(LifeVerse.Shared.Items.InventoryAction.UpdateOutfit, fO, "Visual de praia", null); yield return Until(() => Sent("PUT " + inv + "/outfits/" + fO), "atualizar a aparência chegar à API"); yield return new WaitForSeconds(.6f);
+                iv.RunItem(LifeVerse.Shared.Items.InventoryAction.Cut, System.Text.Json.JsonDocument.Parse("{\"itemId\":\"" + i1 + "\",\"name\":\"Chapeu\"}").RootElement.Clone(), null, null);
+                iv.OpenFolderMenu(fA, "Roupas", null, new Vector2(500, 300)); Expect(iv.ContextChoices.Any(c => c.Action == LifeVerse.Shared.Items.InventoryAction.PasteLink), "com um item recortado, a pasta oferece Colar como link"); iv.ContextMenu?.Close();
+                iv.RunFolder(LifeVerse.Shared.Items.InventoryAction.PasteLink, fA, "Roupas", null);
+                yield return Until(() => stub.ReceivedAny(b => b.Route == "POST " + inv + "/links" && b.Body.Contains(i1.ToString()) && b.Body.Contains(fA.ToString())), "colar como link chegar à API"); yield return new WaitForSeconds(.6f);
+                iv.DeleteItem(i1, "Chapeu", null);
+                yield return Until(() => UnityEngine.UIElements.UQueryExtensions.Query<UnityEngine.UIElements.Label>(app.Context.Ui.WindowLayer).ToList().Any(t => t.text.Contains("2 links apontam") && t.text.Contains("Visual de praia")), "antes de excluir um item com links, a pergunta diz quantos e em que aparências");
+                Expect(!Sent("DELETE " + inv + "/items/" + i1), "nada foi para a lixeira antes da resposta"); yield return Snap("ui-inventory-delete-links");
+                foreach (var window in UnityEngine.UIElements.UQueryExtensions.Query<LifeVerse.Unity.UI.FloatingWindow>(app.Context.Ui.WindowLayer).ToList().Where(w => w.Id == "inventory-confirm")) window.Close();
+                _checks++;
+            }
+            {   // layers of the skin (phase 3 of the full inventory): the menu says Tirar for the worn one and Vestir for the other, both reach the API, and the editor saves region by region
+                var layerWorn = Guid.NewGuid(); var layerOther = Guid.NewGuid(); var layerPicture = Guid.NewGuid(); var layers = LifeVerse.Unity.UI.InventoryManagerWindow.LayersRoute;
+                stub.Routes["GET " + layers] = "{\"layers\":[{\"itemId\":\"" + layerWorn + "\",\"name\":\"Dragão\",\"kind\":\"tattoo\",\"uv\":\"lifeverse_man\",\"regions\":[\"upper\"],\"hides\":[]}],\"max\":10}";
+                stub.Routes["DELETE " + layers + "/" + layerWorn] = "{\"layers\":[]}"; stub.Routes["POST " + layers + "/" + layerOther] = "{\"layers\":[]}";
+                var text = LifeVerse.Shared.Avatar.BodyLayerRules.Write(new LifeVerse.Shared.Avatar.BodyLayer("alpha", "lifeverse_man", new Dictionary<string, LifeVerse.Shared.Avatar.BodyLayerRegion> { ["lower"] = new LifeVerse.Shared.Avatar.BodyLayerRegion(null, Hide: true), ["head"] = new LifeVerse.Shared.Avatar.BodyLayerRegion(layerPicture) }));
+                stub.Routes["GET " + LifeVerse.Unity.UI.TextItemWindow.Route + "/" + layerOther] = "{\"itemId\":\"" + layerOther + "\",\"assetId\":\"" + Guid.NewGuid() + "\",\"name\":\"Sem pernas\",\"kind\":\"alpha\",\"category\":\"alphas\",\"text\":" + System.Text.Json.JsonSerializer.Serialize(text) + ",\"canModify\":true}";
+                stub.Routes["PUT " + LifeVerse.Unity.UI.TextItemWindow.Route + "/" + layerOther] = "{\"itemId\":\"" + layerOther + "\",\"assetId\":\"" + Guid.NewGuid() + "\",\"name\":\"Sem pernas\",\"kind\":\"alpha\",\"category\":\"alphas\",\"text\":\"{}\",\"canModify\":true}";
+                System.Text.Json.JsonElement Item(Guid id, string name, string category) { using var d = System.Text.Json.JsonDocument.Parse("{\"itemId\":\"" + id + "\",\"name\":\"" + name + "\",\"category\":\"" + category + "\",\"ownerRights\":15}"); return d.RootElement.Clone(); }
+                iv.OpenItemMenu(Item(layerWorn, "Dragão", "tattoos"), new Vector2(500, 300), null);
+                yield return Until(() => iv.ContextChoices != null && iv.ContextChoices.Any(c => c.Action == LifeVerse.Shared.Items.InventoryAction.Detach), "a tatuagem vestida oferece Tirar");
+                Expect(iv.ContextChoices.Any(c => c.Action == LifeVerse.Shared.Items.InventoryAction.Edit && c.Enabled) && iv.ContextChoices.All(c => c.Action != LifeVerse.Shared.Items.InventoryAction.Wear), "e Editar, não Vestir"); iv.ContextMenu?.Close();
+                iv.RunItem(LifeVerse.Shared.Items.InventoryAction.Detach, Item(layerWorn, "Dragão", "tattoos"), null, null); iv.RunItem(LifeVerse.Shared.Items.InventoryAction.Wear, Item(layerOther, "Sem pernas", "alphas"), null, null);
+                yield return Until(() => Sent("DELETE " + layers + "/" + layerWorn) && Sent("POST " + layers + "/" + layerOther), "tirar e vestir uma camada chegarem à API"); yield return new WaitForSeconds(.4f);
+                var layerEditor = new LifeVerse.Unity.UI.BodyLayerWindow(app.Context, layerOther, "Sem pernas"); layerEditor.Open();
+                yield return Until(() => layerEditor.Loaded, "o editor da máscara alfa abrir com o que ela guarda");
+                var hideLegs = UnityEngine.UIElements.UQueryExtensions.Q<UnityEngine.UIElements.Toggle>(layerEditor, "layer-hide-lower"); var hideHead = UnityEngine.UIElements.UQueryExtensions.Q<UnityEngine.UIElements.Toggle>(layerEditor, "layer-hide-head");
+                Expect(hideLegs != null && hideLegs.value && !hideHead.value && UnityEngine.UIElements.UQueryExtensions.Q<UnityEngine.UIElements.TextField>(layerEditor, "layer-tint-head").resolvedStyle.display == UnityEngine.UIElements.DisplayStyle.None, "as pernas escondidas, a cabeça com imagem, e uma máscara alfa não tem cor");
+                hideHead.value = true; yield return Snap("ui-inventory-layer-editor");
+                var spilledLayer = LifeVerse.Unity.UI.UiPreview.Overflowing(layerEditor); Expect(spilledLayer.Count == 0, "nenhuma palavra sai do lugar no editor da camada: " + string.Join(" | ", spilledLayer));
+                layerEditor.Save(); yield return Until(() => stub.ReceivedAny(b => b.Route == "PUT " + LifeVerse.Unity.UI.TextItemWindow.Route + "/" + layerOther && b.Body.Contains("hide") && b.Body.Contains("head")), "salvar a máscara chegar à API com a cabeça escondida");
+                layerEditor.Close(); _checks++;
+            }
+            {   // the menus of phase 4 of the full inventory: a folder p4Copied, expanded, collapsed, given and its properties; several p4Copied at once; a point of the body; a gesture off; a landmark on the map; the own p4Sky; a picture exported; a folder of p4Offers answered at once
+                var A = typeof(LifeVerse.Shared.Items.InventoryAction); LifeVerse.Shared.Items.InventoryAction P4Act(string n) => (LifeVerse.Shared.Items.InventoryAction)Enum.Parse(A, n);
+                System.Text.Json.JsonElement P4Row(Guid id, string name, string category, string extra = "") { using var d = System.Text.Json.JsonDocument.Parse("{\"itemId\":\"" + id + "\",\"assetId\":\"" + Guid.NewGuid() + "\",\"name\":\"" + name + "\",\"category\":\"" + category + "\",\"ownerRights\":15,\"mimeType\":\"image/png\"" + extra + "}"); return d.RootElement.Clone(); }
+                iv.OpenFolderMenu(fA, "Roupas", null, new Vector2(500, 300)); var folderMenu = iv.ContextChoices.Select(c => c.Action).ToList();
+                Expect(folderMenu.Contains(P4Act("ExpandAll")) && folderMenu.Contains(P4Act("CollapseAll")) && folderMenu.Contains(P4Act("Copy")) && folderMenu.Contains(P4Act("Properties")) && folderMenu.Contains(P4Act("Give")), "o menu da pasta tem Expandir/Recolher tudo, Copiar, Propriedades e Dar: " + string.Join(",", folderMenu));
+                yield return Snap("ui-inventory-folder-menu"); iv.ContextMenu?.Close();
+                iv.RunFolder(P4Act("CollapseAll"), fA, "Roupas", null); yield return Until(() => !iv.Expanded(fA) && !iv.Expanded(fB), "recolher tudo fecha a pasta e a de dentro");
+                iv.RunFolder(P4Act("ExpandAll"), fA, "Roupas", null); yield return Until(() => iv.Expanded(fA) && iv.Expanded(fB) && iv.RowIds.Contains(fB), "expandir tudo abre a pasta e a de dentro");
+                var p4Copied = Guid.NewGuid(); stub.Routes["POST " + inv + "/folders/" + fA + "/copy"] = "{\"folderId\":\"" + p4Copied + "\",\"name\":\"Cópia de Roupas\",\"folders\":2,\"items\":3,\"links\":1,\"leftOut\":1,\"leftOutNames\":[\"Anel\"]}";
+                iv.RunFolder(P4Act("Copy"), fA, "Roupas", null); Expect(LifeVerse.Unity.UI.InventoryManagerWindow.ClipboardAll.Count == 1 && LifeVerse.Unity.UI.InventoryManagerWindow.ClipboardAll[0].Kind == "folder" && !LifeVerse.Unity.UI.InventoryManagerWindow.Clipboard.Cut, "copiar uma pasta a põe na área de transferência");
+                iv.Paste(fO, null); yield return Until(() => stub.ReceivedAny(b => b.Route == "POST " + inv + "/folders/" + fA + "/copy" && b.Body.Contains(fO.ToString())), "colar a pasta copiada pede a cópia inteira à API, no lugar escolhido");
+                var many1 = Guid.NewGuid(); var many2 = Guid.NewGuid(); var made1 = Guid.NewGuid(); var made2 = Guid.NewGuid();
+                stub.Routes["POST " + inv + "/items/" + many1 + "/copy"] = "{\"itemId\":\"" + made1 + "\"}"; stub.Routes["POST " + inv + "/items/" + many2 + "/copy"] = "{\"itemId\":\"" + made2 + "\"}"; stub.Routes["PATCH " + inv + "/items/" + made1] = "{}"; stub.Routes["PATCH " + inv + "/items/" + made2] = "{}";
+                iv.SetClipboard(new List<(Guid, string, string)> { (many1, "item", "Bola"), (many2, "item", "Pá") }, false); iv.Paste(fB, null);
+                yield return Until(() => Sent("PATCH " + inv + "/items/" + made1) && Sent("PATCH " + inv + "/items/" + made2), "colar dois itens copiados de uma vez faz as duas cópias na pasta");
+                Expect(stub.ReceivedAny(b => b.Route == "PATCH " + inv + "/items/" + made2 && b.Body.Contains(fB.ToString())), "as cópias vão para a pasta onde se colou");
+                stub.Routes["GET " + inv + "/folders/" + fA] = "{\"id\":\"" + fA + "\",\"name\":\"Roupas\",\"path\":\"Roupas\",\"isSystem\":false,\"isOutfit\":false,\"createdAt\":\"2026-12-01T10:00:00Z\",\"updatedAt\":\"2026-12-09T15:30:00Z\",\"items\":2,\"itemsInside\":5,\"subfolders\":1,\"links\":1,\"bytes\":2621440,\"notCopyable\":1}";
+                var p4Props = new LifeVerse.Unity.UI.FolderPropertiesWindow(app.Context, fA, "Roupas", new Vector2(480, 140)); p4Props.Open(); yield return Until(() => p4Props.Loaded, "as propriedades da pasta");
+                Expect(p4Props.Lines.Contains("Subpastas: 1") && p4Props.Lines.Contains("Itens com as subpastas: 5") && p4Props.Lines.Any(l => l.StartsWith("Tamanho dos arquivos: 2")), "as propriedades dizem o que a pasta tem: " + string.Join(" | ", p4Props.Lines));
+                yield return Snap("ui-inventory-folder-properties"); var spilledProps = LifeVerse.Unity.UI.UiPreview.Overflowing(p4Props); Expect(spilledProps.Count == 0, "nenhuma palavra sai do lugar nas propriedades: " + string.Join(" | ", spilledProps)); p4Props.Close();
+                var p4Friend = Guid.NewGuid(); stub.Routes["GET /api/v1/social/friends/detailed"] = "[{\"id\":\"" + p4Friend + "\",\"displayName\":\"Rafa\",\"favorite\":true}]"; stub.Routes["POST " + inv + "/folders/" + fA + "/offers"] = "{\"batchId\":\"" + Guid.NewGuid() + "\",\"offered\":4,\"leftOut\":1}";
+                var p4Give = new LifeVerse.Unity.UI.GiveWindow(app.Context, fA, "Roupas", true, false); p4Give.Open(); yield return Until(() => p4Give.People.Count == 1, "os amigos para dar a pasta");
+                p4Give.Choose(p4Friend, "Rafa"); yield return Snap("ui-inventory-give"); var spilledGive = LifeVerse.Unity.UI.UiPreview.Overflowing(p4Give); Expect(spilledGive.Count == 0, "nenhuma palavra sai do lugar em Dar: " + string.Join(" | ", spilledGive));
+                p4Give.Send(); yield return Until(() => stub.ReceivedAny(b => b.Route == "POST " + inv + "/folders/" + fA + "/offers" && b.Body.Contains(p4Friend.ToString())) && p4Give.Sent, "dar a pasta chega à API com a pessoa escolhida");
+                var p4Ball = Guid.NewGuid(); var pointWindow = new LifeVerse.Unity.UI.AttachPointWindow(app.Context.Ui, "Bola", (point, pointName) => iv.AttachAt(p4Ball, "Bola", point, pointName), new Vector2(480, 120)); pointWindow.Open();
+                Expect(pointWindow.Points.Contains("skull") && pointWindow.Points.Contains("hand_l") && !pointWindow.Points.Any(p => p.StartsWith("hud")), "os pontos do corpo para anexar, sem os da tela"); yield return Snap("ui-inventory-attach-point");
+                Press(UnityEngine.UIElements.UQueryExtensions.Q<UnityEngine.UIElements.Button>(pointWindow, "attach-skull"));
+                yield return Until(() => stub.ReceivedAny(b => b.Route == "POST " + LifeVerse.Unity.UI.AttachmentsWindow.Route && b.Body.Contains(p4Ball.ToString()) && b.Body.Contains("skull")), "anexar no crânio chega à API com o ponto escolhido"); yield return new WaitForSeconds(.4f);
+                var p4Dance = Guid.NewGuid(); var p4Asked = new List<(Guid, bool)>(); var p4OldPlay = app.Context.PlayInWorld;
+                app.Context.PlayInWorld = (item, loop) => { p4Asked.Add((item, loop)); return System.Threading.Tasks.Task.FromResult<string>(null); };
+                iv.OpenItemMenu(P4Row(p4Dance, "Dança", "animations"), new Vector2(500, 300), null);
+                yield return Until(() => iv.ContextChoices.Any(c => c.Action == P4Act("PlayInWorld") && c.Enabled) && iv.ContextChoices.Any(c => c.Action == P4Act("PlayInWorldLoop")), "uma animação oferece Tocar no mundo e Tocar sem parar");
+                yield return Snap("ui-inventory-animation-menu"); iv.ContextMenu?.Close();
+                iv.RunItem(P4Act("PlayInWorldLoop"), P4Row(p4Dance, "Dança", "animations"), null, null);
+                yield return Until(() => iv.LastPlayed is { } p && p.Item == p4Dance && p.Loop && p4Asked.Count == 1, "tocar sem parar pelo menu chega ao avatar");
+                app.Context.PlayInWorld = p4OldPlay;
+                var p4Wave = Guid.NewGuid(); stub.Routes["PUT " + inv + "/items/" + p4Wave + "/active"] = "{\"active\":false}";
+                iv.OpenItemMenu(P4Row(p4Wave, "Aceno", "gestures", ",\"active\":false"), new Vector2(500, 300), null); yield return Until(() => iv.ContextChoices.Any(c => c.Action == P4Act("Activate")), "um gesto desativado oferece Ativar"); iv.ContextMenu?.Close();
+                iv.RunItem(P4Act("Deactivate"), P4Row(p4Wave, "Aceno", "gestures"), null, null); yield return Until(() => stub.ReceivedAny(b => b.Route == "PUT " + inv + "/items/" + p4Wave + "/active" && b.Body.Contains("false")), "desativar o gesto chega à API");
+                var p4Mark = Guid.NewGuid(); var atlasIsland = Guid.Empty;
+                if (stub.Routes.TryGetValue("GET /api/v1/map/atlas", out var atlasJson)) using (var a = System.Text.Json.JsonDocument.Parse(atlasJson)) atlasIsland = Guid.Parse(a.RootElement.GetProperty("items")[0].GetProperty("id").GetString());
+                stub.Routes["GET " + LifeVerse.Unity.UI.TextItemWindow.Route + "/" + p4Mark] = "{\"itemId\":\"" + p4Mark + "\",\"name\":\"Pôr do sol\",\"kind\":\"landmark\",\"category\":\"landmarks\",\"text\":" + System.Text.Json.JsonSerializer.Serialize("{\"islandId\":\"" + atlasIsland + "\",\"x\":12,\"y\":3,\"z\":-40}") + ",\"canModify\":true}";
+                iv.RunItem(P4Act("ShowOnMap"), P4Row(p4Mark, "Pôr do sol", "landmarks"), null, null);
+                yield return Until(() => app.Hud.WindowOf("map") is LifeVerse.Unity.UI.WorldMapWindow m && m.Chosen != null && m.Chosen.Id == atlasIsland && m.SpotField.value == "12 -40", "mostrar o marco no mapa abre o mapa na ilha e no ponto do marco");
+                yield return Snap("ui-inventory-landmark-map"); app.Hud.WindowOf("map")?.Close();
+                var p4Sky = app.Client.Environment; iv.UseSetting("{\"kind\":\"environment\",\"look\":{\"hour\":17.7,\"weather\":\"fog\"}}", "Fim de tarde");
+                Expect(p4Sky != null && p4Sky.LocalHour is { } skyHour && Mathf.Abs(skyHour - 17.7f) < .01f && p4Sky.LocalWeather == "fog", "usar a configuração põe a hora e o clima dela só para você");
+                stub.Routes["PUT " + LifeVerse.Unity.UI.TextItemWindow.Route + "/" + p4Mark] = "{}"; iv.SaveSky(p4Mark, "Fim de tarde", null);
+                for (var waited = 0; waited < 40 && !stub.ReceivedAny(b => b.Route == "PUT " + LifeVerse.Unity.UI.TextItemWindow.Route + "/" + p4Mark); waited++) yield return new WaitForSeconds(.1f);
+                List<(string Route, string Body)> skyBodies; lock (stub.Bodies) skyBodies = stub.Bodies.Where(b => b.Route.Contains(p4Mark.ToString())).ToList();
+                Expect(skyBodies.Any(b => b.Route.StartsWith("PUT") && b.Body.Contains("17.7") && b.Body.Contains("fog")), "gravar o céu atual chega à API com a hora e o clima: " + string.Join(" | ", skyBodies.Select(b => b.Route + " " + b.Body)) + " / pedidos: " + string.Join(", ", stub.RequestsNow().Where(r => r.Contains(p4Mark.ToString()))));
+                p4Sky.LocalHour = null; p4Sky.LocalWeather = null;
+                var exportAsset = Guid.NewGuid(); stub.Binary["/api/v1/assets/" + exportAsset + "/download"] = LayerPicture(true);
+                using (var e = System.Text.Json.JsonDocument.Parse("{\"itemId\":\"" + Guid.NewGuid() + "\",\"assetId\":\"" + exportAsset + "\",\"name\":\"Anéis teste\",\"category\":\"textures\",\"ownerRights\":15,\"mimeType\":\"image/png\"}")) iv.RunItem(P4Act("Export"), e.RootElement.Clone(), null, null);
+                yield return Until(() => iv.LastExport != null && System.IO.File.Exists(iv.LastExport), "exportar a imagem grava o arquivo na pasta das fotos");
+                Expect(System.IO.File.ReadAllBytes(iv.LastExport).Length == LayerPicture(true).Length && iv.LastExport.Contains("Exportadas"), "o arquivo exportado é a imagem inteira, em Exportadas"); System.IO.File.Delete(iv.LastExport);
+                var p4Batch = Guid.NewGuid(); var p4Giver = Guid.NewGuid();
+                stub.Routes["GET /api/v1/inventory/offers"] = "[{\"id\":\"" + Guid.NewGuid() + "\",\"itemName\":\"Toalha\",\"fromUserId\":\"" + p4Giver + "\",\"fromUsername\":\"Rafa\",\"batchId\":\"" + p4Batch + "\",\"folderPath\":\"Praia/Banho\",\"status\":\"pending\"},{\"id\":\"" + Guid.NewGuid() + "\",\"itemName\":\"Bola\",\"fromUserId\":\"" + p4Giver + "\",\"fromUsername\":\"Rafa\",\"batchId\":\"" + p4Batch + "\",\"folderPath\":\"Praia\",\"status\":\"pending\"}]";
+                stub.Routes["POST /api/v1/inventory/offers/batches/" + p4Batch + "/accept"] = "{\"batchId\":\"" + p4Batch + "\",\"done\":2,\"failed\":0}";
+                var p4Offers = new LifeVerse.Unity.UI.OffersWindow(app.Context); p4Offers.Open(); yield return Until(() => p4Offers.OfferCount == 2, "as duas ofertas da pasta dada");
+                Expect(UnityEngine.UIElements.UQueryExtensions.Query<UnityEngine.UIElements.Button>(p4Offers, "offer-batch-accept").ToList().Count == 1, "uma pasta dada tem um só Aceitar para tudo"); yield return Snap("ui-offers-folder");
+                p4Offers.ActBatch(p4Batch, true); yield return Until(() => Sent("POST /api/v1/inventory/offers/batches/" + p4Batch + "/accept"), "aceitar a pasta chega à API"); p4Offers.Close();
+                _checks++;
+            }
+            {   // phase 5 of the full inventory: each row says what it is (worn now, what may not be done), the properties beside the tree, how fresh the tree is, a second window and a drag between the two, and an item let go over the own avatar
+                var p5OldLayers = stub.Routes.TryGetValue("GET " + LifeVerse.Unity.UI.InventoryManagerWindow.LayersRoute, out var p5l) ? p5l : null;
+                stub.Routes["GET " + LifeVerse.Unity.UI.InventoryManagerWindow.LayersRoute] = "{\"layers\":[{\"itemId\":\"" + i1 + "\"}]}";
+                iv.Refresh(); yield return Until(() => iv.RowIds.Contains(i1) && iv.Worn.Contains(i1) && UnityEngine.UIElements.UQueryExtensions.Q<UnityEngine.UIElements.Label>(UnityEngine.UIElements.UQueryExtensions.Q(iv, "r-" + i1), "worn-tag") != null, "a linha de um item vestido diz «vestido»", 10f, () => "linhas " + iv.RowIds.Count + " vestidos " + iv.Worn.Count + " leituras " + iv.WornReads);
+                var p5Limits = LifeVerse.Unity.UI.InventoryManagerWindow.LimitWords(7);
+                Expect(p5Limits.Length == 0 || UnityEngine.UIElements.UQueryExtensions.Query<UnityEngine.UIElements.Label>(UnityEngine.UIElements.UQueryExtensions.Q(iv, "r-" + i1)).ToList().Any(l => l.text.Contains(p5Limits)), "a linha diz o que não se pode fazer com o item: " + p5Limits);
+                yield return Until(() => iv.SyncText.StartsWith("Ao vivo") || iv.SyncText.StartsWith("Atualizado") || iv.SyncText.StartsWith("Sem ligação"), "o rodapé diz como está a sincronização depois de ler", 5f, () => iv.SyncText); _checks++;
+                iv.SetSidePanel(true); yield return Until(() => iv.RowIds.Contains(i1) && UnityEngine.UIElements.UQueryExtensions.Q(iv, "inventory-side") != null, "as propriedades ao lado da árvore");
+                iv.Pick(i1, false, false); Expect(iv.SideShown == i1 && UnityEngine.UIElements.UQueryExtensions.Query<UnityEngine.UIElements.Label>(UnityEngine.UIElements.UQueryExtensions.Q(iv, "inventory-side")).ToList().Any(l => l.text == "vestido agora"), "escolher um item mostra as propriedades dele ao lado, sem outra janela");
+                yield return Snap("ui-inventory-side-panel"); var p5Spill = LifeVerse.Unity.UI.UiPreview.Overflowing(iv); Expect(p5Spill.Count == 0, "nenhuma palavra sai do lugar com as propriedades ao lado: " + string.Join(" | ", p5Spill)); _checks++;
+                iv.SetSidePanel(false); yield return Until(() => iv.RowIds.Contains(fA) && UnityEngine.UIElements.UQueryExtensions.Q(iv, "inventory-side") == null, "esconder as propriedades ao lado");
+                // a second window, and a drag from the first to a folder of the second
+                Expect(app.Context.OpenAnotherInventory != null && app.Context.OpenAnotherInventory() == 2, "abrir outra janela do inventário");
+                var iv2 = LifeVerse.Unity.UI.InventoryManagerWindow.Windows.FirstOrDefault(w => w.Number == 2); Expect(iv2 != null && iv2.Title.text == "Inventário 2" && iv2.Id == "inventory-manager-2", "a segunda janela tem o seu nome");
+                yield return Until(() => iv2.RowIds.Contains(fA), "a segunda janela mostra a árvore");
+                iv2.style.left = 430; iv2.style.top = 150; yield return Snap("ui-inventory-two-windows");
+                var p5Refreshes = iv2.LiveRefreshes; iv.StartCarry(new[] { i2 }); iv.DropCarried(UnityEngine.UIElements.UQueryExtensions.Q(iv2, "r-" + fA), false);
+                yield return Until(() => stub.ReceivedAny(b => b.Route == "POST " + inv + "/move" && b.Body.Contains(i2.ToString()) && b.Body.Contains(fA.ToString())), "arrastar de uma janela para uma pasta da outra move o item");
+                yield return Until(() => iv2.LiveRefreshes > p5Refreshes, "a outra janela mostra a mudança na hora"); _checks++;
+                Expect(app.Context.OpenAnotherInventory() == 3 && app.Context.OpenAnotherInventory() == 0, "no máximo três janelas do inventário");
+                foreach (var extra in LifeVerse.Unity.UI.InventoryManagerWindow.Windows.Where(w => w.Number > 1).ToList()) extra.Close();
+                yield return Until(() => LifeVerse.Unity.UI.InventoryManagerWindow.Windows.Count == 1, "fechar as outras janelas"); _checks++;
+                // let go over the own avatar: worn or attached, as the menu would
+                var p5OldOver = app.Context.OverOwnAvatar; app.Context.OverOwnAvatar = () => true;
+                Expect(iv.Drop(new LifeVerse.Unity.UI.DroppedItem(i1, Guid.NewGuid(), "Chapeu", "accessories"), null, false, null) == "avatar", "soltar um item sobre o próprio avatar é vestir ou anexar");
+                yield return Until(() => iv.Status.Contains("Chapeu"), "um item que não se veste nem se anexa (sem modelo 3D) diz por quê", 8f, () => iv.Status); Expect(iv.LastAvatarDrop == null, "e nada é posto no avatar");
+                var p5Ball = Guid.NewGuid();
+                using (var p5BallDoc = System.Text.Json.JsonDocument.Parse("{\"itemId\":\"" + p5Ball + "\",\"assetId\":\"" + Guid.NewGuid() + "\",\"name\":\"Bola\",\"category\":\"objects\",\"ownerRights\":15,\"mimeType\":\"model/gltf-binary\"}")) iv.WearByDrop(p5BallDoc.RootElement.Clone(), null);
+                yield return Until(() => iv.LastAvatarDrop != null && stub.ReceivedAny(b => b.Route == "POST " + LifeVerse.Unity.UI.AttachmentsWindow.Route && b.Body.Contains(p5Ball.ToString())), "soltar um objeto 3D no avatar o anexa", 8f, () => "escolha " + iv.LastAvatarDrop + " / " + iv.Status);
+                app.Context.OverOwnAvatar = p5OldOver;
+                if (p5OldLayers != null) stub.Routes["GET " + LifeVerse.Unity.UI.InventoryManagerWindow.LayersRoute] = p5OldLayers; else stub.Routes.Remove("GET " + LifeVerse.Unity.UI.InventoryManagerWindow.LayersRoute);
+                iv.Refresh(); yield return Until(() => iv.RowIds.Contains(fB), "a árvore de volta"); _checks++;
+            }
             yield return new WaitForSeconds(.3f);
             {   // the compact inventory: folders and items in rows of one height, small buttons, no word spilling out
                 var rowHeights = iv.RowIds.Select(id => UnityEngine.UIElements.UQueryExtensions.Q<UnityEngine.UIElements.VisualElement>(iv, "r-" + id)).Where(r => r != null && r.resolvedStyle.display != UnityEngine.UIElements.DisplayStyle.None && r.layout.height > 1f).Select(r => r.layout.height).ToList();
@@ -1964,6 +2216,70 @@ namespace LifeVerse.Unity.Server
                 var spilledInv = LifeVerse.Unity.UI.UiPreview.Overflowing(iv); Expect(spilledInv.Count == 0, "nenhuma palavra sai do lugar no inventário: " + string.Join(" | ", spilledInv)); _checks++;
             }
             yield return Snap("ui-inventory-tree"); iv.ToggleNode(fA); yield return Until(() => !iv.Expanded(fA) && !iv.RowIds.Contains(fB), "fechar a pasta guarda o que estava dentro"); _checks++;
+            {   // phase 6 of the inventory: a folder of thousands of items costs only the rows on screen, the next page comes by itself at the end, a change from the server is read in place (no blink, the scroll kept) and the small picture of a texture is downloaded once
+                const int p6Count = 2500; var p6Big = Guid.NewGuid(); var p6Tex = Guid.NewGuid(); var p6Ids = Enumerable.Range(0, p6Count).Select(_ => Guid.NewGuid()).ToList(); var p6Set = new HashSet<Guid>(p6Ids);
+                var p6Folders = stub.Routes["GET " + inv + "/folders"]; stub.Routes["GET " + inv + "/folders"] = p6Folders.TrimEnd().Substring(0, p6Folders.TrimEnd().Length - 1) + ",{\"id\":\"" + p6Big + "\",\"parentId\":null,\"name\":\"Muitos itens\",\"systemType\":null,\"itemCount\":" + p6Count + ",\"linkCount\":0}]";
+                stub.Routes["GET " + inv + "/links?folderId=" + p6Big] = "[]";
+                for (var p6Page = 1; p6Page <= p6Count / LifeVerse.Unity.UI.InventoryManagerWindow.TreePage; p6Page++)
+                {
+                    var p6Json = new System.Text.StringBuilder("{\"page\":" + p6Page + ",\"pageSize\":100,\"total\":" + p6Count + ",\"hasMore\":" + (p6Page * 100 < p6Count ? "true" : "false") + ",\"items\":[");
+                    for (var p6At = (p6Page - 1) * 100; p6At < p6Page * 100; p6At++)
+                        p6Json.Append(p6At % 100 == 0 ? "" : ",").Append("{\"itemId\":\"" + p6Ids[p6At] + "\",\"assetId\":\"" + (p6At == 0 ? p6Tex : Guid.NewGuid()) + "\",\"name\":\"Item " + p6At.ToString("0000") + "\",\"category\":\"" + (p6At == 0 ? "textures" : "objects") + "\",\"mimeType\":\"" + (p6At == 0 ? "image/png" : "model/gltf-binary") + "\",\"size\":4096,\"folderId\":\"" + p6Big + "\",\"ownerRights\":15,\"nextOwnerRights\":15,\"version\":1,\"createdAt\":" + at + "}");
+                    stub.Routes["GET " + iv.PagePath(p6Big, p6Page)] = p6Json.Append("]}").ToString();
+                }
+                var p6Picture = new Texture2D(320, 200, TextureFormat.RGBA32, false); var p6Pixels = new Color32[320 * 200]; for (var p6i = 0; p6i < p6Pixels.Length; p6i++) p6Pixels[p6i] = new Color32((byte)(p6i % 320 * 255 / 320), 120, 200, 255);
+                p6Picture.SetPixels32(p6Pixels); p6Picture.Apply(); stub.Binary["/api/v1/assets/" + p6Tex + "/download"] = p6Picture.EncodeToPNG(); UnityEngine.Object.Destroy(p6Picture);
+                iv.Refresh(); yield return Until(() => iv.RowIds.Contains(p6Big), "a pasta com 2500 itens aparece na árvore");
+                var p6Elements = iv.RowElements; var p6Open = System.Diagnostics.Stopwatch.StartNew(); iv.ToggleNode(p6Big);
+                yield return Until(() => iv.RowIds.Count(p6Set.Contains) == 100, "a primeira página de 100 itens da pasta grande", 10f, () => iv.RowIds.Count(p6Set.Contains) + " itens"); p6Open.Stop();
+                Expect(iv.RowElements <= p6Elements + 4 && iv.RowElements < 60, "abrir a pasta não cria uma linha por item: " + iv.RowElements + " elementos de linha para " + iv.Lines + " linhas (antes " + p6Elements + ")");
+                var p6Scroll = System.Diagnostics.Stopwatch.StartNew(); var p6Frames = new List<float>(); var p6Guard = 0;
+                while (iv.RowIds.Count(p6Set.Contains) < p6Count && p6Guard++ < 600) { iv.ScrollToEnd(); yield return null; p6Frames.Add(Time.unscaledDeltaTime); }
+                p6Scroll.Stop(); Expect(iv.RowIds.Count(p6Set.Contains) == p6Count && iv.RowIds.Where(p6Set.Contains).Distinct().Count() == p6Count, "rolar até o fim traz sozinho as 25 páginas, sem repetir: " + iv.RowIds.Count(p6Set.Contains) + " itens em " + p6Scroll.ElapsedMilliseconds + " ms");
+                Expect(iv.RowElements < 60, "com 2500 itens abertos a lista continua com as linhas da tela: " + iv.RowElements + " elementos para " + iv.Lines + " linhas");
+                var p6Jumps = new List<float>(); var p6Rng = new System.Random(6);
+                for (var p6j = 0; p6j < 40; p6j++) { iv.ScrollToRow(p6Ids[p6Rng.Next(p6Count)]); yield return null; p6Jumps.Add(Time.unscaledDeltaTime); }
+                Debug.Log("[LIFEVERSE] event=inventory_tree_scale items=" + p6Count + " row_elements=" + iv.RowElements + " lines=" + iv.Lines + " first_page_ms=" + p6Open.ElapsedMilliseconds + " all_pages_ms=" + p6Scroll.ElapsedMilliseconds + " frame_ms_avg=" + (p6Jumps.Average() * 1000f).ToString("0.0") + " frame_ms_max=" + (p6Jumps.Max() * 1000f).ToString("0.0"));
+                Expect(p6Jumps.Average() < .1f, "pular para qualquer ponto dos 2500 itens não pesa: média " + (p6Jumps.Average() * 1000f).ToString("0") + " ms por quadro");
+                iv.ScrollToRow(p6Ids[1200]); yield return null; yield return null; var p6Top = iv.TopRow; var p6Swaps = iv.Swaps; var p6Lines = iv.Lines; var p6Fewest = int.MaxValue;
+                iv.Changed(); var p6Wait = 0f; while (iv.Swaps == p6Swaps && p6Wait < 10f) { p6Fewest = Math.Min(p6Fewest, iv.RowIds.Count(p6Set.Contains)); p6Wait += Time.unscaledDeltaTime; yield return null; }
+                Expect(iv.Swaps == p6Swaps + 1, "uma mudança do servidor relê a árvore e a troca de uma vez só"); Expect(p6Fewest == p6Count, "enquanto relê, a árvore na tela não pisca nem perde linhas: no mínimo " + p6Fewest);
+                yield return null; yield return null; Expect(iv.Lines == p6Lines && iv.RowIds.Count(p6Set.Contains) == p6Count, "a releitura traz de volta as 25 páginas abertas: " + iv.Lines + " linhas");
+                Expect(iv.TopRow == p6Top && p6Top != Guid.Empty, "e a rolagem fica no mesmo lugar"); _checks++;
+                var p6Downloads = LifeVerse.Unity.UI.ThumbnailCache.Downloads; iv.SetSidePanel(true); yield return Until(() => iv.RowIds.Contains(p6Ids[0]), "a árvore com as propriedades ao lado");
+                iv.Pick(p6Ids[0], false, false); yield return Until(() => iv.SideThumbnail != null, "a miniatura da textura nas propriedades ao lado", 10f);
+                Expect(iv.SideThumbnail.width <= LifeVerse.Unity.UI.ThumbnailCache.Side && iv.SideThumbnail.height <= LifeVerse.Unity.UI.ThumbnailCache.Side && LifeVerse.Unity.UI.ThumbnailCache.Downloads == p6Downloads + 1, "a miniatura vem pequena (" + iv.SideThumbnail.width + "x" + iv.SideThumbnail.height + "), baixada uma vez");
+                yield return Snap("ui-inventory-many");
+                var p6Search = UnityEngine.UIElements.UQueryExtensions.Q<UnityEngine.UIElements.TextField>(iv, "inventory-search"); var p6Tab = UnityEngine.UIElements.UQueryExtensions.Q<UnityEngine.UIElements.Button>(iv, "tab-mine"); var p6Gear = UnityEngine.UIElements.UQueryExtensions.Q<UnityEngine.UIElements.Button>(iv, "inventory-gear");
+                Expect(p6Search != null && p6Tab != null && p6Gear != null && p6Search.worldBound.yMax <= p6Tab.worldBound.yMin + 1f && p6Gear.worldBound.yMax <= iv.worldBound.yMax - 2f && p6Gear.worldBound.height > 10f, "com 2500 itens e as propriedades ao lado, a busca, as abas e a barra de baixo ficam inteiras: busca até " + p6Search?.worldBound.yMax + ", abas de " + p6Tab?.worldBound.yMin + ", engrenagem até " + p6Gear?.worldBound.yMax + " de " + iv.worldBound.yMax);
+                iv.Pick(p6Ids[1], false, false); yield return null; var p6Hits = LifeVerse.Unity.UI.ThumbnailCache.Hits; iv.Pick(p6Ids[0], false, false); yield return null;
+                Expect(iv.SideThumbnail != null && LifeVerse.Unity.UI.ThumbnailCache.Downloads == p6Downloads + 1 && LifeVerse.Unity.UI.ThumbnailCache.Hits == p6Hits + 1, "escolher a textura de novo usa a miniatura guardada, sem baixar de novo"); _checks++;
+                iv.SetSidePanel(false); iv.ToggleNode(p6Big); stub.Routes["GET " + inv + "/folders"] = p6Folders; iv.Refresh(); yield return Until(() => !iv.RowIds.Contains(p6Big) && iv.RowIds.Contains(fA), "a árvore volta ao que era");
+            }
+            {   // phase 7 of the inventory: the public Library at the foot of the tree, only read; «Copiar» makes an item of one's own (the server picks the folder of its kind)
+                var p7Lib = LifeVerse.Unity.UI.InventoryManagerWindow.LibraryId; var p7Folder = Guid.NewGuid(); var p7Entry = Guid.NewGuid(); var p7Top = Guid.NewGuid();
+                string P7Item(Guid id, string name, string category, int rights) => "{\"entryId\":\"" + id + "\",\"assetId\":\"" + Guid.NewGuid() + "\",\"name\":\"" + name + "\",\"category\":\"" + category + "\",\"mimeType\":\"image/png\",\"size\":100,\"ownerRights\":" + rights + ",\"nextOwnerRights\":1}";
+                stub.Routes["GET " + inv + "/library"] = "{\"folders\":[{\"id\":\"" + p7Folder + "\",\"parentId\":null,\"name\":\"Texturas da casa\",\"itemCount\":1}],\"topItems\":1}";
+                stub.Routes["GET " + inv + "/library/items?page=1&pageSize=100"] = "{\"page\":1,\"pageSize\":100,\"total\":1,\"hasMore\":false,\"items\":[" + P7Item(p7Top, "Placa de boas-vindas", "objects", 1) + "]}";
+                stub.Routes["GET " + inv + "/library/items?page=1&pageSize=100&folderId=" + p7Folder] = "{\"page\":1,\"pageSize\":100,\"total\":1,\"hasMore\":false,\"items\":[" + P7Item(p7Entry, "Piso de madeira", "textures", 3) + "]}";
+                stub.Routes["POST " + inv + "/library/" + p7Entry + "/copy"] = "{\"itemId\":\"" + Guid.NewGuid() + "\",\"name\":\"Piso de madeira\"}";
+                iv.Refresh(); yield return Until(() => iv.RowIds.Contains(p7Lib), "a Biblioteca na árvore do inventário");
+                Expect(iv.RowOrder().Last() == p7Lib, "a Biblioteca fica no pé da árvore, depois do inventário da pessoa, como no Second Life");
+                iv.ToggleNode(p7Lib); yield return Until(() => iv.RowIds.Contains(p7Folder) && iv.RowIds.Contains(p7Top), "abrir a Biblioteca mostra as pastas e os itens dela");
+                iv.ToggleNode(p7Folder); yield return Until(() => iv.RowIds.Contains(p7Entry), "abrir uma pasta da Biblioteca");
+                iv.ScrollToEnd(); yield return null; yield return null; var p7Buttons = UnityEngine.UIElements.UQueryExtensions.Query<UnityEngine.UIElements.Button>(iv, "library-copy").ToList();
+                Expect(p7Buttons.Count == 2, "cada item da Biblioteca tem «Copiar»: " + p7Buttons.Count);
+                yield return Snap("ui-inventory-library");
+                iv.Pick(p7Entry, false, false); iv.Key(KeyCode.Delete, false, false); yield return null; yield return null;
+                Expect(!stub.RequestsNow().Any(r => r.Contains(p7Entry.ToString()) && !r.StartsWith("GET ")), "a Biblioteca é só de leitura: apagar um item dela não manda nada ao servidor");
+                iv.CopyFromLibrary(p7Entry, "Piso de madeira");
+                yield return Until(() => stub.ReceivedAny(b => b.Route == "POST " + inv + "/library/" + p7Entry + "/copy"), "copiar da Biblioteca chega à API");
+                yield return Until(() => iv.LastLibraryCopy.Entry == p7Entry && iv.LastLibraryCopy.Status == 200 && iv.Status.Contains("copiado para o seu inventário"), "a cópia é confirmada e o inventário relido", 10f, () => iv.Status);
+                _checks++;
+                iv.ToggleNode(p7Folder); iv.ToggleNode(p7Lib);
+                foreach (var key in stub.Routes.Keys.Where(k => k.Contains("/library")).ToList()) stub.Routes.Remove(key);
+                iv.Refresh(); yield return Until(() => iv.RowIds.Contains(fA), "a árvore volta ao que era");
+            }
             // a group conversation as a tab of the chat: read, answer, and a message of another group arriving (private ones have their own window since the social system, checked with ConversationsWindow above)
             var talkTo = Guid.NewGuid(); var club = Guid.NewGuid(); var oldMessages = stub.Routes.TryGetValue("GET /api/v1/social/messages", out var oldTalk) ? oldTalk : null;
             stub.Routes["GET /api/v1/social/messages"] = "[{\"senderUserId\":\"" + talkTo + "\",\"senderName\":\"Ana\",\"content\":\"oi, vamos construir?\",\"createdAt\":" + at + "}]"; stub.Routes["POST /api/v1/social/messages"] = "{}";

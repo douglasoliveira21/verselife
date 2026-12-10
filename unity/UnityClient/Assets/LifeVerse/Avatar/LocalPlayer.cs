@@ -341,6 +341,7 @@ namespace LifeVerse.Unity.Avatar
         {
             _waveLeft = _danceLeft = 0f;
             if (Client != null) Views?.ViewOf(Client.SelfPeerId)?.StopGesture();
+            Views?.StopSelfPlayed();   // and an animation of the inventory played in the world
         }
 
         private void GestureKeys()

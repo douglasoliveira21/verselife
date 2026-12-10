@@ -24,6 +24,20 @@ namespace LifeVerse.Unity.UI
         public Func<DroppedItem, bool> PlaceItem;
         /// <summary>"Aplicar no objeto escolhido": a picture of the inventory on the object chosen in the building tools; <see cref="ObjectChosen"/> says whether there is one.</summary>
         public Func<DroppedItem, bool> ApplyTexture; public Func<bool> ObjectChosen = () => false;
+        /// <summary>Whether the cursor is over the own avatar in the world now (an item let go there is worn or attached).</summary>
+        public Func<bool> OverOwnAvatar = () => false;
+        /// <summary>Opens one more window of the inventory and gives its number (0 when no more fit).</summary>
+        public Func<int> OpenAnotherInventory;
+        /// <summary>Whether the live link with the platform is up (null: not known), shown at the bottom of the inventory.</summary>
+        public Func<bool?> LiveConnected;
+        /// <summary>Puts a material of the inventory (its JSON) on the objects chosen in Construir; false when none is chosen. Null outside the game.</summary>
+        public Func<string, string, bool> ApplyMaterial;
+        /// <summary>Inventário › Tocar no mundo: plays an animation of the inventory on the own avatar for everyone nearby (once or over and over); null when it plays, otherwise why not.</summary>
+        public Func<Guid, bool, System.Threading.Tasks.Task<string>> PlayInWorld;
+        /// <summary>Opens the world map on an island and a spot of it (meters from its centre). Null outside the game.</summary>
+        public Action<Guid, float, float> ShowOnMap;
+        /// <summary>The sky of the island the person is on (for the hour and weather only for them); null outside an island.</summary>
+        public Func<LifeVerse.Unity.World.IslandEnvironment> Sky;
         /// <summary>The attachments of the body changed outside its window (the avatar shown is brought up to date); and opening that window.</summary>
         public Action AttachmentsChanged, OpenAttachments;
         /// <summary>"Anexar à HUD" on an item of the inventory: asks for the point of the screen and wears it there (item id, name).</summary>

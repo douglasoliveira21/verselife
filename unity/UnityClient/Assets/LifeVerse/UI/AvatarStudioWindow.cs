@@ -137,7 +137,7 @@ namespace LifeVerse.Unity.UI
 
         public static string SlotWords(string slot) => slot switch
         {
-            "top" => "parte de cima", "jacket" => "casaco", "bottom" => "parte de baixo", "shoes" => "calçados", "gloves" => "luvas", "hat" => "chapéu", "glasses" => "óculos", "neck" => "pescoço", "ears" => "orelhas", "back" => "costas", "accessory" => "acessório", "hair" => "cabelo", "eyes" => "olhos", _ => slot,
+            "top" => "parte de cima", "jacket" => "casaco", "undershirt" => "camiseta de baixo", "underpants" => "roupa íntima", "socks" => "meias", "skirt" => "saia", "bottom" => "parte de baixo", "shoes" => "calçados", "gloves" => "luvas", "hat" => "chapéu", "glasses" => "óculos", "neck" => "pescoço", "ears" => "orelhas", "back" => "costas", "accessory" => "acessório", "hair" => "cabelo", "eyes" => "olhos", _ => slot,
         };
 
         private void Clothes() => Get(A + "/wearables", root => Get(A, avatar =>

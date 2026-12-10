@@ -34,6 +34,7 @@ namespace LifeVerse.Unity.UI
             {
                 List<JsonElement> items = new List<JsonElement>();
                 if (list.Status == 200) { try { using var d = JsonDocument.Parse(list.Body); items = d.RootElement.GetProperty("items").EnumerateArray().Select(e => e.Clone()).ToList(); } catch (Exception e) when (e is JsonException || e is KeyNotFoundException || e is InvalidOperationException) { } }
+                items = items.Where(InventoryManagerWindow.IsActive).ToList();   // a gesture the person turned off (Desativar) keeps its word but does not answer it
                 var pending = items.Count; if (pending == 0) { done(); return; }
                 foreach (var item in items)
                 {

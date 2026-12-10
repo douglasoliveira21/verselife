@@ -105,8 +105,9 @@ namespace LifeVerse.Unity.Avatar
             return Mathf.Clamp(height, .02f, .25f);
         }
 
-        /// <summary>Whether this frame is drawn by the gait: on foot, with the game's clips read, and nothing else asking for the body (a gesture, a moment, or the person's own recording for this state, which plays as it was made).</summary>
+        /// <summary>Whether this frame is drawn by the gait: on foot, with the game's clips read, and nothing else asking for the body (a gesture, a moment, an animation of the inventory played while standing, or the person's own recording for this state, which plays as it was made).</summary>
         private bool CanWalk(NetworkMotionState motion, AvatarView.Gesture gesture) => Locomotion && gesture == AvatarView.Gesture.None && _moment == null
+            && !(Played != null && motion == NetworkMotionState.Idle)   // standing still while an animation of the inventory plays: the animation has the body
             && (motion == NetworkMotionState.Idle || motion == NetworkMotionState.Walk || motion == NetworkMotionState.Run)
             && !(Posture != NetworkPosture.Crouching && Overrides.TryGetValue(motion.ToString(), out var own) && own != null)   // one's own walk is a standing one
             && DefaultClips.For("Idle") != null && DefaultClips.For("Walk") != null && DefaultClips.For("Run") != null;

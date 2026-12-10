@@ -153,7 +153,7 @@ namespace LifeVerse.Unity.UI
             }
         }
 
-        public static string SlotLabel(string slot) => slot switch { "top" => "Camiseta", "jacket" => "Casaco", "bottom" => "Calça", "shoes" => "Sapatos", "hat" => "Chapéu", "glasses" => "Óculos", "neck" => "Pescoço", "ears" => "Orelhas", "gloves" => "Luvas", "back" => "Costas", _ => "Acessório" };
+        public static string SlotLabel(string slot) => slot switch { "top" => "Camiseta", "jacket" => "Casaco", "undershirt" => "Camiseta de baixo", "underpants" => "Roupa íntima", "socks" => "Meias", "skirt" => "Saia", "bottom" => "Calça", "shoes" => "Sapatos", "hat" => "Chapéu", "glasses" => "Óculos", "neck" => "Pescoço", "ears" => "Orelhas", "gloves" => "Luvas", "back" => "Costas", _ => "Acessório" };
 
         /// <summary>Redraws the picture and the line of problems after any change.</summary>
         public void Changed()

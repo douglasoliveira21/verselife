@@ -50,7 +50,7 @@ namespace LifeVerse.Unity.Avatar
         {
             if (body == null || appearance == null) return;
             if (body != _body) { _body = body; _dressed = ""; } var key = "|" + appearance.CustomWearablesJson + "|" + string.Join(",", appearance.AnimationOverrides.Select(p => p.Key + "=" + p.Value)); if (key == _dressed) return; _dressed = key;
-            var generation = ++_generation; Clear(); body.ShowSkin(); body.Overrides.Clear(); Clips = 0; Skinned = 0; if (Files == null) return;
+            var generation = ++_generation; Clear(); body.HideUnder(null); body.Overrides.Clear(); Clips = 0; Skinned = 0; if (Files == null) return;
             try
             {
                 foreach (var pair in appearance.AnimationOverrides)
@@ -76,7 +76,7 @@ namespace LifeVerse.Unity.Avatar
                     }
                     _items.Add(holder);
                 }
-                if (covering.Count > 0) body.HideUnder(covering);   // the skin under the clothes does not show through them
+                body.HideUnder(covering);   // the skin under the clothes does not show through them (and what the alpha masks hide stays hidden)
                 ShapeDeformer.For(body).Rescan();   // the clothes take the shape of the body (fat, belly, chest…)
             }
             catch (Exception exception) when (!(exception is OutOfMemoryException)) { Debug.LogWarning("[LifeVerse] roupa ou animação própria: " + exception.Message); }

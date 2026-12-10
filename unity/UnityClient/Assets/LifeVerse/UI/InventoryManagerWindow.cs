@@ -36,8 +36,10 @@ namespace LifeVerse.Unity.UI
         private string _dir = ""; private readonly bool _subfolders;
 
         /// <summary>With the settings, the list starts in the order chosen in Configurações (Inventário e conteúdo) and a folder shows what is in its subfolders too when asked.</summary>
-        public InventoryManagerWindow(ApiContext context, SettingsStore settings = null) : base(context, "inventory-manager", "Inventário", Sections, 820f, 560f, new Vector2(240, 70), 170f)
+        public InventoryManagerWindow(ApiContext context, SettingsStore settings = null, int number = 1)
+            : base(context, WindowId(number), TitleOf(number), Sections, 820f, 560f, new Vector2(240 + 40 * (Math.Max(1, number) - 1), 70 + 40 * (Math.Max(1, number) - 1)), 170f)
         {
+            _number = Math.Max(1, number); TrackWindow();
             if (settings != null) { var (sort, dir) = SettingsEffects.InventorySort(settings.Int("inventory.default_sort")); _sort = sort; _dir = dir; _subfolders = settings.Bool("inventory.subfolders"); }
             AddToClassList("lv-inventory");   // the compact look of Theme.uss: smaller buttons, rows of one height
             LoadView(); Show("arvore");
@@ -83,14 +85,17 @@ namespace LifeVerse.Unity.UI
 
         public static string CategoryWords(string category) => category switch
         {
-            "objects" => "objeto", "textures" => "textura", "sounds" => "som", "animations" => "animação", "clothing" => "roupa", "accessories" => "acessório", "models" => "modelo", "scripts" => "script", "notecards" => "nota", "packages" => "construção", "packs" => "pacote", "gestures" => "gesto", "landmarks" => "marco", "bodyparts" => "parte do corpo", _ => category,
+            "objects" => "objeto", "textures" => "textura", "sounds" => "som", "animations" => "animação", "clothing" => "roupa", "accessories" => "acessório", "models" => "modelo", "scripts" => "script", "notecards" => "nota", "packages" => "construção", "packs" => "pacote", "gestures" => "gesto", "landmarks" => "marco", "bodyparts" => "parte do corpo",
+            "callingcards" => "cartão de contato", "materials" => "material", "settings" => "configuração", "photos" => "foto",
+            "tattoos" => "tatuagem", "alphas" => "máscara alfa", "universals" => "camada universal", _ => category,
         };
 
         /// <summary>The picture of a kind of item.</summary>
         private static Icon Tinted(Icon icon, string kind) { icon.AddToClassList(kind); return icon; }
         public static string IconOfCategory(string category) => category switch
         {
-            "objects" => "cube", "textures" => "texture", "sounds" => "volume", "animations" => "play", "clothing" => "avatar", "accessories" => "star", "models" => "cube", "scripts" => "code", "notecards" => "doc", "packages" => "home", "packs" => "folder", "gestures" => "hand", "landmarks" => "pin", "bodyparts" => "user", _ => "bag",
+            "objects" => "cube", "textures" => "texture", "sounds" => "volume", "animations" => "play", "clothing" => "avatar", "accessories" => "star", "models" => "cube", "scripts" => "code", "notecards" => "doc", "packages" => "home", "packs" => "folder", "gestures" => "hand", "landmarks" => "pin", "bodyparts" => "user",
+            "callingcards" => "people", "materials" => "grid-dots", "settings" => "settings", "photos" => "photo", "tattoos" => "image", "alphas" => "eye", "universals" => "layers", _ => "bag",
         };
 
         /// <summary>A refusal of the inventory in words.</summary>
@@ -102,13 +107,16 @@ namespace LifeVerse.Unity.UI
                 "name_taken" => "Já existe uma pasta com esse nome aqui.", "folder_limit" => "Você chegou ao limite de pastas.", "item_busy" => "O item está em uso (oferecido ou colocado no mundo).", "inventory_full" => "O inventário está cheio.",
                 "storage_full" => "Seu espaço de arquivos acabou: esvazie a lixeira ou apague versões antigas.", "stale" => "Outra mudança chegou antes: a lista foi lida de novo.", "unchanged" => "Nada mudou.", "no_copy" or "not_copyable" => "Este item não pode ser copiado.",
                 "invalid_zip" => "O arquivo não é um .zip válido.", "empty_zip" => "O .zip está vazio.", "too_many_files" => "O .zip tem arquivos demais.", "pack_too_large" => "O .zip é grande demais.", "bad_files" => "Alguns arquivos do .zip não são aceitos; nada foi criado.",
+                "link_limit" => "Você chegou ao limite de links.", "not_an_outfit" => "Esta pasta não é uma aparência.", "too_many_looks" => "Você chegou ao limite de 20 aparências salvas: apague uma antes.", "look_invalid" => "Esta aparência não pode ser vestida (peças que não são mais suas).",
+                "wrong_clothing_type" => "Esta pasta de Roupas guarda só roupas do tipo dela (e não recebe subpastas).", "too_many_layers" => "Você já veste " + LifeVerse.Shared.Avatar.BodyLayerRules.MaxWorn + " camadas na pele: tire uma antes.",
+                "not_a_layer" => "Este item não é uma tatuagem, máscara alfa ou camada universal.", "skin_picture_not_yours" => "Uma das imagens da camada não é sua.",
                 "system_folder" => "Pasta do sistema: não muda de nome nem de lugar e não pode ser excluída.", "invalid_island" => "Entre numa ilha primeiro.", "invalid_steps" or "invalid_animation" or "invalid_trigger" or "invalid_chat" or "invalid_wait" or "invalid_json" or "invalid_position" or "invalid_part" or "invalid_style" or "invalid_color" or "invalid_note" => "O conteúdo não é válido (" + code + ").",
                 "cycle" or "bad_parent" => "Uma pasta não pode ir para dentro dela mesma.", "bad_name" => "Dê um nome à pasta (até 60 letras).", "not_found" => "Não encontrado (talvez já tenha sido apagado).",
                 _ => UiTasks.Explain(status, body),
             };
         }
 
-        private void Change(string method, string path, object body, string done, Action then) => Send(method, path, body, done, then, Words);
+        private void Change(string method, string path, object body, string done, Action then) => Send(method, path, body, done, () => { TellOtherWindows(); then?.Invoke(); }, Words);
 
         private void LoadFolders(Action then) => Get(Inv + "/folders", f => { _folders = Items(f); then(); });
         private string FolderName(Guid id) => S(_folders.FirstOrDefault(f => G(f, "id") == id), "name");
@@ -192,6 +200,7 @@ namespace LifeVerse.Unity.UI
         {
             var folder = FolderUnder(picked); if (folder != null) { DropOnFolder(item.ItemId, folder, reload); return "folder"; }
             if (OverContent(picked)) { if (_c.DropOnContent != null) { _c.DropOnContent(item); return "content"; } }
+            else if (!(picked?.GetFirstAncestorOfType<FloatingWindow>() != null) && _c.OverOwnAvatar() && _data.TryGetValue(item.ItemId, out var onAvatar)) { WearByDrop(onAvatar, reload); return "avatar"; }
             else if (_c.DropInWorld != null && _c.DropInWorld(item, ctrl)) return "world";
             Say("Solte o item numa pasta, na aba Conteúdo de um objeto, num objeto ou no chão.", false); return "";
         }

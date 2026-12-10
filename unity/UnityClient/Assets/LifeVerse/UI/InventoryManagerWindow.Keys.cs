@@ -44,7 +44,7 @@ namespace LifeVerse.Unity.UI
                 {
                     var next = Step(RowOrder(), _anchor == Guid.Empty ? first : _anchor, key == KeyCode.DownArrow ? 1 : -1); if (next == Guid.Empty) return true;
                     if (shift) { var keep = _anchor; Pick(next, ctrl, true); if (keep != Guid.Empty) _anchor = keep; } else Pick(next, false, false);
-                    if (_rows.TryGetValue(next, out var row)) (_tree.parent as ScrollView)?.ScrollTo(row); return true;
+                    ScrollToRow(next); return true;
                 }
                 case KeyCode.RightArrow: if (first != Guid.Empty && _toggles.ContainsKey(first) && !_expanded.Contains(first)) _toggles[first](); return true;
                 case KeyCode.LeftArrow: if (first != Guid.Empty && _toggles.ContainsKey(first) && _expanded.Contains(first)) _toggles[first](); return true;
@@ -68,22 +68,22 @@ namespace LifeVerse.Unity.UI
             if (id == Guid.Empty || !_data.TryGetValue(id, out var data)) return; var name = S(data, "name");
             if (_kinds[id] == "folder") { if (IsSystemFolder(id)) { Say(Words(400, "{\"error\":\"system_folder\"}"), true); return; } AskName("Renomear a pasta", name, value => Change("PATCH", Inv + "/folders/" + id, new { name = value }, "Pasta renomeada.", () => Refresh())); }
             else if (_kinds[id] == "item") AskName("Renomear", name, value => Change("PATCH", Inv + "/items/" + id, new { displayName = value }, "Item renomeado.", () => Refresh()));
+            else if (_kinds[id] == "link") AskName("Renomear o link", name, value => Change("PATCH", Inv + "/links/" + id, new { name = value }, "Link renomeado.", () => Refresh()));
         }
 
+        /// <summary>Ctrl+C / Ctrl+X: every marked row goes on the clipboard (see <see cref="SetClipboard"/>).</summary>
         private void CopyPicked(Guid id, bool cut)
         {
-            if (id == Guid.Empty || !_data.TryGetValue(id, out var data) || !_kinds.TryGetValue(id, out var kind)) return; var name = S(data, "name");
-            if (kind == "folder") { if (!cut) { Say("Pastas só podem ser recortadas e coladas.", true); return; } if (IsSystemFolder(id)) { Say(Words(400, "{\"error\":\"system_folder\"}"), true); return; } Clipboard = (id, true, true, name); }
-            else if (kind == "item") { if (!cut && !LifeVerse.Shared.Items.ItemRights.Has((int)I(data, "ownerRights"), LifeVerse.Shared.Items.Right.Copy)) { Say("Este item não pode ser copiado.", true); return; } Clipboard = (id, false, cut, name); }
-            else return;
-            Say("«" + name + "» " + (cut ? "recortado" : "copiado") + (_picked.Count > 1 ? " (só o primeiro dos marcados)" : "") + ": use Ctrl+V numa pasta.", false);
+            if (id == Guid.Empty || !_kinds.ContainsKey(id)) return;
+            var rows = RowsFor(id).Where(r => r.Kind == "item" || r.Kind == "folder" || r.Kind == "link").ToList(); if (rows.Count == 0) return;
+            SetClipboard(rows, cut);
         }
 
         private void PastePicked(Guid id)
         {
             if (Clipboard.Id == Guid.Empty) { Say("Copie ou recorte algo primeiro.", true); return; }
             Guid? folder = null;
-            if (id != Guid.Empty && _kinds.TryGetValue(id, out var kind)) folder = kind == "folder" ? id : kind == "item" && _data.TryGetValue(id, out var item) && Has(item, "folderId") ? G(item, "folderId") : (Guid?)null;
+            if (id != Guid.Empty && _kinds.TryGetValue(id, out var kind)) folder = kind == "folder" ? id : (kind == "item" || kind == "link") && _data.TryGetValue(id, out var item) && Has(item, "folderId") ? G(item, "folderId") : (Guid?)null;
             if (folder == null) { Say("Escolha a pasta onde colar.", true); return; }
             var target = folder.Value; Paste(target, () => { _expanded.Add(target); Refresh(); });
         }

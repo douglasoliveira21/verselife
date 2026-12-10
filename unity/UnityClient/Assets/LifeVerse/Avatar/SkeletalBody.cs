@@ -61,6 +61,14 @@ namespace LifeVerse.Unity.Avatar
         /// <summary>The person's own animations for some states (Idle, Walk…), in place of the game's (the platform's "animation override").</summary>
         public readonly Dictionary<string, SkeletonClip> Overrides = new Dictionary<string, SkeletonClip>();
 
+        /// <summary>An animation of the inventory played in the world (protocol 14): it takes the place of standing still, once or over and over, and ends when the person moves, makes a gesture or sits.</summary>
+        public SkeletonClip Played { get; private set; }
+        public bool PlayedLoops { get; private set; }
+        private float _playedLeft; private int _playedRun;
+
+        public void Play(SkeletonClip clip, bool loop) { Played = clip; PlayedLoops = loop; _playedLeft = clip != null ? clip.Duration : 0f; _playedRun++; }
+        public void StopPlayed() => Played = null;
+
         /// <summary>Loads a binary glTF as the body under <paramref name="parent"/>. Null when it cannot be read or has no humanoid skeleton.</summary>
         public static async Task<SkeletalBody> CreateAsync(Transform parent, byte[] glb, bool keepLoaderClips = false)
         {
@@ -218,17 +226,19 @@ namespace LifeVerse.Unity.Avatar
         /// <summary>Gives this person their own copy of the materials and tints the skin ones (names with "skin", "body", "face" or "head") to a colour.</summary>
         public int TintSkin(Color skin)
         {
-            var tinted = 0;
+            var tinted = 0; var changed = _tint != skin; _tint = skin;
             foreach (var renderer in _renderers)
             {
                 var materials = renderer.materials;   // copies: other people sharing the import keep their own look
                 foreach (var material in materials)
                 {
                     var name = material.name.ToLowerInvariant(); if (!(name.Contains("skin") || name.Contains("body") || name.Contains("face") || name.Contains("head"))) continue;
+                    if (_painted.ContainsKey(material)) { tinted++; continue; }   // its colour is in the painted picture: painted again below
                     foreach (var property in new[] { "baseColorFactor", "_BaseColor", "_Color" }) if (material.HasProperty(property)) { material.SetColor(property, skin); tinted++; break; }
                 }
                 renderer.materials = materials;
             }
+            if (changed && _painted.Count > 0) LayersReady = RepaintAsync();
             return tinted;
         }
 
@@ -241,6 +251,7 @@ namespace LifeVerse.Unity.Avatar
         {
             if (_content == null) return;
             var activity = ActivityOf(motion, gesture, speed);
+            if (Played != null && (activity != "Idle" || !PlayedLoops && (_playedLeft -= delta) <= 0f)) Played = null;   // moving, a gesture or sitting ends it; once ends at its end
             // landing and getting up are moments between two states: they play once, while the person stays still
             if (activity != _activity)
             {
@@ -296,7 +307,8 @@ namespace LifeVerse.Unity.Avatar
             LandingDrop = 0f;   // only the gait gives at the knees
             // the person's own clip for this state, else the game's
             var state = _moment ?? activity; SkeletonClip wanted; var loops = true; string mine = null;
-            if (state != null && Overrides.TryGetValue(state, out var own) && own != null) { wanted = own; mine = state; loops = !LifeVerse.Shared.Avatar.AnimationStates.All.TryGetValue(state, out var repeats) || repeats; }
+            if (Played != null && _moment == null) { wanted = Played; loops = PlayedLoops; mine = "played#" + _playedRun; }   // each play starts from the beginning
+            else if (state != null && Overrides.TryGetValue(state, out var own) && own != null) { wanted = own; mine = state; loops = !LifeVerse.Shared.Avatar.AnimationStates.All.TryGetValue(state, out var repeats) || repeats; }
             else wanted = DefaultClips.For(DefaultClips.StateOf(motion, speed, gesture != AvatarView.Gesture.None));
             if (wanted != _current || !loops && mine != _ownState) { _previous = _current; _previousTime = _time; _previousLoops = _loops; _current = wanted; _loops = loops; _time = 0f; _blend = _previous == null && _current == null ? 1f : 0f; }
             _ownState = mine;
