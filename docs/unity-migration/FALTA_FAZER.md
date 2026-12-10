@@ -658,7 +658,7 @@ O plano está na [auditoria 2](../inventory-sl/AUDITORIA-2.md) e tem 7 fases.
 
 **Falta:**
 - **Ver numa tela, com mouse:** soltar sobre o avatar e arrastar entre duas janelas numa sessão real.
-- **Com autorização do dono:** aplicar as migrações Phase116, Phase117, Phase118, Phase119 e Phase120, implantar a API e o painel e, **juntos**, implantar a ilha e publicar um cliente obrigatório (protocolo 14: um jogo 13 não entra numa ilha 14).
+- **Com autorização do dono:** aplicar as migrações Phase116, Phase117, Phase118, Phase119 e Phase120, implantar a API e o painel e, seguindo [PUBLICAR-0.9.16.md](../inventory-sl/PUBLICAR-0.9.16.md) (pacotes do jogo e da ilha 0.9.16 prontos em 10/12/2026), **juntos**, implantar a ilha e publicar um cliente obrigatório (protocolo 14: um jogo 13 não entra numa ilha 14).
 - **A investigar (anterior a esta fase):** o teste da ilha com 64 jogadores numa rede ruim às vezes perde a mensagem de chat de 1 a 3 jogadores (falha também no commit 484fc90).
 - **Não há como fazer agora:** editar textura (o jogo não tem editor de imagens).
 - **Ver numa tela, com mouse:** as camadas com uma imagem de verdade feita no molde do corpo, e dois jogadores vendo as camadas um do outro.
