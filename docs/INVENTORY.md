@@ -20,7 +20,7 @@ Antes `PATCH /items/{id}` trocava a pasta do item para vazio sempre que o campo 
 - `search`: até 6 palavras, todas precisam aparecer no nome do item, no nome ou descrição do asset, ou no tipo; sem diferenciar maiúsculas; `%` e `_` valem como texto;
 - filtros: `types` (lista), `rights` (todos os direitos pedidos: copy, modify, transfer, resell), `minSize`, `maxSize`, `from`, `to`;
 - `sort`: `name`, `date`, `updated`, `size`, `type`, `recent` com `dir` asc/desc; sem `sort` vale a ordem de sempre (favoritos primeiro, depois os mais novos). O desempate é sempre o identificador, então as páginas não repetem nem perdem itens.
-- Páginas de até 100 (a interface usa 50, com "Carregar mais"); a resposta traz `total` e `hasMore`.
+- Páginas de até 100 (a árvore "Meu inventário" pede 100 por vez e a próxima chega sozinha quando o fim da lista aparece; as listas antigas usam 50, com "Carregar mais"); a resposta traz `total` e `hasMore`.
 `GET /inventory/summary` devolve os números das seções; `GET /inventory/folders` traz a quantidade de itens de cada pasta.
 
 ### Recentes e favoritos
@@ -228,3 +228,181 @@ Pedido do dono: arrastar do inventário para a ilha e para o conteúdo de qualqu
 
 ### Testes
 `TextItemsTests` (API: criar, ler, salvar com asset novo, direitos, nota só do objeto, script que compila), `InventoryDropTests` (EditMode: regras de soltar, conteúdo, troca de nota, textura) e `DropChecks` no autoteste do mundo (som, imagem e Ctrl sobre um objeto de verdade da ilha, script para a API, nota no chão recusada, modelo no chão, soltar na aba Conteúdo, nota nova no objeto e script novo no inventário, com a API simulada).
+
+## Fase 8 — inventário completo, parte 1: pastas novas, itens recebidos e entregas de pastas (9/12/2026)
+
+Pedido do dono: um inventário completo, com o Second Life como referência ([auditoria 2](inventory-sl/AUDITORIA-2.md), [relatório da fase](inventory-sl/COMPLETO-FASE-1.md)).
+
+### Pastas de sistema novas
+São sete, além das dez que já existiam:
+- Itens recebidos (`received`);
+- Aparências (`outfits`);
+- Favoritos (`favorites`);
+- Materiais (`materials`);
+- Cartões de contato (`calling_cards`);
+- Álbum de fotos (`photo_album`);
+- Configurações (`settings`).
+
+Elas são criadas para cada pessoa na próxima vez que as pastas dela forem listadas. Como as dez de antes, não mudam de nome nem de lugar e não podem ser excluídas.
+
+### Itens recebidos
+- O que chega de outra pessoa vai para "Itens recebidos": presente, transferência aceita, compra, revenda, item dado por um script de objeto ou conteúdo comprado.
+- O item guarda quem enviou (`receivedFromUserId`) e quando (`receivedAt`). A lista mostra `receivedAt`, `receivedFromUserId`, `receivedFromName` e `creatorName`.
+- Uma cópia feita pela própria pessoa, ou uma peça copiada de um objeto, não conta como recebida.
+- A regra fica em `ItemRightsService.RecordOwner`, por onde já passavam todas essas entregas.
+
+### Dar uma pasta inteira
+- `POST /api/v1/inventory/folders/{folderId}/offers` recebe `{toUserId, kind, message, keepCopy, idempotencyKey}`. A chave tem de 8 a 80 caracteres.
+  - Faz uma oferta por item, todas com o mesmo lote (`batchId`). Cada oferta guarda o caminho do item (`folderPath`, por exemplo "Kit/Roupas").
+  - Itens sem o direito de transferir (ou sem o de copiar, com `keepCopy`) ficam de fora e são contados em `leftOut`. Itens usados num objeto do mundo também ficam de fora.
+  - Pastas de sistema não podem ser dadas. Uma pasta pode ter até 50 itens para dar.
+  - É tudo ou nada.
+  - Pedir de novo com a mesma chave devolve o mesmo lote.
+  - Para os limites de ofertas pendentes (20 enviadas, 50 recebidas), um lote conta como uma oferta.
+- `POST /api/v1/inventory/offers/batches/{batchId}/accept` e `/reject` respondem ao lote inteiro e avisam quem deu uma vez só.
+- Aceitar monta as pastas de novo dentro de "Itens recebidos" (por exemplo "Itens recebidos/Kit/Roupas"). Se a pessoa já tiver 500 pastas, ou se a pasta ficar funda demais, o item fica na pasta mais próxima que pôde ser feita.
+- Aceitar uma oferta do lote sozinha, pela rota de sempre, também põe o item no caminho dele.
+
+### Tipos novos de item
+São guardados como JSON pelo mesmo caminho das notas, com `kind` em `POST /text-items`:
+- `callingcard`: `{userId}`, de uma pessoa que existe. "Ver perfil" abre o perfil dela.
+- `material`: o mesmo JSON do material dos objetos, conferido por `MaterialAssets.ValidateAsync`, que só aceita imagens que a pessoa tem.
+- `setting`: `{kind: "environment", look}`. O `look` tem os mesmos ajustes do ambiente de uma ilha (`IslandEnvironmentManagement.Check`).
+- **Foto:** é uma imagem enviada com a categoria `photos`. Só aceita PNG, JPEG ou WebP e vai para o Álbum de fotos.
+
+### Busca e filtros
+Na lista (`GET /inventory/items`):
+- `creator=` busca itens pelo nome de quem criou;
+- `received=true` mostra só os itens recebidos;
+- `used=true` mostra só os itens já usados;
+- `view=received` é a visão de itens recebidos.
+
+O resumo traz `received`, o número de itens recebidos.
+
+### Lixeira
+Um item é restaurado na pasta onde estava. Se essa pasta não existe mais, ele vai para a pasta de sistema do seu tipo.
+
+### Auditoria
+Estas operações agora deixam uma linha em `inventory.item_audit` (`ItemAudit`):
+- excluir, restaurar e renomear ou mudar de pasta um item;
+- mover itens e pastas;
+- criar, mudar, excluir e restaurar uma pasta.
+
+Copiar, ofertas, direitos e apagar de vez já deixavam.
+
+### Banco
+**Migração `Phase116InventoryReceived`:** só acrescenta quatro colunas que aceitam nulo (`items.received_at`, `items.received_from_user_id`, `item_offers.batch_id`, `item_offers.folder_path`) e dois índices. O SQL está em [`inventory-sl/migracao-Phase116.sql`](inventory-sl/migracao-Phase116.sql).
+
+**Não foi aplicada em produção.** O dono autoriza e aplica.
+
+### Testes
+- `InventoryReceivedTests` tem 13 testes, um deles no PostgreSQL real.
+- O PostgreSQL aplica a migração num banco vazio, dá e aceita uma pasta e roda os filtros novos.
+- `SystemFoldersTests` agora conta as 17 pastas.
+
+## Fase 9 — inventário completo, parte 2: links e aparências (9/12/2026)
+
+Relatório completo em [inventory-sl/COMPLETO-FASE-2.md](inventory-sl/COMPLETO-FASE-2.md).
+
+### Links
+- Tabela própria `inventory.links` (`InventoryLink`), **separada dos itens**: um link nunca conta como ter o item, então não dá direito sobre algo dado ou vendido.
+- Aponta só para um item próprio, ativo e fora da lixeira. Fica quebrado quando o original sai (dado, vendido, usado) ou vai para a lixeira, e volta a funcionar quando o original volta.
+- Vai para a lixeira com a pasta, volta com ela e some quando ela é apagada de vez. Apagar um link nunca toca o original.
+- Rotas: `GET/POST /api/v1/inventory/links`, `PATCH/DELETE /links/{id}`, `GET /items/{id}/links` (o aviso antes de excluir), `linkIds` em `POST /move`.
+
+### Aparências
+- Pasta dentro de "Aparências" com `LookId`: links para as peças e objetos vestidos mais um visual salvo (`AvatarLooks`) com o resto da aparência.
+- `POST /api/v1/inventory/outfits` salva; `POST /outfits/{pasta}/wear` com `replace` (veste tudo) ou `add` (põe as peças por cima, mantendo corpo, pele, cabelo e olhos); `PUT /outfits/{pasta}` atualiza; `GET /outfits/current` lista o que se veste.
+- Vestir e adicionar passam pela mesma validação e gravam numa vez só (`AvatarLooks.ApplySnapshotAsync`).
+- Nome e exclusão andam juntos com o visual salvo. Os visuais antigos ganham a pasta na primeira listagem.
+- "Roupa atual" continua calculada pelo avatar (diferença do Second Life, de propósito).
+
+### Correção
+- Restaurar um item da lixeira e mudar um item de pasta passaram a usar a trava por pessoa do inventário. Antes, uma pasta podia ir para a lixeira entre a verificação e a gravação, e o item voltava para dentro dela. O teste de estresse com 8 pessoas ao mesmo tempo achou isso sob carga.
+
+### Testes
+- `InventoryOutfitTests`: 12 testes, um deles no PostgreSQL real com a migração Phase117.
+- EditMode: menus de link e de aparência, a linha da pasta e o original de um link.
+- Autoteste: links numa pasta, link quebrado, menus, adicionar e atualizar uma aparência, colar como link e o aviso antes de excluir.
+
+## Fase 10 — inventário completo, parte 3: tipos de roupa e camadas da pele (9/12/2026)
+
+Relatório completo em [inventory-sl/COMPLETO-FASE-3.md](inventory-sl/COMPLETO-FASE-3.md).
+
+### Tipos de roupa
+- **Lugares novos:** `undershirt`, `underpants`, `socks` e `skirt`, opcionais (só "nenhum" no catálogo; as peças são roupas próprias com esqueleto).
+- **Vestido:** uma parte de cima que cobre a de baixo (`AvatarRules.ClothingType`).
+
+### Subpastas de "Roupas"
+- 13 pastas de sistema com `SystemType` igual a `clothing:<tipo>`.
+- O item novo vai para a do seu tipo (`SystemFolders.Home`).
+- Outro tipo é recusado com `wrong_clothing_type` ao mover, ao fazer link, ao criar item e ao criar subpasta.
+
+### Camadas da pele
+- **Item de texto:** categoria `tattoos`, `alphas` ou `universals`, com JSON de `BodyLayerRules` (por região: imagem, cor, opacidade e, no alfa, esconder).
+- **Vestir:** copia a camada para `AvatarAppearance.BodyLayersJson` (em ordem, até 10).
+- **Rotas:** `GET/POST/DELETE /api/v1/avatar/layers[/{itemId}]`.
+- **Ilhas:** recebem `bodyLayersJson` na aparência. As camadas de itens que a pessoa não tem mais saem na conferência (`BodyLayers.ReconcileAsync`).
+- **Imagens:** precisam ser de quem salva ou de quem fez o item. A rota de imagens da pele também serve as das camadas vestidas.
+- **Aparências:** guardam as camadas e fazem links para elas.
+- **No jogo:** `SkeletalBody.Layers` pinta a pele (pele na cor, tatuagens, universais) e esconde triângulos pelo alfa, junto com o que a roupa esconde.
+
+### Banco e testes
+- **Migração Phase118:** `body_layers_json` em `identity.avatar_appearances`.
+- **Testes:**
+  - `BodyLayerTests`: 10 testes, um deles no PostgreSQL;
+  - EditMode: `BodyLayerClientTests`;
+  - autoteste: o corpo importado, o homem do LifeVerse, a máscara alfa e o editor.
+
+## Fase 11 — inventário completo, parte 4: os menus (9/12/2026)
+
+Relatório completo em [inventory-sl/COMPLETO-FASE-4.md](inventory-sl/COMPLETO-FASE-4.md).
+
+- **Rotas novas:**
+  - `POST /api/v1/inventory/folders/{id}/copy` `{targetFolderId}`: copia a pasta inteira; itens sem direito de cópia ficam de fora (`leftOut`);
+  - `GET /api/v1/inventory/folders/{id}`: propriedades da pasta (contagens e tamanho);
+  - `PUT /api/v1/inventory/items/{id}/active` `{active}`: liga ou desliga um gesto.
+  - `GET /api/v1/avatars/{avatarId}/played/{itemId}/file`: o arquivo de uma animação que alguém toca no mundo, só se o item for uma animação daquela pessoa (protocolo 14).
+- **A lista de itens** traz `active` (falso só num gesto desligado).
+- **Migração Phase119:** `deactivated` em `inventory.items`.
+- **Menus novos:** expandir e recolher tudo, ordenar, propriedades, dar (item ou pasta), anexar em um ponto, mostrar marco no mapa, vestir textura como tatuagem, exportar, ativar e desativar gesto, aplicar material, usar e gravar configuração de céu, tocar animação no mundo (uma vez ou sem parar), copiar e recortar vários de uma vez, aceitar ou recusar uma pasta dada inteira.
+- **Testes:** `InventoryMenuPhase4Tests` (um no PostgreSQL), EditMode `InventoryMenuClientTests` e o autoteste.
+
+## Fase 12 — inventário completo, parte 5: arrastar e janelas (9/12/2026)
+
+Relatório completo em [inventory-sl/COMPLETO-FASE-5.md](inventory-sl/COMPLETO-FASE-5.md). Só muda o jogo: nenhuma rota nova, nenhuma migração.
+
+- **Soltar no próprio avatar:** veste, substitui ou anexa, como a opção do menu do item; o que não vai para o avatar não muda nada e a janela diz por quê.
+- **Textura na face sob o cursor:** soltar uma imagem num objeto muda só aquela face (`faces[].texture`); com Shift, o objeto inteiro.
+- **Várias janelas:** até três ("Inventário", "Inventário 2", "Inventário 3"), cada uma com a sua vista (`lv.inventory.view.N`); arrastar de uma para uma pasta da outra move pela rota `/move`, e as outras janelas leem a árvore na hora.
+- **Linhas:** a etiqueta "vestido" (anexos e camadas que o avatar usa agora) e os direitos que faltam ("não copia · não modifica · não transfere").
+- **Rodapé:** o estado da sincronização (atualizando, ao vivo, sem ligação ao vivo, e a hora da última leitura).
+- **Propriedades ao lado da árvore**, ligadas e desligadas por janela.
+- **Testes:** EditMode `InventoryWindowsClientTests` e o autoteste.
+
+## Fase 13 — inventário completo, parte 6: desempenho (10/12/2026)
+
+Relatório completo em [inventory-sl/COMPLETO-FASE-6.md](inventory-sl/COMPLETO-FASE-6.md). Nenhuma migração e nenhuma rota nova; a rota da lista de pastas (`ListFoldersAsync`) passou a ser pública no código só para o teste chamá-la.
+
+- **Árvore virtualizada:** a árvore é um modelo de dados (`InventoryTreeModel.cs`: linhas, partes e o que se sabe de cada linha), desenhado por um `ListView` de linhas da mesma altura (30 px) que cria só as linhas da tela e as reaproveita ao rolar. Uma pasta com milhares de itens custa as linhas visíveis.
+- **Páginas:** 100 itens por vez (o máximo do servidor); a próxima chega sozinha quando o fim aparece na tela ("Ver mais" continua como botão).
+- **Atualização incremental:** um `inventory_changed` (ou uma mudança feita na própria janela) lê a árvore num modelo novo, ao lado do que está na tela, com todas as páginas que estavam abertas pedidas juntas; quando a última resposta chega, o novo toma o lugar do antigo de uma vez. As linhas não piscam, a rolagem e a seleção ficam.
+- **Miniaturas:** o painel de propriedades ao lado mostra a imagem de uma textura ou foto (até 8 MB), reduzida a 128 px e guardada num cache das últimas 64 (`ThumbnailCache.cs`); escolher de novo, nesta ou em outra janela, não baixa de novo.
+- **Testes:** `InventoryScalePostgresTests` (5.000 itens no PostgreSQL real), EditMode `InventoryTreePerformanceTests` e o autoteste com uma pasta de 2.500 itens.
+
+## Fase 14 — inventário completo, parte 7: biblioteca e testes finais (10/12/2026)
+
+Relatório em [inventory-sl/COMPLETO-FASE-7.md](inventory-sl/COMPLETO-FASE-7.md); relatório final do pedido em [inventory-sl/RELATORIO-FINAL-COMPLETO.md](inventory-sl/RELATORIO-FINAL-COMPLETO.md). Migração **Phase120** (duas tabelas novas), não aplicada.
+
+- **Biblioteca pública** (`Modules/Inventory/InventoryLibrary.cs`): pastas e itens lidos por todos, só leitura. Começa vazia.
+  - Só administradores põem itens, e só os próprios assets, pelo painel em Administração → Biblioteca.
+  - «Copiar» cria um item comum da pessoa (origem `library`), que aponta para o mesmo asset, na pasta marcada ou na pasta de sistema do tipo.
+  - O arquivo pode ser baixado enquanto está na biblioteca, ou por quem tem uma cópia.
+- **Rotas:** `GET /api/v1/inventory/library`, `GET /api/v1/inventory/library/items`, `POST /api/v1/inventory/library/{entryId}/copy`, e `/api/v1/admin/library` (pastas e itens).
+- **No jogo:** «Biblioteca» no pé da árvore de "Meu inventário", com «Copiar» em cada item (`InventoryManagerWindow.Library.cs`).
+- **Testes:**
+  - `InventoryLibraryTests`: 9, em memória;
+  - `InventoryFullPostgresTests`: a biblioteca no PostgreSQL com quatro clientes copiando ao mesmo tempo, e dois clientes da mesma pessoa trabalhando juntos e depois relogando;
+  - o autoteste da Biblioteca;
+  - o mapa dos 20 testes do pedido.
+

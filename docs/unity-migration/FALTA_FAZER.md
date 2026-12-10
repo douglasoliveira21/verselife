@@ -593,3 +593,79 @@ Detalhes em [`docs/clima/CLIMA.md`](../clima/CLIMA.md).
 - **Dentro de casas:** chove como antes, e os anéis aparecem no chão debaixo delas.
 - **Objetos e avatares:** não ficam molhados.
 
+
+## Inventário completo como o do Second Life (pedido de 9/12/2026, sem commit)
+O plano está na [auditoria 2](../inventory-sl/AUDITORIA-2.md) e tem 7 fases.
+
+**Fase 1, estrutura no servidor (feita, [relatório](../inventory-sl/COMPLETO-FASE-1.md)):**
+- 7 pastas de sistema novas;
+- "Itens recebidos", com remetente e data;
+- dar uma pasta inteira em lote;
+- cartão de contato, material, configuração e foto como tipos de item;
+- busca por criador e os filtros "recebidos" e "usados";
+- auditoria das operações de organizar.
+
+**Verificado:** API 2.997/2.997 com PostgreSQL real, EditMode 498/500 e autoteste com GPU com 484 verificações.
+
+**Fase 2, links e aparências (feita, [relatório](../inventory-sl/COMPLETO-FASE-2.md)):**
+- links de verdade numa tabela própria, que nunca contam como ter o item;
+- aparências em "Aparências": salvar, vestir, adicionar, atualizar, renomear e apagar, ligadas aos visuais salvos;
+- aviso antes de excluir um item com links;
+- correção: restaurar e mudar de pasta usam a trava por pessoa.
+
+**Verificado na fase 2:** API 3.008/3.009 com PostgreSQL real (o teste de carga da busca passou sozinho), EditMode 502/504 e autoteste com GPU com 485 verificações.
+
+**Fase 3, tipos de roupa e camadas da pele (feita, [relatório](../inventory-sl/COMPLETO-FASE-3.md)):**
+- camiseta de baixo, roupa íntima, meias e saia como lugares novos; vestido é a parte de cima que cobre a de baixo;
+- 13 subpastas de sistema em "Roupas", cada uma só com o seu tipo;
+- tatuagem, máscara alfa e camada universal: itens do inventário, vestidos em ordem, pintados sobre a pele no corpo do jogo e nos importados, com editor.
+
+**Verificado na fase 3:** API 3.018/3.019 com PostgreSQL real (a busca de carga passou sozinha), EditMode 506/508 e autoteste com GPU com 493 verificações e fotos do corpo.
+
+**Fase 4, menus (feita, [relatório](../inventory-sl/COMPLETO-FASE-4.md)):**
+- pastas: copiar a pasta inteira, expandir e recolher tudo, ordenar por nome ou data, propriedades, dar a pasta;
+- itens: dar a alguém, anexar em um ponto, marco no mapa, textura como tatuagem, exportar imagem, ativar e desativar gesto, aplicar material, usar e gravar configuração de céu;
+- animações: tocar no mundo, uma vez ou sem parar, e quem está perto vê (protocolo 14, rota nova na API);
+- copiar e recortar vários de uma vez; aceitar ou recusar uma pasta dada inteira.
+
+**Verificado na fase 4:** API 3.028/3.030 com PostgreSQL real (as duas que falharam passaram sozinhas), EditMode 510/512 e autoteste com GPU com 494 verificações e fotos. Depois, com a animação no mundo: protocolo 33/33, ilha 103/104 (a de rede ruim com 64 jogadores falha igual no último commit), API 2.974 em memória, EditMode 510/512 e autoteste com 499 verificações e fotos. A rota nova não foi testada no PostgreSQL.
+
+**Fase 5, arrastar e janelas (feita, [relatório](../inventory-sl/COMPLETO-FASE-5.md)):**
+- soltar um item no próprio avatar veste, substitui ou anexa, como o menu;
+- soltar uma imagem num objeto muda só a face sob o cursor (com Shift, o objeto inteiro);
+- até três janelas do inventário; arrastar de uma para uma pasta da outra move, e as outras mostram a mudança na hora;
+- cada linha diz "vestido" e os direitos que faltam; o rodapé diz o estado da sincronização; propriedades ao lado da árvore.
+
+**Verificado na fase 5:** EditMode 515/517 e autoteste com GPU com 505 verificações e fotos. Só muda o jogo (nenhuma rota, migração ou mudança no protocolo), então a API e a ilha não foram testadas de novo.
+
+**Fase 6, desempenho (feita, [relatório](../inventory-sl/COMPLETO-FASE-6.md)):**
+- a árvore é uma lista virtualizada: só as linhas da tela viram elementos, reaproveitados ao rolar;
+- páginas de 100, a próxima chega sozinha no fim da lista;
+- uma mudança do servidor relê a árvore ao lado e troca de uma vez, com as páginas abertas, a rolagem e a seleção;
+- miniatura de textura e foto nas propriedades ao lado, guardada num cache.
+
+**Verificado na fase 6:** API 3.033/3.034 com PostgreSQL real (a de carga da busca passou sozinha; o teste novo com 5.000 itens passou), ilha 104/104, EditMode 522/524 e autoteste com GPU com 507 verificações e fotos (pasta de 2.500 itens com 12 elementos de linha).
+
+**Fase 7, biblioteca e testes finais (feita, [relatório](../inventory-sl/COMPLETO-FASE-7.md), [relatório final](../inventory-sl/RELATORIO-FINAL-COMPLETO.md)):**
+- biblioteca pública, só leitura, que começa vazia; o administrador a enche pelo painel com os próprios assets; «Copiar» no pé da árvore do jogo; migração Phase120;
+- os 20 testes do pedido mapeados, e novos testes no PostgreSQL com dois clientes ao mesmo tempo e o relogar.
+
+**Verificado na fase 7:**
+- API 3.044/3.045 com PostgreSQL real (a de carga da busca passou sozinha);
+- ilha 103/104 (falha a de rede ruim com 64 jogadores, já anotada);
+- EditMode 522/524;
+- autoteste com GPU com 508 verificações e fotos.
+
+**Falta:**
+- **Ver numa tela, com mouse:** soltar sobre o avatar e arrastar entre duas janelas numa sessão real.
+- **Com autorização do dono:** aplicar as migrações Phase116, Phase117, Phase118, Phase119 e Phase120, implantar a API e o painel e, **juntos**, implantar a ilha e publicar um cliente obrigatório (protocolo 14: um jogo 13 não entra numa ilha 14).
+- **A investigar (anterior a esta fase):** o teste da ilha com 64 jogadores numa rede ruim às vezes perde a mensagem de chat de 1 a 3 jogadores (falha também no commit 484fc90).
+- **Não há como fazer agora:** editar textura (o jogo não tem editor de imagens).
+- **Ver numa tela, com mouse:** as camadas com uma imagem de verdade feita no molde do corpo, e dois jogadores vendo as camadas um do outro.
+- **A investigar:** no modo com fotos do mundo, o autoteste parou no botão direito sobre o próprio avatar (a rodada normal passa).
+- **Ver numa tela, com mouse:** links e aparências numa sessão real.
+- **Ver numa tela:** as pastas novas.
+- **Ver numa tela, com mouse, e com duas pessoas:** os menus novos, dar e aceitar uma pasta.
+- **Ver numa tela, com mouse:** rolar uma pasta de milhares de itens numa sessão real e a miniatura de uma textura de verdade.
+- **Ver numa tela, com mouse:** a Biblioteca numa sessão real; depois de implantar, encher a biblioteca pelo painel (começa vazia).
+- **Não feito:** arrastar da Biblioteca para uma pasta (copia-se com «Copiar» ou duplo clique).
