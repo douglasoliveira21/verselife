@@ -11,11 +11,12 @@ import { users, user, groups, group } from "./admin/people.js";
 import { logs, adminIslands, moderation } from "./admin/records.js";
 import { economy } from "./admin/economy.js";
 import { release } from "./admin/release.js";
+import { library } from "./admin/library.js";
 
 const ACCOUNT = [["inicio", "Início", "home", home], ["perfil", "Perfil", "user", profile], ["seguranca", "Segurança", "lock", security], ["carteira", "Carteira", "coin", wallet],
   ["ilhas", "Ilhas e terrenos", "island", islands], ["social", "Social", "people", social], ["inventario", "Inventário", "bag", inventory], ["baixar", "Baixar o jogo", "download", download]];
 const ADMIN = [["admin", "Painel", "chart", dashboard], ["admin/usuarios", "Usuários", "people", users], ["admin/grupos", "Grupos", "people", groups], ["admin/ilhas", "Ilhas", "island", adminIslands],
-  ["admin/moderacao", "Moderação", "flag", moderation], ["admin/economia", "Economia", "coin", economy], ["admin/logs", "Registros", "list", logs], ["admin/versao", "Versão do jogo", "box", release]];
+  ["admin/moderacao", "Moderação", "flag", moderation], ["admin/economia", "Economia", "coin", economy], ["admin/biblioteca", "Biblioteca", "bag", library], ["admin/logs", "Registros", "list", logs], ["admin/versao", "Versão do jogo", "box", release]];
 const DETAIL = { "admin/usuarios": user, "admin/grupos": group };
 
 const root = document.getElementById("app");
