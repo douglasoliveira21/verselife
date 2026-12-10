@@ -45,7 +45,9 @@ public sealed partial class IslandServer : IDisposable
         public readonly Queue<DateTimeOffset> ChatTimes = new();
         public DateTimeOffset? LastGesture, LastHeadLook;
         public readonly Queue<DateTimeOffset> TerrainTimes = new(), BuildTimes = new();
-        public DateTimeOffset? LastPushLog, LastTeleport, LastAppearance, LastAttachmentLive;
+        public DateTimeOffset? LastPushLog, LastTeleport, LastAppearance, LastAttachmentLive, LastPlayed;
+        /// <summary>The animation of the inventory this player plays over and over (protocol 14), told to whoever arrives later; null when none.</summary>
+        public AnimationPlayedMessage? Looping;
         public bool LateAppearance;
         public int Failures;
         public string? WornJson; public HashSet<Guid> WornIds = new();
@@ -324,6 +326,7 @@ public sealed partial class IslandServer : IDisposable
             case AttachmentLiveMessage live: OnAttachmentLive(player, live); break;
             case SubmitVoiceMessage voice: OnVoice(player, voice); break;
             case GestureMessage gesture: OnGesture(player, gesture.GestureId); break;
+            case PlayAnimationMessage play: OnPlayAnimation(player, play); break;
             case HeadLookMessage look: OnHeadLook(player, look.Pitch); break;
             case SitOnObjectMessage sit: OnSitOnObject(player, sit.ObjectId); break;
             case RequestTerrainMessage: OnRequestTerrain(player); break;
@@ -381,7 +384,7 @@ public sealed partial class IslandServer : IDisposable
         player.CanEditTerrain = admission.CanEditTerrain;
         player.Admitting = false; player.Authenticated = true;
         player.UserId = admission.UserId; player.AvatarId = admission.AvatarId; player.SessionId = admission.SessionId;
-        player.DisplayName = admission.DisplayName; player.AppearanceJson = admission.AppearanceJson;
+        player.DisplayName = admission.DisplayName; player.AppearanceJson = admission.AppearanceJson; player.Looping = null;   // a game that connects again starts with nothing played
         _scripting?.HudsMayHaveChanged(player.AvatarId, player.UserId);   // the scripts of the HUDs they wear start at the next sync
         _wire.MarkAuthenticated(player.PeerId);
         Interlocked.Increment(ref _playerCount);
@@ -389,6 +392,7 @@ public sealed partial class IslandServer : IDisposable
         {
             SendSpawn(player.PeerId, existing);
             SendSpawn(existing.PeerId, player);
+            if (existing.Looping is { } looping) _wire.Send(player.PeerId, looping);   // someone already dancing is seen dancing
         }
         SendSpawn(player.PeerId, player);
         _wire.Send(player.PeerId, new AuthResultMessage(true, "ok", _serverTick));

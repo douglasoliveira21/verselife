@@ -30,6 +30,8 @@ public sealed record SubmitVehicleInputMessage(float Throttle, float Steer, bool
 public sealed record HeadLookMessage(float Pitch) : IWireMessage;
 public sealed record SubmitVoiceMessage(uint Sequence, byte[] Data) : IWireMessage;
 public sealed record SitOnObjectMessage(string ObjectId) : IWireMessage;
+/// <summary>Protocol 14: play an animation of the inventory on one's own avatar for everyone nearby (empty ItemId = stop).</summary>
+public sealed record PlayAnimationMessage(string ItemId, string Clip, bool Loop) : IWireMessage;
 
 // ---- servidor → cliente ----------------------------------------------------------------------------------------------------------------
 
@@ -56,3 +58,5 @@ public sealed record VehicleSnapshotsMessage(byte[] Payload) : IWireMessage;
 public sealed record HeadLookChangedMessage(int PeerId, float Pitch) : IWireMessage;
 public sealed record ReceiveVoiceMessage(int SpeakerPeer, uint Sequence, byte[] Data) : IWireMessage;
 public sealed record SeatRejectedMessage(string Code) : IWireMessage;
+/// <summary>Protocol 14: someone nearby plays (or stops, empty ItemId) an animation of their inventory; the file comes from the platform by AvatarId and ItemId.</summary>
+public sealed record AnimationPlayedMessage(int PeerId, string ItemId, string Clip, bool Loop) : IWireMessage;

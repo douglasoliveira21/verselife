@@ -89,7 +89,7 @@ public sealed class AbuseTests
         }
         string Cut(string text, int max) => text.Length > max ? text.Substring(0, max) : text;
         byte[] Bytes(int max) { var data = new byte[r.Next(0, max)]; r.NextBytes(data); return data; }
-        return r.Next(21) switch
+        return r.Next(22) switch
         {
             0 => new SendChatMessage(Cut(Word(), 200)),
             1 => new SetFlightMessage(r.Next(2) == 0),
@@ -111,6 +111,7 @@ public sealed class AbuseTests
             17 => new SubmitInputMessage((uint)r.Next(), F(), F(), (byte)r.Next(256)),
             18 => new SubmitVehicleInputMessage(F(), F(), r.Next(2) == 0),
             19 => new HeadLookMessage(F()),
+            20 => new PlayAnimationMessage(r.Next(3) == 0 ? Guid.NewGuid().ToString() : Cut(Word(), 60), Cut(Word(), 60), r.Next(2) == 0),
             _ => new SubmitVoiceMessage((uint)r.Next(), Bytes(400)),
         };
     }

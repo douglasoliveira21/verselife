@@ -5,10 +5,10 @@ public static class WireProtocol
 {
     /// <summary>
     /// Versão do protocolo de jogo, enviada em <see cref="AuthenticateMessage"/> e conferida pelo servidor (como no protocolo 11 do Godot).
-    /// 12 = primeiro protocolo LifeVerse Wire. 13 = agachar (as teclas passam a 16 bits), a direção do corpo na entrada, a postura de cada pessoa nos snapshots e sentar em objetos (SitOnObject / SeatRejected).
+    /// 12 = primeiro protocolo LifeVerse Wire. 13 = agachar (as teclas passam a 16 bits), a direção do corpo na entrada, a postura de cada pessoa nos snapshots e sentar em objetos (SitOnObject / SeatRejected). 14 = tocar uma animação do inventário no mundo (PlayAnimation / AnimationPlayed).
     /// Jogo e servidor de ilha precisam ser da mesma versão: o outro lado é recusado com a versão que o servidor exige. A API emite o ticket com a versão da ilha (NetworkProtocol.Version), que não mudou.
     /// </summary>
-    public const int Version = 13;
+    public const int Version = 14;
 
     /// <summary>Chave de conexão do LiteNetLib. Só muda se o formato de quadro mudar; a versão do jogo é conferida depois, em Authenticate, para o cliente poder mostrar "o servidor exige o protocolo N".</summary>
     public const string ConnectionKey = "LifeVerse.Wire";
@@ -26,6 +26,8 @@ public static class WireProtocol
 /// <summary>Limites de tamanho dos campos. Os de rede iguais ao protocolo 11 são conferidos por teste contra NetworkProtocol.</summary>
 public static class WireLimits
 {
+    /// <summary>The name of a clip inside an animation file (= PlayedAnimation.MaxClipName, times 4 bytes of UTF-8).</summary>
+    public const int ClipName = 256;
     public const int Token = 4096, Id = 64, Code = 64, DisplayName = 128, VehicleName = 128, VehicleType = 32;
     /// <summary>MaxChatCharacters (256) vezes 4 bytes de UTF-8, com folga.</summary>
     public const int Chat = 1024;

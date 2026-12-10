@@ -116,8 +116,8 @@ public sealed class SeatAndPostureTests
         using var island = new IslandHarness(); await island.StartAsync();
         var admission = island.Api.Issue("Antiga");
         var old = island.Connect(); await island.PumpAsync(() => old.Wire.IsConnected);
-        old.Wire.Send(new AuthenticateMessage(island.Api.TokenOf(admission), 12));
+        old.Wire.Send(new AuthenticateMessage(island.Api.TokenOf(admission), 13));   // since protocol 14 (animations of the inventory played in the world) a game of 13 is the old one
         Assert.True(await island.PumpAsync(() => old.All<ProtocolRejectedMessage>().Count > 0));
-        Assert.Equal(13, old.Last<ProtocolRejectedMessage>()!.ServerVersion);
+        Assert.Equal(14, old.Last<ProtocolRejectedMessage>()!.ServerVersion);
     }
 }

@@ -1,12 +1,12 @@
-# LifeVerse Wire — protocolo 13
+# LifeVerse Wire — protocolo 14
 
 Especificação do protocolo de rede do cliente e do servidor de ilha em Unity (decisão D3). Código: `unity/UnityWire` (`LifeVerse.Wire`, alvos `netstandard2.1` e `net8.0`). Testes: `tests/LifeVerse.Wire.Tests` (testes xUnit, entre eles o limite de envio e um fuzz por mutação que `LIFEVERSE_FUZZ_SECONDS` alonga) e, dentro da Unity, `WireTests` e a autoverificação do player.
 
-**Não é compatível com o protocolo 11 do Godot** (`SceneMultiplayer`) nem com o 12. O 12 trazia as 44 mensagens dos 44 RPCs do Godot. **Versão 13 (29/11/2026):** as teclas passam a 16 bits (o nono é agachar), a entrada leva a direção do corpo, o snapshot de cada pessoa ganha um byte de postura (`SnapshotCodec`: 24 bytes por pessoa) e há duas mensagens novas (`SitOnObject`, `SeatRejected`). Os payloads de `VehicleSnapshots` e de voz não mudaram. Jogo e servidor de ilha precisam ser publicados juntos; a API não muda (o número que ela grava no bilhete, `NetworkProtocol.Version`, continua 11).
+**Não é compatível com o protocolo 11 do Godot** (`SceneMultiplayer`) nem com o 12. O 12 trazia as 44 mensagens dos 44 RPCs do Godot. **Versão 13 (29/11/2026):** as teclas passam a 16 bits (o nono é agachar), a entrada leva a direção do corpo, o snapshot de cada pessoa ganha um byte de postura (`SnapshotCodec`: 24 bytes por pessoa) e há duas mensagens novas (`SitOnObject`, `SeatRejected`). Os payloads de `VehicleSnapshots` e de voz não mudaram. Jogo e servidor de ilha precisam ser publicados juntos; a API não muda (o número que ela grava no bilhete, `NetworkProtocol.Version`, continua 11). **Versão 14 (9/12/2026):** tocar uma animação do inventário no mundo, com duas mensagens novas (`PlayAnimation`, `AnimationPlayed`); nada mais mudou. Jogo e ilha de novo precisam ser publicados juntos. A API ganha uma rota nova (`GET /api/v1/avatars/{avatar}/played/{item}/file`), mas o bilhete não muda.
 
 ## Transporte
 - **Biblioteca:** LiteNetLib 2.1.5 (MIT, C# puro). O ENet-CSharp foi descartado no spike S2: exige um binário nativo por plataforma e não há compilador C++ nesta máquina. O LiteNetLib traz canais, entrega confiável ordenada, não confiável sequenciada e fragmentação.
-- **Chave de conexão:** `"LifeVerse.Wire"`. Muda só se o formato de quadro mudar. A versão do jogo (13) é conferida depois, em `Authenticate`, para o cliente poder mostrar "o servidor exige o protocolo N" (`ProtocolRejected`), como no protocolo 11.
+- **Chave de conexão:** `"LifeVerse.Wire"`. Muda só se o formato de quadro mudar. A versão do jogo (14) é conferida depois, em `Authenticate`, para o cliente poder mostrar "o servidor exige o protocolo N" (`ProtocolRejected`), como no protocolo 11.
 - **Canais** (3, iguais aos do protocolo 11): 0 = confiável; 1 = entradas do cliente; 2 = estado do servidor.
 - **Entrega:** `Reliable` = confiável ordenada. `Sequenced` = não confiável que descarta o que chega fora de ordem (o "não confiável ordenado" do protocolo 11). `Unreliable` = sem garantia (voz e snapshots).
 
@@ -68,6 +68,7 @@ Canal e entrega entre parênteses; "Rel" = confiável (canal 0).
 | 0x15 | HeadLook | float pitch | canal 1, Sequenced |
 | 0x16 | SubmitVoice | uint sequence, byte[] data | canal 1, Unreliable |
 | 0x17 | SitOnObject | string objectId | Rel |
+| 0x18 | PlayAnimation | string itemId (vazio = parar), string clip (até 64 caracteres), bool loop | Rel |
 
 ### Servidor → cliente
 | Id | Mensagem | Campos | Rota |
@@ -93,6 +94,7 @@ Canal e entrega entre parênteses; "Rel" = confiável (canal 0).
 | 0x95 | HeadLookChanged | int peerId, float pitch | canal 2, Sequenced |
 | 0x96 | ReceiveVoice | int speakerPeer, uint sequence, byte[] data | canal 2, Unreliable |
 | 0x97 | SeatRejected | string code (`occupied`, `too_far`, `not_found`, `not_possible`) | Rel |
+| 0x98 | AnimationPlayed | int peerId, string itemId (vazio = parou), string clip, bool loop. A ilha confere o texto e o ritmo (uma a cada 400 ms), repassa a todos e guarda a que repete para quem chegar depois; o arquivo vem da plataforma, só se o item for animação de quem toca | Rel |
 
 **Postura no snapshot** (`NetworkPosture`): 0 de pé, 1 agachado, 2 sentado no chão, 3 sentado num objeto, 4 ao volante. É o estado do corpo, separado do estado da física (`NetworkMotionState`) e das teclas (`InputFlags`). A direção do snapshot é para onde o corpo olha.
 
@@ -101,7 +103,7 @@ Canal e entrega entre parênteses; "Rel" = confiável (canal 0).
 **Diferença de tipo em relação aos RPCs do Godot** (o valor sempre coube no tipo menor): `sequence` e `serverTick` são `uint` (eram `long`).
 
 ## Admissão e regras do servidor
-1. O cliente conecta (chave `LifeVerse.Wire`) e envia `Authenticate(ticket, 13)` como **primeira** mensagem.
+1. O cliente conecta (chave `LifeVerse.Wire`) e envia `Authenticate(ticket, 14)` como **primeira** mensagem.
 2. A aplicação confere o ticket e a versão. Aceitando: `MarkAuthenticated(peerId)` e `AuthResult(true, …)`. Versão diferente: `ProtocolRejected(versão do servidor)` e desconexão.
 3. O `WireServer` desconecta, por padrão: quem envia qualquer coisa que não seja `Authenticate` antes de autenticar (`not_authenticated`); quem não se autentica em 10 s (`auth_timeout`); e quem envia um quadro vazio, de tipo desconhecido, de direção errada, malformado ou com bytes sobrando.
 4. O servidor recusa novas conexões acima do limite de jogadores.

@@ -83,4 +83,22 @@ public sealed partial class IslandServer
         foreach (var target in _players.Values.Where(x => x.Authenticated && x.PeerId != player.PeerId))
             _wire.Send(target.PeerId, new AttachmentLiveChangedMessage(player.PeerId, message.Id, message.Values));
     }
+
+    /// <summary>
+    /// An animation of the inventory played on the player's avatar (protocol 14): the words and the pace are checked and it goes to everyone else on the island.
+    /// The island sends no file: each game fetches it from the platform, which gives it only when the item is the player's, so a made-up id shows nothing.
+    /// One played over and over is kept for whoever arrives later; a stop (empty item) or one played once clears it.
+    /// </summary>
+    private void OnPlayAnimation(Player player, PlayAnimationMessage message)
+    {
+        var now = DateTimeOffset.UtcNow; var stop = PlayedAnimation.IsStop(message.ItemId);
+        if (!stop && !PlayedAnimation.MayRelay(player.LastPlayed, now)) return;
+        if (!PlayedAnimation.IsValid(message.ItemId, message.Clip)) { _log.Write("animation_refused", new { player.PeerId }); return; }
+        if (stop && player.Looping is null && player.LastPlayed is null) return;   // nothing was playing
+        player.LastPlayed = stop ? null : now;
+        var played = new AnimationPlayedMessage(player.PeerId, stop ? "" : message.ItemId, stop ? "" : message.Clip, !stop && message.Loop);
+        player.Looping = played.Loop ? played : null;
+        foreach (var target in _players.Values.Where(x => x.Authenticated && x.PeerId != player.PeerId))
+            _wire.Send(target.PeerId, played);
+    }
 }

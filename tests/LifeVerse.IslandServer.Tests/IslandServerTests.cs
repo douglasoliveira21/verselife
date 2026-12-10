@@ -60,7 +60,7 @@ public class IslandServerTests(Xunit.Abstractions.ITestOutputHelper output)
         var health = await island.HealthAsync();
         Assert.StartsWith("HTTP/1.1 200 OK", health);
         Assert.Contains("\"status\":\"healthy\"", health);
-        Assert.Contains("\"wire\":13", health);
+        Assert.Contains("\"wire\":14", health);
         Assert.Contains("server_started", island.Logs.ToString());
     }
 
@@ -245,6 +245,34 @@ public class IslandServerTests(Xunit.Abstractions.ITestOutputHelper output)
         Assert.True(await island.PumpAsync(() => b.All<GestureChangedMessage>().Count > 0));
         Assert.Equal(a.PeerId, b.Last<GestureChangedMessage>()!.PeerId);
         Assert.True(await island.PumpAsync(() => a.Snapshot(a.PeerId) is { Motion: NetworkMotionState.Fly })); // voar é estado do servidor
+    }
+
+    [Fact]
+    public async Task AnAnimationOfTheInventoryIsSeenByOthers_ALoopIsToldToNewcomers_AndAStopClearsIt()
+    {
+        using var island = new IslandHarness();
+        await island.StartAsync();
+        var a = await island.JoinAsync("Ana"); var b = await island.JoinAsync("Beto", 3, 0);
+        var item = Guid.NewGuid().ToString();
+        a.Wire.Send(new PlayAnimationMessage(item, "Dança", true));
+        Assert.True(await island.PumpAsync(() => b.All<AnimationPlayedMessage>().Count == 1));
+        Assert.Equal(new AnimationPlayedMessage(a.PeerId, item, "Dança", true), b.Last<AnimationPlayedMessage>());
+        Assert.Empty(a.All<AnimationPlayedMessage>());   // the one who plays already sees it
+
+        var c = await island.JoinAsync("Cris");   // arrives while Ana dances: sees her dancing
+        Assert.True(await island.PumpAsync(() => c.All<AnimationPlayedMessage>().Any(m => m.PeerId == a.PeerId && m.ItemId == item && m.Loop)));
+
+        await Task.Delay(450); a.Wire.Send(new PlayAnimationMessage("", "", false));
+        Assert.True(await island.PumpAsync(() => b.All<AnimationPlayedMessage>().Count == 2));
+        Assert.Equal("", b.Last<AnimationPlayedMessage>()!.ItemId);
+        var d = await island.JoinAsync("Davi");   // after the stop nobody is told about a dance
+        await island.PumpForAsync(300); Assert.DoesNotContain(d.All<AnimationPlayedMessage>(), m => m.PeerId == a.PeerId);
+
+        a.Wire.Send(new PlayAnimationMessage("não-é-um-item", "Dança", true)); a.Wire.Send(new PlayAnimationMessage(Guid.NewGuid().ToString(), "Uma" + (char)10 + "linha", false));
+        await island.PumpForAsync(500); Assert.Equal(2, b.All<AnimationPlayedMessage>().Count);   // made-up words are not passed on
+        await Task.Delay(450); a.Wire.Send(new PlayAnimationMessage(item, "Aceno", false)); a.Wire.Send(new PlayAnimationMessage(item, "Aceno", false));
+        await island.PumpForAsync(500); Assert.Equal(3, b.All<AnimationPlayedMessage>().Count);   // the second, right after, is too soon
+        Assert.False(b.Last<AnimationPlayedMessage>()!.Loop);
     }
 
     [Fact]

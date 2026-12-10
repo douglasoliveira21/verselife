@@ -80,6 +80,8 @@ public static class WireCodec
 
         Define<SitOnObjectMessage>(0x17, C2S, 0, Rel, (w, m) => w.String(m.ObjectId),
             (ref WireReader r) => new SitOnObjectMessage(r.String(WireLimits.Id)));
+        Define<PlayAnimationMessage>(0x18, C2S, 0, Rel, (w, m) => { w.String(m.ItemId); w.String(m.Clip); w.Bool(m.Loop); },
+            (ref WireReader r) => { var item = r.String(WireLimits.Id); var clip = r.String(WireLimits.ClipName); var loop = r.Bool(); return new PlayAnimationMessage(item, clip, loop); });
 
         // ---- servidor → cliente -------------------------------------------------------------------------------------------------------
         // Os snapshots vão sem ordem garantida: um snapshot grande são vários pacotes do mesmo tick, e a entrega "sequenced" jogaria fora o que chegasse depois do irmão.
@@ -130,6 +132,8 @@ public static class WireCodec
             (ref WireReader r) => { var speaker = r.Int(); var sequence = r.UInt(); var data = r.Bytes(WireLimits.Voice); return new ReceiveVoiceMessage(speaker, sequence, data); });
         Define<SeatRejectedMessage>(0x97, S2C, 0, Rel, (w, m) => w.String(m.Code),
             (ref WireReader r) => new SeatRejectedMessage(r.String(WireLimits.Code)));
+        Define<AnimationPlayedMessage>(0x98, S2C, 0, Rel, (w, m) => { w.Int(m.PeerId); w.String(m.ItemId); w.String(m.Clip); w.Bool(m.Loop); },
+            (ref WireReader r) => { var peer = r.Int(); var item = r.String(WireLimits.Id); var clip = r.String(WireLimits.ClipName); var loop = r.Bool(); return new AnimationPlayedMessage(peer, item, clip, loop); });
     }
 
     /// <summary>O canal e o modo de entrega da mensagem.</summary>
