@@ -27,7 +27,7 @@ O script gera `artifacts/LifeVerseServer-linux.tar.gz` e mostra o SHA-256. Suba 
 Um serviço (App) para as ilhas:
 
 - **Fonte:** este repositório, Dockerfile `island-supervisor/Dockerfile.unity`. **Antes de criar ou atualizar, publique o pacote** (seção 2): sem ele a construção falha.
-- **Argumentos de build:** `SERVER_URL` (o endereço do `.tar.gz`) e `SERVER_SHA256` (o hash que o script mostrou). Se o hash não bater, o build para.
+- **Argumentos de build:** `SERVER_URL` (o endereço do `.tar.gz`) e `SERVER_SHA256` (o hash que o script mostrou). Se o hash não bater, o build para. No Easypanel não existe um campo separado para eles: são as linhas `SERVER_URL=...` e `SERVER_SHA256=...` da aba **Environment** do serviço, que o Easypanel passa também à construção. Depois de salvar, clique em **Deploy** para reconstruir a imagem. O servidor de ilha entra na imagem só nessa construção, então Stop/Start ou Restart sozinhos mantêm o servidor antigo.
 - **Variáveis de ambiente:**
   - `LIFEVERSE_API_URL=https://app.lifeverse.euporiagames.com`;
   - `LIFEVERSE_SERVICE_KEY`: a chave de serviço da API (`IslandServer:SharedKey`);
