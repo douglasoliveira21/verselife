@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Text.Json;
 using UnityEngine.UIElements;
@@ -96,6 +96,7 @@ namespace LifeVerse.Unity.UI
                 {
                     if (child is TreeNode part) { stack.Push(part); continue; }
                     var line = (TreeLine)child; if (!line.IsRow) continue;
+                    if (Kinds.TryGetValue(line.Id, out var owner) && owner != line.Kind) continue;   // the same id shown elsewhere as something else (a worn layer is also an item in its folder): that one stays
                     gone.Add(line.Id); Kinds.Remove(line.Id); Data.Remove(line.Id); Toggles.Remove(line.Id); Nodes.Remove(line.Id);
                 }
             return gone;

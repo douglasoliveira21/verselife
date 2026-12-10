@@ -186,9 +186,10 @@ namespace LifeVerse.Unity.UI
             row.Arrow = UiKit.Button("", () => row.Line?.Toggle?.Invoke(), "lv-btn-flat"); row.Arrow.AddToClassList("lv-nav-icon"); row.Arrow.tooltip = "Abrir ou fechar a pasta"; row.Caret = new Icon("caret-right", 12); row.Arrow.Add(row.Caret); row.Add(row.Arrow);
             row.Gap = new VisualElement(); row.Gap.style.width = 26; row.Gap.style.flexShrink = 0; row.Add(row.Gap);   // as wide as the arrow of a folder (24 + 2), so names line up
             row.Picture = new Icon("folder", 17); row.Picture.style.marginRight = 8; row.Picture.style.flexShrink = 0; row.Add(row.Picture);
-            row.Text = UiKit.Text("", "lv-small"); row.Text.style.marginRight = 8; row.Text.style.flexShrink = 1; row.Add(row.Text);
-            row.Note = UiKit.Text("", "lv-small", "lv-muted"); row.Note.style.flexShrink = 0; row.Add(row.Note);
-            row.Extras = new VisualElement(); row.Extras.style.flexDirection = FlexDirection.Row; row.Extras.style.alignItems = Align.Center; row.Add(row.Extras);
+            row.Text = UiKit.Text("", "lv-small"); row.Text.style.marginRight = 8; row.Text.style.flexShrink = 1; row.Text.style.minWidth = 0; row.Text.style.overflow = Overflow.Hidden; row.Text.style.whiteSpace = WhiteSpace.NoWrap; row.Text.style.textOverflow = TextOverflow.Ellipsis; row.Add(row.Text);   // a long name ends in "…", never on two lines
+            row.Note = UiKit.Text("", "lv-small", "lv-muted"); row.Note.style.flexShrink = 0; row.Note.style.whiteSpace = WhiteSpace.NoWrap; row.Add(row.Note);
+            row.Extras = new VisualElement(); row.Extras.style.flexDirection = FlexDirection.Row; row.Extras.style.alignItems = Align.Center; row.Extras.style.flexShrink = 0; row.Add(row.Extras);   // the buttons of a row (Restaurar, Tirar, Copiar) keep their size
+            row.RegisterCallback<GeometryChangedEvent>(_ => FitNote(row));
             row.Holder = new VisualElement(); row.Holder.style.flexGrow = 1; row.Holder.style.flexDirection = FlexDirection.Row; row.Holder.style.alignItems = Align.Center; row.Add(row.Holder);
             row.RegisterCallback<PointerDownEvent>(e =>
             {
@@ -199,6 +200,23 @@ namespace LifeVerse.Unity.UI
             });
             TreeDrag(row);
             return row;
+        }
+
+        /// <summary>When a row is too narrow (the properties open beside it, the buttons of the bin), the words beside the name go away whole instead of breaking; they come back when there is room.</summary>
+        private static void FitNote(LineElement row)
+        {
+            if (row.Line == null || !row.Line.IsRow || row.Line.Meta.Length == 0) return;
+            var used = 4f;
+            foreach (var child in row.Children())
+            {
+                if (child == row.Note || child == row.Holder || child.resolvedStyle.display != DisplayStyle.Flex) continue;
+                if (child == row.Extras) { foreach (var part in row.Extras.Children()) if (part.resolvedStyle.flexGrow <= 0f) used += part.layout.width + part.resolvedStyle.marginLeft + part.resolvedStyle.marginRight; continue; }   // the buttons, not the space that pushes them right
+                used += child.layout.width + child.resolvedStyle.marginLeft + child.resolvedStyle.marginRight;
+            }
+            var note = row.Note.MeasureTextSize(row.Note.text, 0, VisualElement.MeasureMode.Undefined, 0, VisualElement.MeasureMode.Undefined).x;
+            var room = row.layout.width - used - (row.Text.MeasureTextSize(row.Text.text, 0, VisualElement.MeasureMode.Undefined, 0, VisualElement.MeasureMode.Undefined).x - row.Text.layout.width);   // the name gets its whole width first
+            var show = note + 2f <= room; var now = row.Note.style.display != DisplayStyle.None;
+            if (show != now) row.Note.style.display = show ? DisplayStyle.Flex : DisplayStyle.None;
         }
 
         private void BindLine(VisualElement element, int index)
@@ -216,14 +234,14 @@ namespace LifeVerse.Unity.UI
                 if (!line.Seen) { line.Seen = true; var seen = line.WhenSeen; if (seen != null) _tree.schedule.Execute(seen); }
                 return;
             }
-            row.name = "r-" + line.Id; row.userData = line.DropTag; row.tooltip = line.Tooltip; row.style.paddingLeft = 4 + line.Depth * 16;
+            row.name = (line.Kind == "worn" ? "w-" : "r-") + line.Id; row.userData = line.DropTag; row.tooltip = line.Tooltip; row.style.paddingLeft = 4 + line.Depth * 16;
             row.Caret.Name = line.IsOpen != null && line.IsOpen() ? "caret-down" : "caret-right";
             row.Picture.Name = line.IconNow?.Invoke() ?? line.Icon;
             if (row.Tint != line.IconClass) { if (row.Tint.Length > 0) row.Picture.RemoveFromClassList(row.Tint); row.Tint = line.IconClass ?? ""; if (row.Tint.Length > 0) row.Picture.AddToClassList(row.Tint); }
             row.Text.text = line.Label; row.Text.EnableInClassList("lv-small", line.Kind == "item"); row.Text.EnableInClassList("lv-bold", line.Kind != "item");
             row.Note.text = line.Meta;
             if (line.Extra != null) { row.Extras.style.flexGrow = 1; line.Extra(row.Extras); }
-            row.EnableInClassList("lv-btn-selected", _picked.Contains(line.Id)); _rows[line.Id] = row; MarkWorn(line.Id, row);
+            row.EnableInClassList("lv-btn-selected", _picked.Contains(line.Id)); _rows[line.Id] = row; MarkWorn(line.Id, row); row.schedule.Execute(() => FitNote(row));
         }
 
         private void UnbindLine(VisualElement element, int index)
@@ -270,7 +288,7 @@ namespace LifeVerse.Unity.UI
         {
             var line = new TreeLine { Id = id, Depth = depth, Icon = icon, IconClass = iconClass ?? "", Label = label ?? "", Meta = meta ?? "", Kind = kind, Toggle = toggle };
             if (!into.Alive) return line;   // an answer for a drawing no longer on screen takes no place
-            into.Model.Kinds[id] = kind; if (at >= 0) into.Insert(at, line); else into.Add(line); return line;
+            if (kind == "item" || !into.Model.Kinds.TryGetValue(id, out var had) || had != "item") into.Model.Kinds[id] = kind;   /* another row with the same id (in «Roupa atual», say) never hides that it is an item in its folder */ if (at >= 0) into.Insert(at, line); else into.Add(line); return line;
         }
 
         // ---- picking ----

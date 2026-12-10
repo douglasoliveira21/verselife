@@ -129,6 +129,9 @@ namespace LifeVerse.Unity.Server
 
         private void Update() => _server?.Update(Time.deltaTime);
 
+        /// <summary>Brings a row of the tree on screen (the list only makes elements for the rows it shows) and says true, for use inside a wait.</summary>
+        private static bool ScrollTo(LifeVerse.Unity.UI.InventoryManagerWindow window, Guid row) { window.ScrollToRow(row); return true; }
+
         /// <summary>With a graphics device and -lifeverse-doc-shots FOLDER: saves what is on screen to FOLDER/name.png (for the docs).</summary>
         /// <summary>One pixel of a picture as the graphics card has it (the world's pictures keep no copy on the processor), read through a render texture.</summary>
         private static Color PixelOf(Texture2D picture, int x, int y)
@@ -2175,9 +2178,9 @@ namespace LifeVerse.Unity.Server
             {   // phase 5 of the full inventory: each row says what it is (worn now, what may not be done), the properties beside the tree, how fresh the tree is, a second window and a drag between the two, and an item let go over the own avatar
                 var p5OldLayers = stub.Routes.TryGetValue("GET " + LifeVerse.Unity.UI.InventoryManagerWindow.LayersRoute, out var p5l) ? p5l : null;
                 stub.Routes["GET " + LifeVerse.Unity.UI.InventoryManagerWindow.LayersRoute] = "{\"layers\":[{\"itemId\":\"" + i1 + "\"}]}";
-                iv.Refresh(); yield return Until(() => iv.RowIds.Contains(i1) && iv.Worn.Contains(i1) && UnityEngine.UIElements.UQueryExtensions.Q<UnityEngine.UIElements.Label>(UnityEngine.UIElements.UQueryExtensions.Q(iv, "r-" + i1), "worn-tag") != null, "a linha de um item vestido diz «vestido»", 10f, () => "linhas " + iv.RowIds.Count + " vestidos " + iv.Worn.Count + " leituras " + iv.WornReads);
+                iv.Refresh(); yield return Until(() => iv.RowIds.Contains(i1) && iv.Worn.Contains(i1) && ScrollTo(iv, i1) && UnityEngine.UIElements.UQueryExtensions.Query<UnityEngine.UIElements.VisualElement>(iv, "r-" + i1).ToList().Any(r => UnityEngine.UIElements.UQueryExtensions.Q<UnityEngine.UIElements.Label>(r, "worn-tag") != null), "a linha de um item vestido diz «vestido» (o servidor de teste lista o mesmo item também na lixeira)", 10f, () => iv.DescribeRow(i1) + " linhas " + iv.RowIds.Count + " vestidos " + iv.Worn.Count + " leituras " + iv.WornReads);
                 var p5Limits = LifeVerse.Unity.UI.InventoryManagerWindow.LimitWords(7);
-                Expect(p5Limits.Length == 0 || UnityEngine.UIElements.UQueryExtensions.Query<UnityEngine.UIElements.Label>(UnityEngine.UIElements.UQueryExtensions.Q(iv, "r-" + i1)).ToList().Any(l => l.text.Contains(p5Limits)), "a linha diz o que não se pode fazer com o item: " + p5Limits);
+                Expect(p5Limits.Length == 0 || UnityEngine.UIElements.UQueryExtensions.Query<UnityEngine.UIElements.VisualElement>(iv, "r-" + i1).ToList().Any(r => UnityEngine.UIElements.UQueryExtensions.Query<UnityEngine.UIElements.Label>(r).ToList().Any(l => l.text.Contains(p5Limits))), "a linha diz o que não se pode fazer com o item: " + p5Limits);
                 yield return Until(() => iv.SyncText.StartsWith("Ao vivo") || iv.SyncText.StartsWith("Atualizado") || iv.SyncText.StartsWith("Sem ligação"), "o rodapé diz como está a sincronização depois de ler", 5f, () => iv.SyncText); _checks++;
                 iv.SetSidePanel(true); yield return Until(() => iv.RowIds.Contains(i1) && UnityEngine.UIElements.UQueryExtensions.Q(iv, "inventory-side") != null, "as propriedades ao lado da árvore");
                 iv.Pick(i1, false, false); Expect(iv.SideShown == i1 && UnityEngine.UIElements.UQueryExtensions.Query<UnityEngine.UIElements.Label>(UnityEngine.UIElements.UQueryExtensions.Q(iv, "inventory-side")).ToList().Any(l => l.text == "vestido agora"), "escolher um item mostra as propriedades dele ao lado, sem outra janela");

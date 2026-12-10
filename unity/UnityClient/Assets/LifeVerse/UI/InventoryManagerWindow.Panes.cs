@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
@@ -70,16 +70,24 @@ namespace LifeVerse.Unity.UI
         private void LoadWorn()
         {
             var found = new HashSet<Guid>(); var answers = 0;
-            void Done() { if (++answers < 2) return; _worn.Clear(); _worn.UnionWith(found); WornReads++; foreach (var pair in _rows) MarkWorn(pair.Key, pair.Value); }
+            void Done() { if (++answers < 2) return; _worn.Clear(); _worn.UnionWith(found); WornReads++; _tree?.Query<LineElement>().ForEach(r => { if (r.Line != null && r.Line.IsRow) MarkWorn(r.Line.Id, r); });   /* every row on screen, also when two rows show the same id */ }
             this.Then(_c.Api.ApiAsync("GET", AttachmentsWindow.Route), r => { if (r.Status == 200) foreach (var a in AttachmentData.ParseList(r.Body, out _)) if (a.Equipped && a.InventoryItemId != Guid.Empty) found.Add(a.InventoryItemId); Done(); });
             this.Then(_c.Api.ApiAsync("GET", LayersRoute), r => { if (r.Status == 200) foreach (var l in Arr(Json.One(r.Body).Element, "layers")) if (G(l, "itemId") != Guid.Empty) found.Add(G(l, "itemId")); Done(); });
+        }
+
+        /// <summary>What the window knows of a row (for the checks when one fails): its kind, whether it is worn, and each element on screen showing it.</summary>
+        public string DescribeRow(Guid id)
+        {
+            var shown = _tree == null ? new List<string>() : _tree.Query<LineElement>().ToList().Where(r => r.Line != null && r.Line.Id == id).Select(r => r.name + ":" + r.Line.Kind + (r.Q<Label>("worn-tag") != null ? "+tag" : "")).ToList();
+            var at = _flat.FindIndex(l => l.IsRow && l.Id == id);
+            return "kind=" + (_kinds.TryGetValue(id, out var k) ? k : "-") + " worn=" + _worn.Contains(id) + " index=" + at + "/" + _flat.Count + " shown=[" + string.Join(",", shown) + "]";
         }
 
         /// <summary>Puts (or takes off) the word "vestido" at the end of the row of an item.</summary>
         private void MarkWorn(Guid id, VisualElement row)
         {
             if (row == null) return;
-            var tag = row.Q<Label>("worn-tag"); var on = _kinds.TryGetValue(id, out var kind) && kind == "item" && _worn.Contains(id);
+            var tag = row.Q<Label>("worn-tag"); var kind = row is LineElement shown && shown.Line != null ? shown.Line.Kind : _kinds.TryGetValue(id, out var known) ? known : ""; var on = kind == "item" && _worn.Contains(id);   // the row's own kind: a worn layer is also listed in «Roupa atual» with the same id
             if (on && tag == null) { tag = UiKit.Text("vestido", "lv-small", "lv-chip"); tag.name = "worn-tag"; tag.tooltip = "No seu avatar agora"; tag.style.marginLeft = 6; tag.style.flexShrink = 0; row.Add(tag); }
             else if (!on) tag?.RemoveFromHierarchy();
         }

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
@@ -32,6 +32,16 @@ namespace LifeVerse.Unity.Tests.EditMode
             Assert.IsFalse(under.Alive); Assert.IsTrue(fresh.Alive); under.Add(Row(Guid.NewGuid()));   // late answer for the closed folder
             var flat = new List<TreeLine>(); model.Flatten(flat); Assert.AreEqual(1, flat.Count);
             model.Dead = true; Assert.IsFalse(fresh.Alive, "a model drawn again stops taking answers");
+        }
+
+        [Test]
+        public void ClosingRoupaAtualKeepsTheSameItemInItsFolder()
+        {
+            var model = new TreeModel(); var layer = Guid.NewGuid(); var folder = model.Root.Part(); var outfit = model.Root.Part();
+            folder.Add(Row(layer, "item")); model.Kinds[layer] = "item";   // the tattoo in its folder, and the same tattoo worn, listed in «Roupa atual»
+            outfit.Add(Row(layer, "worn"));
+            CollectionAssert.IsEmpty(model.Forget(outfit)); Assert.AreEqual("item", model.Kinds[layer], "closing «Roupa atual» does not forget the item that stays in its folder");
+            CollectionAssert.AreEqual(new[] { layer }, model.Forget(folder)); Assert.IsFalse(model.Kinds.ContainsKey(layer));
         }
 
         [Test]
