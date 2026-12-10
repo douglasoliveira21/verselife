@@ -58,7 +58,7 @@ public sealed class InventoryAndPersonMenuTests
     {
         var plain = Inv(new InventoryFacts("", 0, IsFolder: true));
         Assert.Contains(InventoryAction.Open, plain); Assert.Contains(InventoryAction.NewSubfolder, plain); Assert.Contains(InventoryAction.Cut, plain); Assert.DoesNotContain(InventoryAction.Paste, plain);
-        Assert.DoesNotContain(InventoryAction.Copy, plain); // folders are not copied (the platform has no folder copy)
+        Assert.Contains(InventoryAction.Copy, plain); // since phase 4 of the full inventory a folder is copied whole (POST /folders/{id}/copy)
         Assert.Contains(InventoryAction.Paste, Inv(new InventoryFacts("", 0, IsFolder: true, Clipboard: true)));
         Assert.Empty(Inv(new InventoryFacts("textures", ItemRights.Standard, InBin: true)));
     }

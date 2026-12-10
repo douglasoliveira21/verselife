@@ -71,7 +71,7 @@ public static class InventoryOrganizer
     /// Changes to the shape of a person's folders (create, rename, move, delete, restore) are checked against the tree as it is. Two of them at once could each look fine
     /// and together make a loop, so on PostgreSQL they take turns for the same person (an advisory lock held until the change is saved).
     /// </summary>
-    private static async Task<InventoryOutcome> LockedAsync(LifeVerseDbContext db, Guid owner, CancellationToken ct, Func<Task<InventoryOutcome>> body)
+    internal static async Task<InventoryOutcome> LockedAsync(LifeVerseDbContext db, Guid owner, CancellationToken ct, Func<Task<InventoryOutcome>> body)
     {
         try { return await LockedCoreAsync(db, owner, ct, body); }
         catch (Exception exception) when (exception is DbUpdateConcurrencyException || RaceFailures.IsRace(exception)) { db.ChangeTracker.Clear(); return InventoryOutcome.Fail("stale"); } // somebody changed one of these items at the same moment (a delivery, a deletion): nothing was applied, try again
@@ -89,7 +89,7 @@ public static class InventoryOrganizer
     public static Task<InventoryOutcome> UpdateFolderAsync(LifeVerseDbContext db, Guid owner, Guid folderId, string? name, Guid? parentId, bool toTop, DateTimeOffset now, CancellationToken ct) => LockedAsync(db, owner, ct, () => UpdateFolderCoreAsync(db, owner, folderId, name, parentId, toTop, now, ct));
     public static Task<InventoryOutcome> DeleteFolderAsync(LifeVerseDbContext db, Guid owner, Guid folderId, DateTimeOffset now, CancellationToken ct) => LockedAsync(db, owner, ct, () => DeleteFolderCoreAsync(db, owner, folderId, now, ct));
     public static Task<InventoryOutcome> RestoreFolderAsync(LifeVerseDbContext db, Guid owner, Guid folderId, DateTimeOffset now, CancellationToken ct) => LockedAsync(db, owner, ct, () => RestoreFolderCoreAsync(db, owner, folderId, now, ct));
-    public static Task<InventoryOutcome> MoveAsync(LifeVerseDbContext db, Guid owner, Guid[]? itemIds, Guid[]? folderIds, Guid? target, DateTimeOffset now, CancellationToken ct) => LockedAsync(db, owner, ct, () => MoveCoreAsync(db, owner, itemIds, folderIds, target, now, ct));
+    public static Task<InventoryOutcome> MoveAsync(LifeVerseDbContext db, Guid owner, Guid[]? itemIds, Guid[]? folderIds, Guid? target, DateTimeOffset now, CancellationToken ct, Guid[]? linkIds = null) => LockedAsync(db, owner, ct, () => MoveCoreAsync(db, owner, itemIds, folderIds, target, now, ct, linkIds));
     public static Task<InventoryOutcome> PurgeFolderAsync(LifeVerseDbContext db, Guid owner, Guid folderId, DateTimeOffset now, CancellationToken ct) => LockedAsync(db, owner, ct, () => PurgeFolderCoreAsync(db, owner, folderId, now, ct));
 
     private static bool SameName(string a, string b) => string.Equals(a, b, StringComparison.CurrentCultureIgnoreCase);
@@ -106,11 +106,13 @@ public static class InventoryOrganizer
         if (FolderRules.CleanName(name) is not { } clean) return InventoryOutcome.Fail("invalid_name");
         var live = await LiveFoldersAsync(db, owner, ct);
         if (parentId is { } parent && live.All(f => f.Id != parent)) return InventoryOutcome.Fail("not_found");
+        if (parentId is { } typed && live.First(f => f.Id == typed).SystemType?.StartsWith(SystemFolders.ClothingPrefix, StringComparison.Ordinal) == true) return InventoryOutcome.Fail("wrong_clothing_type");
         if (live.Count >= FolderRules.MaxFolders) return InventoryOutcome.Fail("folder_limit");
         if (parentId is not null && FolderRules.DepthOf(live.ToDictionary(f => f.Id, f => f.ParentId), parentId) + 1 > FolderRules.MaxDepth) return InventoryOutcome.Fail("too_deep");
         if (live.Any(f => f.ParentId == parentId && SameName(f.Name, clean))) return InventoryOutcome.Fail("name_taken");
         var folder = new InventoryFolder { Id = Guid.NewGuid(), OwnerUserId = owner, ParentId = parentId, Name = clean, CreatedAt = now, UpdatedAt = now };
-        db.InventoryFolders.Add(folder); await db.SaveChangesAsync(ct); return InventoryOutcome.Done(folder);
+        db.InventoryFolders.Add(folder); ItemRightsService.Audit(db, owner, "folder_create", "ok", null, null, owner, null, $"folder {folder.Id} \"{clean}\"", now);
+        await db.SaveChangesAsync(ct); return InventoryOutcome.Done(folder);
     }
 
     /// <summary>Renames a folder and/or moves it under another (or to the top with <paramref name="toTop"/>). A folder cannot go into itself or into what is inside it, and the tree stays within its depth.</summary>
@@ -123,7 +125,15 @@ public static class InventoryOrganizer
         if (destination is { } d && live.All(f => f.Id != d)) return InventoryOutcome.Fail("not_found");
         if (destination != folder.ParentId && FolderRules.CheckMove(NodesOf(live), folderId, destination) is { } problem) return InventoryOutcome.Fail(problem);
         if (live.Any(f => f.Id != folderId && f.ParentId == destination && SameName(f.Name, cleanName))) return InventoryOutcome.Fail("name_taken");
-        folder.Name = cleanName; folder.ParentId = destination; folder.UpdatedAt = now; await db.SaveChangesAsync(ct); return InventoryOutcome.Done(folder);
+        ItemRightsService.Audit(db, owner, "folder_update", "ok", null, null, owner, null, $"folder {folder.Id}: \"{folder.Name}\" in {folder.ParentId?.ToString() ?? "top"} -> \"{cleanName}\" in {destination?.ToString() ?? "top"}", now);
+        if (folder.LookId is { } lookId && await db.AvatarLooks.FirstOrDefaultAsync(l => l.Id == lookId, ct) is { } look) // an outfit and its look keep one name
+        {
+            var lookName = cleanName.Length > 40 ? cleanName[..40] : cleanName;
+            if (await db.AvatarLooks.AnyAsync(l => l.AvatarId == look.AvatarId && l.Id != look.Id && l.Name.ToLower() == lookName.ToLower(), ct)) return InventoryOutcome.Fail("name_taken");
+            look.Name = lookName; look.UpdatedAt = now;
+        }
+        folder.Name = cleanName; folder.ParentId = destination; folder.UpdatedAt = now;
+        await db.SaveChangesAsync(ct); return InventoryOutcome.Done(folder);
     }
 
     /// <summary>
@@ -142,6 +152,8 @@ public static class InventoryOrganizer
             if (item.Status == "active") { item.DeletedAt = now; item.DeletedWithFolderId = folderId; binned++; } else item.FolderId = null;
             item.UpdatedAt = now;
         }
+        foreach (var link in await db.InventoryLinks.Where(l => l.OwnerUserId == owner && l.FolderId != null && ids.Contains(l.FolderId.Value) && l.DeletedAt == null).ToListAsync(ct)) { link.DeletedAt = now; link.DeletedWithFolderId = folderId; link.UpdatedAt = now; }
+        ItemRightsService.Audit(db, owner, "folder_delete", "ok", null, null, owner, null, $"folder {folderId} to the bin with {ids.Count - 1} subfolder(s) and {binned} item(s)", now);
         await db.SaveChangesAsync(ct); return InventoryOutcome.Done(new { folders = ids.Count, items = binned });
     }
 
@@ -157,29 +169,43 @@ public static class InventoryOrganizer
         foreach (var f in all.Where(f => together.Contains(f.Id))) { f.DeletedAt = null; f.UpdatedAt = now; }
         var items = await db.InventoryItems.Where(i => i.OwnerUserId == owner && i.DeletedWithFolderId == folderId && i.Status == "active").ToListAsync(ct);
         foreach (var item in items) { item.DeletedAt = null; item.DeletedWithFolderId = null; item.UpdatedAt = now; if (item.FolderId is { } at && !together.Contains(at)) item.FolderId = null; }
+        foreach (var link in await db.InventoryLinks.Where(l => l.OwnerUserId == owner && l.DeletedWithFolderId == folderId).ToListAsync(ct)) { link.DeletedAt = null; link.DeletedWithFolderId = null; link.UpdatedAt = now; if (link.FolderId is { } at && !together.Contains(at)) link.FolderId = null; }
+        foreach (var outfit in all.Where(f => together.Contains(f.Id) && f.LookId != null)) if (!await db.AvatarLooks.AnyAsync(l => l.Id == outfit.LookId, ct)) outfit.LookId = null; // its look was deleted meanwhile: it stays a folder of links
+        ItemRightsService.Audit(db, owner, "folder_restore", "ok", null, null, owner, null, $"folder {folderId} back from the bin into {destination?.ToString() ?? "top"} with {items.Count} item(s)", now);
         await db.SaveChangesAsync(ct); return InventoryOutcome.Done(new { folders = together.Count, items = items.Count, folder });
     }
 
     // ---- moving ----------------------------------------------------------------------------------------------------------------
 
     /// <summary>Moves items and folders to a folder (null: the top level) in one step: if anything cannot be moved, nothing is.</summary>
-    private static async Task<InventoryOutcome> MoveCoreAsync(LifeVerseDbContext db, Guid owner, Guid[]? itemIds, Guid[]? folderIds, Guid? target, DateTimeOffset now, CancellationToken ct)
+    private static async Task<InventoryOutcome> MoveCoreAsync(LifeVerseDbContext db, Guid owner, Guid[]? itemIds, Guid[]? folderIds, Guid? target, DateTimeOffset now, CancellationToken ct, Guid[]? linkIds = null)
     {
-        var itemList = (itemIds ?? []).Distinct().ToList(); var folderList = (folderIds ?? []).Distinct().ToList();
-        if (itemList.Count + folderList.Count is 0 or > FolderRules.MaxMove) return InventoryOutcome.Fail("invalid_move");
+        var itemList = (itemIds ?? []).Distinct().ToList(); var folderList = (folderIds ?? []).Distinct().ToList(); var linkList = (linkIds ?? []).Distinct().ToList();
+        if (itemList.Count + folderList.Count + linkList.Count is 0 or > FolderRules.MaxMove) return InventoryOutcome.Fail("invalid_move");
+        var links = linkList.Count == 0 ? [] : await db.InventoryLinks.Where(l => l.OwnerUserId == owner && linkList.Contains(l.Id) && l.DeletedAt == null).ToListAsync(ct);
+        if (links.Count != linkList.Count) return InventoryOutcome.Fail("not_found");
         var live = await LiveFoldersAsync(db, owner, ct);
         if (target is { } t && live.All(f => f.Id != t)) return InventoryOutcome.Fail("not_found");
         var items = itemList.Count == 0 ? [] : await db.InventoryItems.Where(i => i.OwnerUserId == owner && itemList.Contains(i.Id) && i.DeletedAt == null && i.Status == "active").ToListAsync(ct);
         if (items.Count != itemList.Count) return InventoryOutcome.Fail("not_found");
         var moving = live.Where(f => folderList.Contains(f.Id)).ToList(); if (moving.Count != folderList.Count) return InventoryOutcome.Fail("not_found");
         if (moving.Any(f => f.SystemType is not null)) return InventoryOutcome.Fail("system_folder");
+        var targetFolder = target is { } tf ? live.First(f => f.Id == tf) : null;
+        if (targetFolder?.SystemType?.StartsWith(SystemFolders.ClothingPrefix, StringComparison.Ordinal) == true)
+        {
+            if (moving.Count > 0) return InventoryOutcome.Fail("wrong_clothing_type");   // a typed subfolder holds clothing of its type, not folders
+            var linkAssets = links.Count == 0 ? [] : await db.InventoryItems.AsNoTracking().Where(i => links.Select(l => l.TargetItemId).Contains(i.Id)).Select(i => i.AssetId).ToListAsync(ct);
+            if (await SystemFolders.CheckTypedAsync(db, targetFolder, [.. items.Select(i => i.AssetId), .. linkAssets], ct) is { } wrong) return InventoryOutcome.Fail(wrong);
+        }
         var nodes = NodesOf(live);
         foreach (var folder in moving) if (FolderRules.CheckMove(nodes, folder.Id, target) is { } problem) return InventoryOutcome.Fail(problem);
         var names = moving.Select(f => f.Name).ToList(); if (names.Count != names.Distinct(StringComparer.CurrentCultureIgnoreCase).Count()) return InventoryOutcome.Fail("name_taken");
         foreach (var folder in moving) if (live.Any(f => f.ParentId == target && f.Id != folder.Id && !folderList.Contains(f.Id) && SameName(f.Name, folder.Name))) return InventoryOutcome.Fail("name_taken");
         foreach (var folder in moving) { folder.ParentId = target; folder.UpdatedAt = now; }
         foreach (var item in items) { item.FolderId = target; item.UpdatedAt = now; }
-        await db.SaveChangesAsync(ct); return InventoryOutcome.Done(new { items = items.Count, folders = moving.Count });
+        foreach (var link in links) { link.FolderId = target; link.UpdatedAt = now; }
+        ItemRightsService.Audit(db, owner, "move", "ok", items.Count == 1 ? items[0].Id : null, items.Count == 1 ? items[0].AssetId : null, owner, null, $"{items.Count} item(s), {links.Count} link(s) and {moving.Count} folder(s) to {target?.ToString() ?? "top"}", now);
+        await db.SaveChangesAsync(ct); return InventoryOutcome.Done(new { items = items.Count, folders = moving.Count, links = links.Count });
     }
 
     /// <summary>Null when the folder may be used as the place of an item (it is the person's own and not in the bin).</summary>
@@ -205,7 +231,8 @@ public static class InventoryOrganizer
         var together = FolderRules.Subtree(binned.Select(f => new FolderRules.Node(f.Id, f.ParentId)), folderId);
         var items = await db.InventoryItems.Where(i => i.OwnerUserId == owner && i.DeletedWithFolderId == folderId && i.Status == "active").ToListAsync(ct);
         foreach (var item in items) { item.Status = "purged"; item.DeletedWithFolderId = null; item.UpdatedAt = now; item.Revision++; ItemRightsService.Audit(db, owner, "purge", "ok", item.Id, item.AssetId, owner, null, "removed from the bin with its folder", now); }
-        db.InventoryFolders.RemoveRange(binned.Where(f => together.Contains(f.Id)));
+        var gone = binned.Where(f => together.Contains(f.Id)).ToList(); await ForgetAsync(db, gone, ct);
+        db.InventoryFolders.RemoveRange(gone);
         try { await db.SaveChangesAsync(ct); } catch (Exception exception) when (RaceFailures.IsRace(exception)) { return InventoryOutcome.Fail("item_busy"); }
         return InventoryOutcome.Done(new { folders = together.Count, items = items.Count });
     }
@@ -216,9 +243,20 @@ public static class InventoryOrganizer
         var items = await db.InventoryItems.Where(i => (owner == null || i.OwnerUserId == owner) && i.DeletedAt != null && i.Status == "active" && (olderThan == null || i.DeletedAt <= olderThan)).ToListAsync(ct);
         foreach (var item in items) { item.Status = "purged"; item.DeletedWithFolderId = null; item.UpdatedAt = now; item.Revision++; ItemRightsService.Audit(db, item.OwnerUserId, "purge", "ok", item.Id, item.AssetId, item.OwnerUserId, null, olderThan is null ? "bin emptied" : "bin expired", now); }
         var folders = await db.InventoryFolders.Where(f => (owner == null || f.OwnerUserId == owner) && f.DeletedAt != null && (olderThan == null || f.DeletedAt <= olderThan)).ToListAsync(ct);
+        await ForgetAsync(db, folders, ct);
         db.InventoryFolders.RemoveRange(folders);
         try { await db.SaveChangesAsync(ct); } catch (Exception exception) when (RaceFailures.IsRace(exception)) { db.ChangeTracker.Clear(); return (0, 0); }
         return (items.Count, folders.Count);
+    }
+
+    /// <summary>When folders are removed for good, the links that were binned with them go too, and so do the looks of the outfit folders among them (the caller saves).</summary>
+    private static async Task ForgetAsync(LifeVerseDbContext db, IReadOnlyCollection<InventoryFolder> folders, CancellationToken ct)
+    {
+        if (folders.Count == 0) return;
+        var ids = folders.Select(f => f.Id).ToList();
+        db.InventoryLinks.RemoveRange(await db.InventoryLinks.Where(l => (l.DeletedWithFolderId != null && ids.Contains(l.DeletedWithFolderId.Value)) || (l.FolderId != null && ids.Contains(l.FolderId.Value))).ToListAsync(ct));
+        var looks = folders.Where(f => f.LookId != null).Select(f => f.LookId!.Value).ToList();
+        if (looks.Count > 0) db.AvatarLooks.RemoveRange(await db.AvatarLooks.Where(l => looks.Contains(l.Id)).ToListAsync(ct));
     }
 
     /// <summary>What has been in the bin for longer than the retention is removed for good.</summary>

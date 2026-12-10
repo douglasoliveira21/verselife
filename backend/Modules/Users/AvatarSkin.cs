@@ -18,10 +18,20 @@ public static class AvatarSkin
     public static async Task<string?> CheckPicturesAsync(LifeVerseDbContext db, Guid user, string? json, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(json)) return null;
-        foreach (var id in SkinRules.Assets(SkinRules.Read(json)))
+        return await CheckAssetsAsync(db, user, SkinRules.Assets(SkinRules.Read(json)), ct);
+    }
+
+    /// <summary>
+    /// The same check for any pictures put on the body (the skin, or a tattoo, alpha or universal layer): each must be an image that <paramref name="user"/> made or holds, or that
+    /// <paramref name="alsoOf"/> did (the maker of a layer item somebody was given: the pictures travel with the layer, as in the Second Life viewer).
+    /// </summary>
+    public static async Task<string?> CheckAssetsAsync(LifeVerseDbContext db, Guid user, IEnumerable<Guid> pictures, CancellationToken ct, Guid? alsoOf = null)
+    {
+        foreach (var id in pictures)
         {
             var asset = await db.Assets.AsNoTracking().SingleOrDefaultAsync(a => a.Id == id && a.DeletedAt == null, ct); if (asset is null) return "skin_picture_not_yours";
-            var mine = asset.OwnerUserId == user || await db.InventoryItems.AsNoTracking().AnyAsync(i => i.AssetId == id && i.OwnerUserId == user && i.DeletedAt == null, ct);
+            var mine = asset.OwnerUserId == user || await db.InventoryItems.AsNoTracking().AnyAsync(i => i.AssetId == id && i.OwnerUserId == user && i.DeletedAt == null, ct)
+                || alsoOf is { } maker && (asset.OwnerUserId == maker || await db.InventoryItems.AsNoTracking().AnyAsync(i => i.AssetId == id && i.OwnerUserId == maker && i.DeletedAt == null, ct));
             if (!mine) return "skin_picture_not_yours";
             var version = await db.AssetVersions.AsNoTracking().SingleOrDefaultAsync(v => v.AssetId == id && v.Version == asset.CurrentVersion, ct);
             if (version is null || !MaterialAssets.IsImage(version.MimeType)) return "skin_picture_not_image";
@@ -44,17 +54,22 @@ public static class AvatarSkin
         return Results.File(stream, version.MimeType, entityTag: new Microsoft.Net.Http.Headers.EntityTagHeaderValue("\"" + version.ContentHash + "\""));
     }
 
-    /// <summary>Whether a picture is on somebody's skin (a text search, then read properly: the id must really be one of the skin's pictures).</summary>
+    /// <summary>Whether a picture is on somebody's skin or on a layer somebody wears (a text search, then read properly: the id must really be one of the pictures).</summary>
     internal static async Task<bool> IsOnSomeSkinAsync(LifeVerseDbContext db, Guid assetId, CancellationToken ct)
     {
         var needle = assetId.ToString("D");
-        List<string> skins;
+        List<string> skins, layers;
         if (db.Database.IsNpgsql())
         {
             var pattern = "%" + needle + "%";   // jsonb comes back respaced: the text search is on its text, the reading below decides
             skins = await db.Database.SqlQuery<string>($"SELECT skin_settings_json::text AS \"Value\" FROM identity.avatar_appearances WHERE skin_settings_json::text ILIKE {pattern} LIMIT 20").ToListAsync(ct);
+            layers = await db.Database.SqlQuery<string>($"SELECT body_layers_json::text AS \"Value\" FROM identity.avatar_appearances WHERE body_layers_json::text ILIKE {pattern} LIMIT 20").ToListAsync(ct);
         }
-        else skins = (await db.AvatarAppearances.AsNoTracking().Select(a => a.SkinSettingsJson).ToListAsync(ct)).Where(s => s.Contains(needle, StringComparison.OrdinalIgnoreCase)).Take(20).ToList();
-        return skins.Any(s => SkinRules.Assets(SkinRules.Read(s)).Contains(assetId));
+        else
+        {
+            skins = (await db.AvatarAppearances.AsNoTracking().Select(a => a.SkinSettingsJson).ToListAsync(ct)).Where(s => s.Contains(needle, StringComparison.OrdinalIgnoreCase)).Take(20).ToList();
+            layers = (await db.AvatarAppearances.AsNoTracking().Select(a => a.BodyLayersJson).ToListAsync(ct)).Where(s => s.Contains(needle, StringComparison.OrdinalIgnoreCase)).Take(20).ToList();
+        }
+        return skins.Any(s => SkinRules.Assets(SkinRules.Read(s)).Contains(assetId)) || layers.Any(s => BodyLayerRules.Assets(BodyLayerRules.ReadWorn(s)).Contains(assetId));
     }
 }

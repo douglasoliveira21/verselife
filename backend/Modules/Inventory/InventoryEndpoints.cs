@@ -10,12 +10,13 @@ namespace LifeVerse.Api.Modules.Inventory;
 
 public sealed record FolderCreateRequest(string Name, Guid? ParentId);
 public sealed record FolderPatchRequest(string? Name, Guid? ParentId, bool? ToTop);
-public sealed record MoveRequest(Guid[]? ItemIds, Guid[]? FolderIds, Guid? TargetFolderId);
+public sealed record MoveRequest(Guid[]? ItemIds, Guid[]? FolderIds, Guid? TargetFolderId, Guid[]? LinkIds = null);
 
 /// <summary>What the inventory list is asked for: where, what kind, how to order and how much at a time.</summary>
 public sealed record InventoryQuery(
     string? Search = null, string? Category = null, string? Types = null, Guid? FolderId = null, bool IncludeSubfolders = false, bool Unfiled = false, bool IncludeDeleted = false, bool FavoritesOnly = false,
-    string? View = null, string? Sort = null, string? Dir = null, string? Rights = null, long? MinSize = null, long? MaxSize = null, DateTimeOffset? From = null, DateTimeOffset? To = null, int Page = 1, int PageSize = 50);
+    string? View = null, string? Sort = null, string? Dir = null, string? Rights = null, long? MinSize = null, long? MaxSize = null, DateTimeOffset? From = null, DateTimeOffset? To = null, int Page = 1, int PageSize = 50,
+    string? Creator = null, bool Received = false, bool Used = false);
 
 public static class InventoryEndpoints
 {
@@ -69,13 +70,14 @@ public static class InventoryEndpoints
 
     // ---- folders ---------------------------------------------------------------------------------------------------------------
 
-    private static async Task<IResult> ListFoldersAsync(HttpContext context, LifeVerseDbContext db, CancellationToken ct)
+    public static async Task<IResult> ListFoldersAsync(HttpContext context, LifeVerseDbContext db, CancellationToken ct)
     {
         if (!TryUser(context, out var owner)) return Results.Unauthorized();
         if (db.RoutesIntoSystemFolders) { await SystemFolders.BackfillAsync(db, owner, DateTimeOffset.UtcNow, ct); db.ChangeTracker.Clear(); }
         var folders = await db.InventoryFolders.AsNoTracking().Where(f => f.OwnerUserId == owner && f.DeletedAt == null).OrderBy(f => f.Name).ToListAsync(ct);
         var counts = await db.InventoryItems.AsNoTracking().Where(i => i.OwnerUserId == owner && i.FolderId != null && i.DeletedAt == null && i.Status != "consumed" && i.Status != "purged").GroupBy(i => i.FolderId!.Value).Select(g => new { Id = g.Key, Count = g.Count() }).ToDictionaryAsync(g => g.Id, g => g.Count, ct);
-        return Results.Ok(folders.Select(f => new { f.Id, f.OwnerUserId, f.ParentId, f.Name, f.SystemType, f.CreatedAt, f.UpdatedAt, itemCount = counts.GetValueOrDefault(f.Id) }));
+        var links = await db.InventoryLinks.AsNoTracking().Where(l => l.OwnerUserId == owner && l.FolderId != null && l.DeletedAt == null).GroupBy(l => l.FolderId!.Value).Select(g => new { Id = g.Key, Count = g.Count() }).ToDictionaryAsync(g => g.Id, g => g.Count, ct);
+        return Results.Ok(folders.Select(f => new { f.Id, f.OwnerUserId, f.ParentId, f.Name, f.SystemType, f.LookId, f.CreatedAt, f.UpdatedAt, itemCount = counts.GetValueOrDefault(f.Id), linkCount = links.GetValueOrDefault(f.Id) }));
     }
 
     private static async Task<IResult> CreateFolderAsync(FolderCreateRequest request, HttpContext context, LifeVerseDbContext db, TimeProvider clock, CancellationToken ct) =>
@@ -94,7 +96,7 @@ public static class InventoryEndpoints
         !TryUser(context, out var owner) ? Results.Unauthorized() : Respond(await InventoryOrganizer.PurgeFolderAsync(db, owner, folderId, clock.GetUtcNow(), ct));
 
     private static async Task<IResult> MoveAsync(MoveRequest request, HttpContext context, LifeVerseDbContext db, TimeProvider clock, CancellationToken ct) =>
-        !TryUser(context, out var owner) ? Results.Unauthorized() : Respond(await InventoryOrganizer.MoveAsync(db, owner, request.ItemIds, request.FolderIds, request.TargetFolderId, clock.GetUtcNow(), ct));
+        !TryUser(context, out var owner) ? Results.Unauthorized() : Respond(await InventoryOrganizer.MoveAsync(db, owner, request.ItemIds, request.FolderIds, request.TargetFolderId, clock.GetUtcNow(), ct, request.LinkIds));
 
     // ---- the bin and recents ---------------------------------------------------------------------------------------------------
 
@@ -196,7 +198,8 @@ public static class InventoryEndpoints
         {
             total = await mine.CountAsync(i => i.DeletedAt == null, ct), favorites = await mine.CountAsync(i => i.DeletedAt == null && i.IsFavorite, ct), unfiled = await mine.CountAsync(i => i.DeletedAt == null && i.FolderId == null, ct),
             recent = await mine.CountAsync(i => i.DeletedAt == null && (i.LastUsedAt != null || i.CreatedAt >= since), ct), trash = await mine.CountAsync(i => i.DeletedAt != null && i.DeletedWithFolderId == null, ct),
-            trashFolders = await db.InventoryFolders.CountAsync(f => f.OwnerUserId == owner && f.DeletedAt != null, ct)
+            trashFolders = await db.InventoryFolders.CountAsync(f => f.OwnerUserId == owner && f.DeletedAt != null, ct),
+            received = await mine.CountAsync(i => i.DeletedAt == null && i.ReceivedAt != null, ct)
         });
     }
 
@@ -233,9 +236,13 @@ public static class InventoryEndpoints
             "updated" => rows.Where(x => x.update),
             "returned" => rows.Where(x => x.item.DeletedAt == null && (x.item.Origin == "returned" || x.item.Origin == "recovered")),
             "recent" => rows.Where(x => x.item.DeletedAt == null && x.asset.DeletedAt == null && (x.item.LastUsedAt != null || x.item.CreatedAt >= now.AddDays(-InventoryOrganizer.RecentDays))),
+            "received" => rows.Where(x => x.item.DeletedAt == null && x.asset.DeletedAt == null && x.item.ReceivedAt != null),
             _ => q.IncludeDeleted ? rows : rows.Where(x => x.item.DeletedAt == null && x.asset.DeletedAt == null)
         };
         if (q.FavoritesOnly) rows = rows.Where(x => x.item.IsFavorite);
+        if (q.Received) rows = rows.Where(x => x.item.ReceivedAt != null);
+        if (q.Used) rows = rows.Where(x => x.item.LastUsedAt != null);
+        if (Terms(q.Creator) is { Count: > 0 } makers) foreach (var maker in makers) rows = rows.Where(x => db.Users.Any(u => u.Id == x.asset.CreatorUserId && u.NormalizedUsername.ToLower().Contains(maker))); // "itens de fulano"
         if (q.Unfiled) rows = rows.Where(x => x.item.FolderId == null);
         else if (q.FolderId is { } folder)
         {
@@ -271,8 +278,10 @@ public static class InventoryEndpoints
         var items = await ordered.ThenBy(x => x.item.Id).Skip((page - 1) * pageSize).Take(pageSize).Select(x => new
         {
             itemId = x.item.Id, assetId = x.asset.Id, name = x.item.DisplayName, description = x.asset.Description, category = x.asset.Category, version = x.asset.CurrentVersion, size = x.size, folderId = x.item.FolderId, contentHash = x.hash, mimeType = x.mime,
-            creatorUserId = x.asset.CreatorUserId, ownerUserId = x.item.OwnerUserId, ownerRights = x.item.OwnerRights, groupRights = x.item.GroupRights, nextOwnerRights = x.item.NextOwnerRights, status = x.item.Status, favorite = x.item.IsFavorite, origin = x.item.Origin, hasUpdate = x.update, isCreator = x.asset.OwnerUserId == x.item.OwnerUserId,
-            deleted = x.item.DeletedAt != null, deletedAt = x.item.DeletedAt, lastUsedAt = x.item.LastUsedAt, createdAt = x.item.CreatedAt, updatedAt = x.item.UpdatedAt
+            creatorUserId = x.asset.CreatorUserId, ownerUserId = x.item.OwnerUserId, ownerRights = x.item.OwnerRights, groupRights = x.item.GroupRights, nextOwnerRights = x.item.NextOwnerRights, status = x.item.Status, favorite = x.item.IsFavorite, active = !x.item.Deactivated, origin = x.item.Origin, hasUpdate = x.update, isCreator = x.asset.OwnerUserId == x.item.OwnerUserId,
+            deleted = x.item.DeletedAt != null, deletedAt = x.item.DeletedAt, lastUsedAt = x.item.LastUsedAt, createdAt = x.item.CreatedAt, updatedAt = x.item.UpdatedAt,
+            receivedAt = x.item.ReceivedAt, receivedFromUserId = x.item.ReceivedFromUserId, receivedFromName = db.Users.Where(u => u.Id == x.item.ReceivedFromUserId).Select(u => u.Username).FirstOrDefault(),
+            creatorName = db.Users.Where(u => u.Id == x.asset.CreatorUserId).Select(u => u.Username).FirstOrDefault()
         }).ToListAsync(ct);
         return Results.Ok(new { page, pageSize, total, hasMore = (long)page * pageSize < total, items });
     }

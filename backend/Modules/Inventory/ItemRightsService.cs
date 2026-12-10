@@ -133,9 +133,18 @@ public static class ItemRightsService
 
     // ---- history and audit ----------------------------------------------------------------------------------------------------------------
 
-    /// <summary>Adds a line to the history of owners (not saved here: it goes with the change it describes).</summary>
-    public static void RecordOwner(LifeVerseDbContext db, InventoryItem item, Guid holder, Guid? from, string reason, DateTimeOffset now) =>
+    /// <summary>
+    /// Adds a line to the history of owners (not saved here: it goes with the change it describes). When the item came from somebody else (a gift, a transfer, a purchase or a resale),
+    /// it is marked as received, with who sent it and when, and leaves the giver's folder: it goes to "Itens recebidos" (see <see cref="SystemFolders.Received"/>).
+    /// </summary>
+    public static void RecordOwner(LifeVerseDbContext db, InventoryItem item, Guid holder, Guid? from, string reason, DateTimeOffset now)
+    {
         db.ItemOwnerRecords.Add(new ItemOwnerRecord { Id = Guid.NewGuid(), ItemId = item.Id, AssetId = item.AssetId, UserId = holder, FromUserId = from, Reason = reason, At = now });
+        if (from is { } giver && giver != holder && IsReceiving(reason)) { item.ReceivedAt = now; item.ReceivedFromUserId = giver; item.FolderId = null; }
+    }
+
+    /// <summary>The reasons an item changes hands that make it a received item (a copy taken of one's own things, or of parts of an object, is not).</summary>
+    public static bool IsReceiving(string reason) => reason is "gift" or "transfer" or "purchase" or "resale";
 
     /// <summary>Adds a line to the audit trail (not saved here: it goes with the change it describes, so both exist or neither does).</summary>
     public static void Audit(LifeVerseDbContext db, Guid actor, string action, string outcome, Guid? itemId, Guid? assetId, Guid? from, Guid? to, string detail, DateTimeOffset now) =>

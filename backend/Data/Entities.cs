@@ -80,6 +80,8 @@ public sealed class AvatarAppearance
     public string AnimationOverridesJson { get; set; } = "{}";
     /// <summary>The skin beyond its colour: gloss and the pictures of each region (<see cref="LifeVerse.Shared.Avatar.SkinRules"/>).</summary>
     public string SkinSettingsJson { get; set; } = "{}";
+    /// <summary>The layers worn on the skin (tattoos, alpha masks, universal layers), in the order put on, each with the item it came from (<see cref="LifeVerse.Shared.Avatar.BodyLayerRules"/>).</summary>
+    public string BodyLayersJson { get; set; } = "[]";
     public float CameraSensitivity { get; set; } = 0.003f;
     public bool InvertCameraY { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
@@ -668,6 +670,8 @@ public sealed class InventoryFolder
     public required string Name { get; set; }
     /// <summary>Set on the system folders every person has (animations, clothing, textures…): they cannot be renamed, moved or deleted. Null for the folders the person made.</summary>
     public string? SystemType { get; set; }
+    /// <summary>Set on an outfit folder (inside "Aparências"): the saved look it puts on. The folder holds links to the pieces; the look holds the rest of the appearance.</summary>
+    public Guid? LookId { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
     public DateTimeOffset? DeletedAt { get; set; }
@@ -709,6 +713,12 @@ public sealed class InventoryItem
     public string? Origin { get; set; }
     /// <summary>When the holder last looked at the versions of the asset: a version published after this (and after they got the item) is an update they have not seen.</summary>
     public DateTimeOffset? UpdateAckAt { get; set; }
+    /// <summary>When the item came from somebody else (a gift, a transfer accepted, a purchase, a script giving it): it goes to "Itens recebidos". Null for what the person made or copied.</summary>
+    public DateTimeOffset? ReceivedAt { get; set; }
+    /// <summary>Who sent it (the giver, the seller, the owner of the object whose script gave it).</summary>
+    public Guid? ReceivedFromUserId { get; set; }
+    /// <summary>For a gesture: the person turned it off (Second Life's inactive gestures), so its chat word no longer does it. False for every other item.</summary>
+    public bool Deactivated { get; set; }
 }
 
 public sealed class AssetPermission

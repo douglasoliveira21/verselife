@@ -18,13 +18,55 @@ public static class SystemFolders
     [
         new("animations", "Animações", 0), new("body_parts", "Partes do corpo", 1), new("clothing", "Roupas", 2), new("gestures", "Gestos", 3), new("landmarks", "Marcos", 4),
         new("notecards", "Notas", 5), new("objects", "Objetos", 6), new("scripts", "Scripts", 7), new("sounds", "Sons", 8), new("textures", "Texturas", 9),
+        // added with the full inventory (9/12/2026): people who already have the first ten get these the next time their folders are listed
+        new(Received, "Itens recebidos", 10), new(Outfits, "Aparências", 11), new("favorites", "Favoritos", 12), new("materials", "Materiais", 13),
+        new("calling_cards", "Cartões de contato", 14), new("photo_album", "Álbum de fotos", 15), new("settings", "Configurações", 16),
     ];
+
+    /// <summary>Where what arrives from somebody else waits (gifts, transfers, purchases, things a script gave).</summary>
+    public const string Received = "received";
+    /// <summary>The saved outfits, one subfolder each.</summary>
+    public const string Outfits = "outfits";
+
+    /// <summary>
+    /// The subfolders of "Roupas", one per clothing type of the Second Life viewer: they are system folders too (not renamed, moved or deleted), new clothing of a type goes into its
+    /// own, and only clothing of that type may be put there. Rigid pieces (hats, glasses…) stay in "Roupas" itself.
+    /// </summary>
+    public static readonly IReadOnlyList<Kind> ClothingKinds =
+    [
+        new("clothing:undershirt", "Camisetas de baixo", 0), new("clothing:top", "Camisas", 1), new("clothing:jacket", "Jaquetas", 2), new("clothing:underpants", "Roupas íntimas", 3),
+        new("clothing:bottom", "Calças", 4), new("clothing:skirt", "Saias", 5), new("clothing:dress", "Vestidos", 6), new("clothing:socks", "Meias", 7), new("clothing:shoes", "Sapatos", 8),
+        new("clothing:gloves", "Luvas", 9), new("clothing:tattoos", "Tatuagens", 10), new("clothing:alphas", "Máscaras alfa", 11), new("clothing:universals", "Camadas universais", 12),
+    ];
+    public const string ClothingPrefix = "clothing:";
+
+    /// <summary>The subfolder of "Roupas" for a clothing type ("top", "dress", "tattoos"…), or null when the item is not one (a rigid piece, or not clothing at all).</summary>
+    public static string? ClothingKeyOf(string? type) => type is null ? null : ClothingKinds.FirstOrDefault(k => k.Key == ClothingPrefix + type)?.Key;
+
+    /// <summary>The clothing type of each asset that has one: a layer worn on the skin by its category, rigged clothing by the slot (and a top that covers the bottom is a dress).</summary>
+    public static async Task<Dictionary<Guid, string>> ClothingTypesAsync(LifeVerseDbContext db, IReadOnlyDictionary<Guid, string> categories, CancellationToken ct)
+    {
+        var types = new Dictionary<Guid, string>();
+        foreach (var (asset, category) in categories) if (category is "tattoos" or "alphas" or "universals") types[asset] = category;
+        var clothing = categories.Where(c => c.Value == "clothing").Select(c => c.Key).ToList(); if (clothing.Count == 0) return types;
+        var tracked = db.ChangeTracker.Entries<AvatarWearable>().Where(e => e.State != EntityState.Deleted).Select(e => e.Entity).Where(w => w.AssetId is { } id && clothing.Contains(id)).ToList();
+        var stored = await db.AvatarWearables.AsNoTracking().Where(w => w.AssetId != null && clothing.Contains(w.AssetId.Value)).ToListAsync(ct);
+        foreach (var w in tracked.Concat(stored))
+            if (w.Kind == "clothing" && !types.ContainsKey(w.AssetId!.Value) && LifeVerse.Shared.Avatar.WearableValidator.ClothingSlots.Contains(w.Slot))
+                types[w.AssetId!.Value] = LifeVerse.Shared.Avatar.AvatarRules.ClothingType(w.Slot, LifeVerse.Api.Modules.Users.AvatarWearableExtensions.Covers(w));
+        return types;
+    }
+
+    /// <summary>The folder a new item goes into: the subfolder of its clothing type when it has one, else the system folder of its kind.</summary>
+    public static InventoryFolder Home(Dictionary<string, InventoryFolder> folders, string? category, string? clothingType) =>
+        ClothingKeyOf(clothingType) is { } sub && folders.TryGetValue(sub, out var typed) ? typed : folders[KeyOf(category)];
 
     /// <summary>The system folder where an item of this category of asset belongs.</summary>
     public static string KeyOf(string? category) => (category ?? string.Empty).ToLowerInvariant() switch
     {
-        "animations" => "animations", "bodyparts" => "body_parts", "clothing" or "accessories" => "clothing", "gestures" => "gestures", "landmarks" => "landmarks", "notecards" => "notecards",
-        "scripts" => "scripts", "sounds" => "sounds", "textures" or "images" or "photos" => "textures", _ => "objects", // objects, models, packages, packs and whatever else is a thing to place or wear
+        "animations" => "animations", "bodyparts" => "body_parts", "clothing" or "accessories" or "tattoos" or "alphas" or "universals" => "clothing", "gestures" => "gestures", "landmarks" => "landmarks", "notecards" => "notecards",
+        "scripts" => "scripts", "sounds" => "sounds", "textures" or "images" => "textures", "photos" => "photo_album", "materials" => "materials", "callingcards" => "calling_cards",
+        "settings" => "settings", _ => "objects", // objects, models, packages, packs and whatever else is a thing to place or wear
     };
 
     public static string NameOf(string key) => All.FirstOrDefault(k => k.Key == key)?.Name ?? key;
@@ -37,6 +79,13 @@ public static class SystemFolders
         {
             var taken = await db.InventoryFolders.AnyAsync(f => f.OwnerUserId == owner && f.ParentId == null && f.DeletedAt == null && f.Name.ToLower() == kind.Name.ToLower(), ct);
             var folder = new InventoryFolder { Id = Guid.NewGuid(), OwnerUserId = owner, ParentId = null, Name = taken ? kind.Name + " (sistema)" : kind.Name, SystemType = kind.Key, CreatedAt = now, UpdatedAt = now };
+            db.InventoryFolders.Add(folder); have[kind.Key] = folder;
+        }
+        var clothing = have["clothing"];
+        foreach (var kind in ClothingKinds.Where(k => !have.ContainsKey(k.Key)))
+        {
+            var taken = await db.InventoryFolders.AnyAsync(f => f.OwnerUserId == owner && f.ParentId == clothing.Id && f.DeletedAt == null && f.Name.ToLower() == kind.Name.ToLower(), ct);
+            var folder = new InventoryFolder { Id = Guid.NewGuid(), OwnerUserId = owner, ParentId = clothing.Id, Name = taken ? kind.Name + " (sistema)" : kind.Name, SystemType = kind.Key, CreatedAt = now, UpdatedAt = now };
             db.InventoryFolders.Add(folder); have[kind.Key] = folder;
         }
         return have;
@@ -53,8 +102,19 @@ public static class SystemFolders
         if (loose.Count == 0) return 0;
         var assetIds = loose.Select(i => i.AssetId).Distinct().ToList();
         var categories = await db.Assets.AsNoTracking().Where(a => assetIds.Contains(a.Id)).ToDictionaryAsync(a => a.Id, a => a.Category, ct);
-        foreach (var item in loose) { item.FolderId = folders[KeyOf(categories.GetValueOrDefault(item.AssetId))].Id; item.UpdatedAt = now; }
+        var types = await ClothingTypesAsync(db, categories, ct);
+        foreach (var item in loose) { item.FolderId = Home(folders, categories.GetValueOrDefault(item.AssetId), types.GetValueOrDefault(item.AssetId)).Id; item.UpdatedAt = now; }
         await db.SaveChangesAsync(ct); return loose.Count;
+    }
+
+    /// <summary>Null when every item may be put in the folder: a subfolder of "Roupas" takes only clothing of its type (<c>wrong_clothing_type</c>).</summary>
+    public static async Task<string?> CheckTypedAsync(LifeVerseDbContext db, InventoryFolder? target, IReadOnlyCollection<Guid> assetIds, CancellationToken ct)
+    {
+        if (target?.SystemType is not { } system || !system.StartsWith(ClothingPrefix, StringComparison.Ordinal) || assetIds.Count == 0) return null;
+        var ids = assetIds.Distinct().ToList();
+        var categories = await db.Assets.AsNoTracking().Where(a => ids.Contains(a.Id)).ToDictionaryAsync(a => a.Id, a => a.Category, ct);
+        var types = await ClothingTypesAsync(db, categories, ct);
+        return ids.All(id => ClothingKeyOf(types.GetValueOrDefault(id)) == system) ? null : "wrong_clothing_type";
     }
 
     public static async Task<bool> IsSystemAsync(LifeVerseDbContext db, Guid owner, Guid folderId, CancellationToken ct) =>

@@ -10,6 +10,7 @@ namespace LifeVerse.Api.Tests;
 /// The same search on a real PostgreSQL (full-text vector, GIN index and the raw query), which the in-memory tests cannot exercise. Runs only when
 /// LIFEVERSE_TEST_PG is set (see <see cref="PostgresFactAttribute"/>); each test uses a throw-away database, migrated from scratch.
 /// </summary>
+[Collection(PostgresLoad.Name)]   // the load tests share one PostgreSQL: they take turns, so one does not measure the other
 public sealed class SearchPostgresTests
 {
     private static async Task<(string Name, string Connection)> CreateAsync()

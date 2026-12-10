@@ -59,7 +59,7 @@ public static class WearableValidator
     public const int MaxImages = 4;
     public const float WarnDeviation = .08f, MaxDeviation = .25f;
 
-    public static readonly string[] ClothingSlots = ["top", "jacket", "bottom", "shoes", "gloves"];
+    public static readonly string[] ClothingSlots = ["undershirt", "top", "jacket", "underpants", "bottom", "skirt", "socks", "shoes", "gloves"];
     public static readonly string[] AttachmentSlots = ["hat", "glasses", "neck", "ears", "back", "accessory", "hair", "eyes"];
 
     /// <summary>The slots of a person's own hair and eyes: rigid pieces that go on the head and replace the ones of the catalog.</summary>

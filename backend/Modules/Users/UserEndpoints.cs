@@ -120,7 +120,7 @@ public static class UserEndpoints
             appearance?.FaceSettingsJson ?? "{}", appearance?.OutfitsJson ?? "[]", appearance?.AttachmentsJson ?? "[]",
             appearance?.CameraSensitivity ?? 0.003f, appearance?.InvertCameraY ?? false,
             avatar.EquippedItems.OrderBy(x => x.Slot).Select(x => new EquippedItemRequest(x.Slot, x.ItemKey, x.TintColor)).ToList(),
-            model?.Id, model?.ContentHash, model?.ScaleToStandard ?? 1f, model?.BoneMapJson ?? "{}", wornJson, appearance?.AnimationOverridesJson ?? "{}", animationFilesJson, null, groupLabel, appearance?.SkinSettingsJson ?? "{}");
+            model?.Id, model?.ContentHash, model?.ScaleToStandard ?? 1f, model?.BoneMapJson ?? "{}", wornJson, appearance?.AnimationOverridesJson ?? "{}", animationFilesJson, null, groupLabel, appearance?.SkinSettingsJson ?? "{}", appearance?.BodyLayersJson ?? "[]");
     }
     private static string ValidJsonOrDefault(string? value, string fallback) => string.IsNullOrWhiteSpace(value) ? fallback : value;
 }

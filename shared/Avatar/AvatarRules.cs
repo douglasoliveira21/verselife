@@ -63,8 +63,14 @@ public static class AvatarRules
     public static readonly string[] BeardStyles = ["none", "stubble", "short", "full"];
     public static readonly string[] RequiredSlots = ["top", "bottom", "shoes"];
 
-    /// <summary>The order the slots are drawn and listed in. "jacket" is the outer layer over "top".</summary>
-    public static readonly string[] Slots = ["top", "jacket", "bottom", "shoes", "hat", "glasses", "neck", "ears", "gloves", "back", "accessory", "hair", "eyes"];
+    /// <summary>
+    /// The order the slots are drawn and listed in. "jacket" is the outer layer over "top"; "undershirt", "underpants", "socks" and "skirt" are the other clothing types of the
+    /// Second Life viewer (a dress is a "top" that covers "bottom"). The four are optional and start empty.
+    /// </summary>
+    public static readonly string[] Slots = ["undershirt", "top", "jacket", "underpants", "bottom", "skirt", "socks", "shoes", "hat", "glasses", "neck", "ears", "gloves", "back", "accessory", "hair", "eyes"];
+
+    /// <summary>The clothing types of the inventory, as the subfolders of "Roupas" (a dress is told apart from a top by covering the bottom).</summary>
+    public static string ClothingType(string slot, IEnumerable<string>? covers) => slot == "top" && covers is not null && covers.Contains("bottom") ? "dress" : slot;
 
     private static IReadOnlyList<WearableItem>? _catalog;
     public static IReadOnlyList<WearableItem> Catalog => _catalog ??= [.. StandardCatalog, .. BuiltInWearableCatalog.Items];
@@ -82,6 +88,7 @@ public static class AvatarRules
         new("gloves", "none", "Sem luvas"), new("gloves", "gloves_basic", "Luvas"),
         new("back", "none", "Sem mochila"), new("back", "backpack_basic", "Mochila"),
         new("hair", "none", "Cabelo do catálogo"), new("eyes", "none", "Olhos do catálogo"),
+        new("undershirt", "none", "Sem camiseta de baixo"), new("underpants", "none", "Sem roupa íntima"), new("socks", "none", "Sem meias"), new("skirt", "none", "Sem saia"),
         new("accessory", "none", "Nenhum"), new("accessory", "glasses_round", "Óculos redondos"), new("accessory", "hat_basic", "Chapéu")
     ];
 

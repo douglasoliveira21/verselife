@@ -36,6 +36,7 @@ public static class AssetValidator
     public static async Task<AssetInspection> InspectAsync(string fileName, string contentType, byte[] bytes, CancellationToken ct, string? category = null)
     {
         await Task.Yield(); var extension = Path.GetExtension(fileName).ToLowerInvariant(); if (bytes.Length == 0) return new(false, "Empty files are not accepted.", contentType, null, null, null);
+        if (category == "photos" && extension is not (".png" or ".jpg" or ".jpeg" or ".webp")) return new(false, "A photo must be a PNG, JPEG or WebP image.", contentType, null, null, null); // the album only keeps pictures
         if (extension is ".glb" or ".gltf")
         {
             if (bytes.Length > 100 * 1024 * 1024) return new(false, "Mesh exceeds the 100 MB limit.", contentType, null, null, null);

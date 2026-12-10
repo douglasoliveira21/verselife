@@ -2,6 +2,7 @@ using System.IdentityModel.Tokens.Jwt;
 using LifeVerse.Api.Data;
 using LifeVerse.Api.Modules.Social;
 using LifeVerse.Shared.Items;
+using Microsoft.EntityFrameworkCore;
 
 namespace LifeVerse.Api.Modules.Inventory;
 
@@ -53,6 +54,22 @@ public static class ItemOfferEndpoints
             if (result.Ok && result.Offer is { Status: "pending" } offer && t.GetUtcNow() - offer.CreatedAt < Fresh) await ItemOfferNotifier.OfferedAsync(hub, db, offer, ct); // the same request sent again is not announced again
             return Answer(result, created: true);
         });
+        group.MapPost("/folders/{folderId:guid}/offers", async (Guid folderId, OfferRequest body, HttpContext c, LifeVerseDbContext db, NotificationHub hub, TimeProvider t, CancellationToken ct) =>
+        {
+            if (!Who(c, out var me)) return Results.Unauthorized();
+            var now = t.GetUtcNow(); var result = await ItemTransfers.OfferFolderAsync(db, me, folderId, body.ToUserId, body.Kind, body.Message, body.KeepCopy, body.IdempotencyKey, now, ct);
+            if (!result.Ok) return result.Error switch
+            {
+                "not_found" or "recipient_not_found" => Results.NotFound(new { error = result.Error }),
+                "item_busy" or "key_reused" or "system_folder" or "nothing_to_give" or "folder_too_big" => Results.Conflict(new { error = result.Error }),
+                "too_many_offers" or "recipient_full" => Results.StatusCode(StatusCodes.Status429TooManyRequests),
+                _ => Results.BadRequest(new { error = result.Error }),
+            };
+            if (await db.ItemOffers.AsNoTracking().Where(o => o.BatchId == result.BatchId && o.Status == "pending").OrderBy(o => o.FolderPath).FirstOrDefaultAsync(ct) is { } first && now - first.CreatedAt < Fresh) await ItemOfferNotifier.OfferedAsync(hub, db, first, ct); // one notice for the whole folder
+            return Results.Created($"/api/v1/inventory/offers/batches/{result.BatchId}", new { batchId = result.BatchId, offered = result.Offered, leftOut = result.LeftOut });
+        });
+        group.MapPost("/offers/batches/{batchId:guid}/accept", async (Guid batchId, HttpContext c, LifeVerseDbContext db, NotificationHub hub, TimeProvider t, CancellationToken ct) => await Batch(c, db, hub, t, batchId, true, ct));
+        group.MapPost("/offers/batches/{batchId:guid}/reject", async (Guid batchId, HttpContext c, LifeVerseDbContext db, NotificationHub hub, TimeProvider t, CancellationToken ct) => await Batch(c, db, hub, t, batchId, false, ct));
         group.MapGet("/offers", async (string? box, bool? pending, HttpContext c, LifeVerseDbContext db, TimeProvider t, CancellationToken ct) =>
             !Who(c, out var me) ? Results.Unauthorized() : Results.Ok(await ItemTransfers.ListAsync(db, me, box != "outgoing", pending ?? true, t.GetUtcNow(), ct)));
         group.MapGet("/transfers", async ([AsParameters] TransferQuery q, HttpContext c, LifeVerseDbContext db, CancellationToken ct) =>
@@ -72,6 +89,16 @@ public static class ItemOfferEndpoints
     }
 
     private static readonly TimeSpan Fresh = TimeSpan.FromSeconds(15);
+
+    /// <summary>Answers a whole folder at once and tells the giver once.</summary>
+    private static async Task<IResult> Batch(HttpContext c, LifeVerseDbContext db, NotificationHub hub, TimeProvider t, Guid batchId, bool accept, CancellationToken ct)
+    {
+        if (!Who(c, out var me)) return Results.Unauthorized();
+        var (done, failed, answered) = await ItemTransfers.AnswerBatchAsync(db, me, batchId, accept, t.GetUtcNow(), ct);
+        if (done + failed == 0) return Results.NotFound(new { error = "not_found" });
+        if (answered.FirstOrDefault() is { } first) await ItemOfferNotifier.AnsweredAsync(hub, db, first, first.Status, ct);
+        return Results.Ok(new { batchId, done, failed });
+    }
 
     /// <summary>Runs an answer to an offer and, when it just changed the offer, tells the other person.</summary>
     private static async Task<IResult> Respond(HttpContext c, LifeVerseDbContext db, NotificationHub hub, TimeProvider t, CancellationToken ct, Func<Guid, DateTimeOffset, Task<OfferResult>> action)

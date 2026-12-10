@@ -21,7 +21,7 @@ public static class AssetVersioning
     /// <summary>The file kinds a category may be updated with: a model stays a model, a picture a picture.</summary>
     private static string[] Extensions(string category) => category switch
     {
-        "models" or "animations" or "clothing" or "accessories" or "objects" => [".glb", ".gltf"], "textures" => [".png", ".jpg", ".jpeg", ".webp"], "sounds" => [".ogg", ".wav"], _ => []
+        "models" or "animations" or "clothing" or "accessories" or "objects" => [".glb", ".gltf"], "textures" or "photos" => [".png", ".jpg", ".jpeg", ".webp"], "sounds" => [".ogg", ".wav"], _ => []
     };
 
     public static string CleanNotes(string? notes) { var text = new string([.. (notes ?? string.Empty).Where(c => !char.IsControl(c) || c == '\n')]).Trim(); return text.Length > MaxNotes ? text[..MaxNotes] : text; }

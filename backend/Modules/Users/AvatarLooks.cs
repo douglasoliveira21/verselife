@@ -16,7 +16,7 @@ public sealed record LookImportRequest(string Code, string? Name);
 /// </summary>
 public sealed record LookSnapshot(string BaseModel, string SkinColor, string HairColor, string HairStyle, string EyeColor, string BeardStyle,
     string BodySettingsJson, string FaceSettingsJson, string OutfitsJson, string AttachmentsJson, IReadOnlyList<EquippedItemRequest> EquippedItems,
-    bool WithBodyAndAnimations = false, Guid? CustomModelId = null, string? AnimationOverridesJson = null, bool WithAttachments = false, IReadOnlyList<LookAttachment>? BodyAttachments = null, string? SkinSettingsJson = null);
+    bool WithBodyAndAnimations = false, Guid? CustomModelId = null, string? AnimationOverridesJson = null, bool WithAttachments = false, IReadOnlyList<LookAttachment>? BodyAttachments = null, string? SkinSettingsJson = null, string? BodyLayersJson = null);
 
 public sealed record LookSummary(Guid Id, string Name, DateTimeOffset UpdatedAt, string? ShareCode, string SkinColor, string HairColor, string HairStyle, IReadOnlyList<EquippedItemRequest> EquippedItems, bool Full = false, bool CustomBody = false, int AnimationOverrides = 0, int BodyAttachments = 0);
 
@@ -73,7 +73,7 @@ public static class AvatarLooks
         var response = UserEndpoints.ToResponse(avatar);
         return new LookSnapshot(response.BaseModel, response.SkinColor, response.HairColor, response.HairStyle, response.EyeColor, response.BeardStyle,
             response.BodySettingsJson, response.FaceSettingsJson, response.OutfitsJson, response.AttachmentsJson, response.EquippedItems,
-            WithBodyAndAnimations: true, CustomModelId: avatar.CustomModelId, AnimationOverridesJson: response.AnimationOverridesJson, SkinSettingsJson: response.SkinSettingsJson);
+            WithBodyAndAnimations: true, CustomModelId: avatar.CustomModelId, AnimationOverridesJson: response.AnimationOverridesJson, SkinSettingsJson: response.SkinSettingsJson, BodyLayersJson: response.BodyLayersJson);
     }
 
     /// <summary>The request that would save a snapshot over an avatar, so the same validation as a normal save applies.</summary>
@@ -132,6 +132,49 @@ public static class AvatarLooks
         var avatar = await AvatarOfAsync(db, user, ct); if (avatar is null) return new LookResult(false, "not_found");
         var look = await db.AvatarLooks.SingleOrDefaultAsync(l => l.Id == id && l.AvatarId == avatar.Id, ct); if (look is null) return new LookResult(false, "not_found");
         if (Read(look.SnapshotJson) is not { } snapshot) return new LookResult(false, "look_invalid");
+        return await ApplySnapshotAsync(db, user, avatar, snapshot, now, ct);
+    }
+
+    /// <summary>
+    /// "Adicionar" of an outfit, as in the Second Life viewer: the pieces and objects of the look are put on over what is worn now. A piece takes the place of the one in its slot;
+    /// objects are added to the ones worn; the body, skin, shape, hair, eyes and animations stay as they are. It goes through the same checks and is saved at once, like "Vestir".
+    /// </summary>
+    public static async Task<LookResult> AddAsync(LifeVerseDbContext db, Guid user, Guid id, DateTimeOffset now, CancellationToken ct)
+    {
+        var avatar = await AvatarOfAsync(db, user, ct); if (avatar is null) return new LookResult(false, "not_found");
+        var look = await db.AvatarLooks.AsNoTracking().SingleOrDefaultAsync(l => l.Id == id && l.AvatarId == avatar.Id, ct); if (look is null) return new LookResult(false, "not_found");
+        if (Read(look.SnapshotJson) is not { } outfit) return new LookResult(false, "look_invalid");
+        var current = Snapshot(avatar) with { WithAttachments = true, BodyAttachments = await AvatarAttachments.SnapshotAsync(db, avatar.Id, ct) };
+        return await ApplySnapshotAsync(db, user, avatar, Merge(current, outfit), now, ct);
+    }
+
+    /// <summary>What is worn now with the pieces and objects of another look added: pieces replace the ones of their slot (never the hair or the eyes, which are part of the body), objects not worn yet are added.</summary>
+    public static LookSnapshot Merge(LookSnapshot current, LookSnapshot added)
+    {
+        var slots = current.EquippedItems.ToDictionary(i => i.Slot, StringComparer.OrdinalIgnoreCase);
+        foreach (var piece in added.EquippedItems.Where(i => i.Slot is not ("hair" or "eyes"))) slots[piece.Slot] = piece;
+        var objects = (current.BodyAttachments ?? []).ToList(); var worn = objects.Select(o => o.InventoryItemId).ToHashSet();
+        if (added.WithAttachments) objects.AddRange((added.BodyAttachments ?? []).Where(o => !worn.Contains(o.InventoryItemId)));
+        var layers = BodyLayerRules.ReadWorn(current.BodyLayersJson).ToList(); var on = layers.Where(l => l.ItemId != null).Select(l => l.ItemId!.Value).ToHashSet();
+        layers.AddRange(BodyLayerRules.ReadWorn(added.BodyLayersJson).Where(l => l.ItemId is { } id && !on.Contains(id)));   // the layers of the outfit go over the ones worn
+        return current with { EquippedItems = [.. slots.Values], WithAttachments = true, BodyAttachments = objects, WithBodyAndAnimations = false, BodyLayersJson = BodyLayerRules.WriteWorn(layers) };
+    }
+
+    /// <summary>Saves what the avatar looks like now over a saved look (the "Atualizar" of an outfit), keeping its name and code.</summary>
+    public static async Task<LookResult> OverwriteAsync(LifeVerseDbContext db, Guid user, Guid id, DateTimeOffset now, CancellationToken ct)
+    {
+        var avatar = await AvatarOfAsync(db, user, ct); if (avatar is null) return new LookResult(false, "not_found");
+        var look = await db.AvatarLooks.SingleOrDefaultAsync(l => l.Id == id && l.AvatarId == avatar.Id, ct); if (look is null) return new LookResult(false, "not_found");
+        look.SnapshotJson = JsonSerializer.Serialize(Snapshot(avatar) with { WithAttachments = true, BodyAttachments = await AvatarAttachments.SnapshotAsync(db, avatar.Id, ct) }, Options); look.UpdatedAt = now;
+        return await SaveAsync(db, ct, Summary(look));
+    }
+
+    /// <summary>The snapshot a look holds (null when it cannot be read).</summary>
+    public static LookSnapshot? SnapshotOf(AvatarLook look) => Read(look.SnapshotJson);
+
+    /// <summary>Puts a snapshot on the avatar after the same checks as any appearance, and saves everything in one step: the avatar is never left half dressed.</summary>
+    public static async Task<LookResult> ApplySnapshotAsync(LifeVerseDbContext db, Guid user, Avatar avatar, LookSnapshot snapshot, DateTimeOffset now, CancellationToken ct)
+    {
         var request = ToRequest(avatar, snapshot); var skippedSkin = false;
         if (AvatarCatalog.Validate(request, await AvatarWearables.ResolverAsync(db, avatar.Id, ct)).Count > 0) return new LookResult(false, "look_invalid");
         // the pictures of the skin must still be the person's: a picture given away or deleted since leaves the skin plain (reported), not the look refused
@@ -153,6 +196,7 @@ public static class AvatarLooks
         if (request.EquippedItems.Any(i => AvatarRules.IsCustom(i.ItemKey)) && (await AvatarWearables.CheckOutfitAsync(db, avatar, request.EquippedItems, ct)).Count > 0) { avatar.CustomModelId = previousBody; return new LookResult(false, "look_invalid"); }
         UserEndpoints.ApplyAvatar(db, avatar, request, now);
         if (overrides is not null && avatar.Appearance is not null) { avatar.Appearance.AnimationOverridesJson = AvatarAnimations.WriteOverrides(overrides); avatar.Appearance.UpdatedAt = now; }
+        if (snapshot.BodyLayersJson is not null && avatar.Appearance is not null) { var (kept, dropped) = await BodyLayers.KeepAsync(db, user, BodyLayerRules.ReadWorn(snapshot.BodyLayersJson), ct); avatar.Appearance.BodyLayersJson = BodyLayerRules.WriteWorn(kept); avatar.Appearance.UpdatedAt = now; skipped.AddRange(dropped.Select(name => "layer:" + name)); }
         if (snapshot.WithAttachments) skipped.AddRange(await AvatarAttachments.RestoreAsync(db, avatar, snapshot.BodyAttachments ?? [], now, ct));
         if (snapshot.WithBodyAndAnimations) avatar.UpdatedAt = now;
         return await SaveAsync(db, ct, UserEndpoints.ToResponse(avatar, await AvatarModels.ActiveAsync(db, avatar, ct), await AvatarWearables.WornInfoAsync(db, avatar, ct), await AvatarAnimations.FilesInfoAsync(db, avatar, ct), LifeVerse.Api.Modules.Groups.GroupService.LabelOf(await LifeVerse.Api.Modules.Groups.GroupService.ActiveOfAsync(db, avatar.UserId, ct))) with { LookSkipped = skipped });
@@ -176,6 +220,8 @@ public static class AvatarLooks
         var look = await db.AvatarLooks.SingleOrDefaultAsync(l => l.Id == id && l.AvatarId == avatar.Id, ct); if (look is null) return new LookResult(false, "not_found");
         if (await db.AvatarLooks.AnyAsync(l => l.AvatarId == avatar.Id && l.Id != id && l.Name.ToLower() == clean.ToLower(), ct)) return new LookResult(false, "name_taken");
         look.Name = clean; look.UpdatedAt = now;
+        if (await db.InventoryFolders.FirstOrDefaultAsync(f => f.LookId == id && f.OwnerUserId == user && f.DeletedAt == null, ct) is { } outfit // the outfit folder keeps the look's name, when no folder beside it has it
+            && !await db.InventoryFolders.AnyAsync(f => f.OwnerUserId == user && f.ParentId == outfit.ParentId && f.Id != outfit.Id && f.DeletedAt == null && f.Name.ToLower() == clean.ToLower(), ct)) { outfit.Name = clean; outfit.UpdatedAt = now; }
         return await SaveAsync(db, ct, Summary(look));
     }
 
@@ -184,6 +230,13 @@ public static class AvatarLooks
         var avatar = await db.Avatars.AsNoTracking().SingleOrDefaultAsync(a => a.UserId == user, ct); if (avatar is null) return new LookResult(false, "not_found");
         var look = await db.AvatarLooks.SingleOrDefaultAsync(l => l.Id == id && l.AvatarId == avatar.Id, ct); if (look is null) return new LookResult(false, "not_found");
         db.AvatarLooks.Remove(look);
+        foreach (var outfit in await db.InventoryFolders.Where(f => f.LookId == id && f.OwnerUserId == user).ToListAsync(ct)) // its outfit folder goes to the bin with its links, as a folder of links
+        {
+            outfit.LookId = null;
+            if (outfit.DeletedAt is not null) continue;
+            var stamp = DateTimeOffset.UtcNow; outfit.DeletedAt = stamp; outfit.UpdatedAt = stamp;
+            foreach (var link in await db.InventoryLinks.Where(l => l.FolderId == outfit.Id && l.DeletedAt == null).ToListAsync(ct)) { link.DeletedAt = stamp; link.DeletedWithFolderId = outfit.Id; }
+        }
         return await SaveAsync(db, ct);
     }
 
@@ -216,7 +269,7 @@ public static class AvatarLooks
         var wanted = CleanName(name) ?? source.Name;
         var free = await FreeNameAsync(db, avatar.Id, wanted, ct); if (free is null) return new LookResult(false, "name_taken");
         // the body and the animation files of the sender are theirs: they do not come in through a code, so the copy leaves the body and animations of whoever puts it on as they are
-        var stripped = snapshot with { WithBodyAndAnimations = false, CustomModelId = null, AnimationOverridesJson = null, WithAttachments = false, BodyAttachments = null, SkinSettingsJson = null }; // and so are the pictures of their skin // the objects of the sender are theirs too
+        var stripped = snapshot with { WithBodyAndAnimations = false, CustomModelId = null, AnimationOverridesJson = null, WithAttachments = false, BodyAttachments = null, SkinSettingsJson = null, BodyLayersJson = null }; // and so are the pictures of their skin and the layers they wear // the objects of the sender are theirs too
         var copy = new AvatarLook { Id = Guid.NewGuid(), AvatarId = avatar.Id, Name = free, SnapshotJson = JsonSerializer.Serialize(stripped, Options), CreatedAt = now, UpdatedAt = now };
         db.AvatarLooks.Add(copy);
         return await SaveAsync(db, ct, Summary(copy));

@@ -13,7 +13,7 @@ public static class UploadPaths
 {
     public const string Asset = "asset", Version = "version", Pack = "pack", AvatarModel = "avatar-model", AvatarWearable = "avatar-wearable", AvatarAnimation = "avatar-animation";
     public static readonly string[] All = [Asset, Version, Pack, AvatarModel, AvatarWearable, AvatarAnimation];
-    public static readonly string[] Categories = ["objects", "textures", "sounds", "animations", "clothing", "accessories", "models"];
+    public static readonly string[] Categories = ["objects", "textures", "sounds", "animations", "clothing", "accessories", "models", "photos"];
     public const long MaxBytes = 100L * 1024 * 1024;
 }
 

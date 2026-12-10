@@ -40,6 +40,26 @@ public sealed class ItemAuditEntry
 }
 
 /// <summary>
+/// A link of the inventory, as in the Second Life viewer: a name in a folder that points at an item the same person holds, without copying it. It is kept apart from the items on
+/// purpose, so a link never counts as holding the thing (when the item is given away, the link only becomes broken). Deleting a link never touches the item.
+/// </summary>
+public sealed class InventoryLink
+{
+    public Guid Id { get; set; }
+    public Guid OwnerUserId { get; set; }
+    /// <summary>The folder the link is in (null: the top of the inventory).</summary>
+    public Guid? FolderId { get; set; }
+    /// <summary>The item it points at; when that item is gone, given away or in the bin, the link is broken.</summary>
+    public Guid TargetItemId { get; set; }
+    public required string Name { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset UpdatedAt { get; set; }
+    /// <summary>Set when the link went to the bin with its folder (restoring the folder brings it back; removing the folder for good removes it).</summary>
+    public DateTimeOffset? DeletedAt { get; set; }
+    public Guid? DeletedWithFolderId { get; set; }
+}
+
+/// <summary>
 /// An item offered by one person to another (a gift, or a transfer). The item stays with the giver, locked ("offered"), until the receiver answers; accepting
 /// moves it in one step, so it never exists twice and never belongs to nobody. Offers that nobody answers expire and release the item.
 /// </summary>
@@ -66,4 +86,39 @@ public sealed class ItemOffer
     public Guid? ResultItemId { get; set; }
     /// <summary>Goes up with every answer; two answers at the same moment cannot both be applied.</summary>
     public long Revision { get; set; }
+    /// <summary>Set on every offer of one folder given at once: the receiver can answer all of them together.</summary>
+    public Guid? BatchId { get; set; }
+    /// <summary>Where the item was inside the folder given, starting with that folder's name ("Kit/Roupas"): accepting rebuilds it under "Itens recebidos".</summary>
+    public string? FolderPath { get; set; }
+}
+
+/// <summary>A folder of the public Library: shared by everybody, read only, filled by an administrator (as the Library of the Second Life viewer).</summary>
+public sealed class LibraryFolder
+{
+    public Guid Id { get; set; }
+    /// <summary>The folder it is in (null: the top of the Library).</summary>
+    public Guid? ParentId { get; set; }
+    public required string Name { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset UpdatedAt { get; set; }
+    public DateTimeOffset? DeletedAt { get; set; }
+}
+
+/// <summary>
+/// A thing of the public Library: an asset of the administrator who put it there, with the name shown and the rights a copy gets. Nobody holds the entry itself: "Copiar para o meu
+/// inventário" makes an ordinary item of that person pointing at the same asset (the file is never copied).
+/// </summary>
+public sealed class LibraryEntry
+{
+    public Guid Id { get; set; }
+    public Guid? FolderId { get; set; }
+    public Guid AssetId { get; set; }
+    public required string Name { get; set; }
+    /// <summary>What the person who copies it may do with the copy, and what the next owner may.</summary>
+    public int OwnerRights { get; set; } = LifeVerse.Shared.Items.ItemRights.All;
+    public int NextOwnerRights { get; set; } = LifeVerse.Shared.Items.ItemRights.All;
+    public Guid AddedByUserId { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset UpdatedAt { get; set; }
+    public DateTimeOffset? DeletedAt { get; set; }
 }

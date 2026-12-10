@@ -4,8 +4,9 @@ using Microsoft.EntityFrameworkCore;
 
 namespace LifeVerse.Api.Modules.Inventory;
 
-public sealed record OfferView(Guid Id, Guid ItemId, string ItemName, Guid FromUserId, string FromName, Guid ToUserId, string ToName, string Kind, string Message, bool KeepCopy, string Status, DateTimeOffset CreatedAt, DateTimeOffset ExpiresAt, Guid? ResultItemId, int Arrives = 0);
+public sealed record OfferView(Guid Id, Guid ItemId, string ItemName, Guid FromUserId, string FromName, Guid ToUserId, string ToName, string Kind, string Message, bool KeepCopy, string Status, DateTimeOffset CreatedAt, DateTimeOffset ExpiresAt, Guid? ResultItemId, int Arrives = 0, Guid? BatchId = null, string? FolderPath = null);
 public sealed record OfferResult(bool Ok, string? Error, ItemOffer? Offer = null, InventoryItem? Item = null);
+public sealed record FolderOfferResult(bool Ok, string? Error, Guid? BatchId = null, int Offered = 0, int LeftOut = 0) { public static FolderOfferResult Fail(string error) => new(false, error); }
 
 /// <summary>
 /// Copying, giving and handing over items. An item is never duplicated and never lost on the way: a copy needs the Copy right; a transfer is an offer the
@@ -14,7 +15,7 @@ public sealed record OfferResult(bool Ok, string? Error, ItemOffer? Offer = null
 /// </summary>
 public static class ItemTransfers
 {
-    public const int MaxOutgoing = 20, MaxIncoming = 50, MaxItemsPerPerson = 20_000, MessageLength = 200;
+    public const int MaxOutgoing = 20, MaxIncoming = 50, MaxItemsPerPerson = 20_000, MessageLength = 200, MaxFolderItems = 50;
     public static readonly TimeSpan OfferLife = TimeSpan.FromDays(7);
 
     // ---- copying ------------------------------------------------------------------------------------------------------------------
@@ -60,8 +61,8 @@ public static class ItemTransfers
         if (access.Item!.OwnerUserId != from) return await Denied(db, from, access.Item, "offer", "not_allowed", "only the holder can hand an item over", now, ct);
         if (keepCopy && !ItemRights.Has(access.Held, Right.Copy)) return await Denied(db, from, access.Item, "offer", "keep_copy_needs_copy", "the item cannot be copied", now, ct);
         if (!ItemRights.IsCopyable(access.Item.OwnerRights) && await Worlds.ObjectRights.InUseAsync(db, from, access.Item.AssetId, null, ct)) return await Denied(db, from, access.Item, "offer", "item_in_use", "it is part of an object in the world; return the object first", now, ct); // giving it away would leave a copy behind
-        if (await db.ItemOffers.CountAsync(o => o.FromUserId == from && o.Status == "pending", ct) >= MaxOutgoing) return new OfferResult(false, "too_many_offers");
-        if (await db.ItemOffers.CountAsync(o => o.ToUserId == to && o.Status == "pending", ct) >= MaxIncoming) return new OfferResult(false, "recipient_full");
+        if (await OutgoingAsync(db, from, ct) >= MaxOutgoing) return new OfferResult(false, "too_many_offers");
+        if (await IncomingAsync(db, to, ct) >= MaxIncoming) return new OfferResult(false, "recipient_full");
 
         var item = await db.InventoryItems.FirstAsync(i => i.Id == itemId, ct);
         if (item.Revision != access.Item!.Revision || item.Status != ItemRightsService.Active || item.DeletedAt is not null || item.OwnerUserId != from) return new OfferResult(false, "item_busy"); // it changed between the check and now (placed, sold, offered): the check no longer holds
@@ -81,6 +82,97 @@ public static class ItemTransfers
     private static async Task<OfferResult> Denied(LifeVerseDbContext db, Guid actor, InventoryItem item, string action, string error, string detail, DateTimeOffset now, CancellationToken ct)
     {
         ItemRightsService.Audit(db, actor, "denied", "denied", item.Id, item.AssetId, item.OwnerUserId, null, $"{action}: {detail}", now); await db.SaveChangesAsync(ct); return new OfferResult(false, error);
+    }
+
+    /// <summary>Pending offers a person has sent; the offers of one folder count as one.</summary>
+    private static Task<int> OutgoingAsync(LifeVerseDbContext db, Guid from, CancellationToken ct) => db.ItemOffers.Where(o => o.FromUserId == from && o.Status == "pending").Select(o => o.BatchId ?? o.Id).Distinct().CountAsync(ct);
+    private static Task<int> IncomingAsync(LifeVerseDbContext db, Guid to, CancellationToken ct) => db.ItemOffers.Where(o => o.ToUserId == to && o.Status == "pending").Select(o => o.BatchId ?? o.Id).Distinct().CountAsync(ct);
+
+    /// <summary>
+    /// Offers a whole folder, as giving a folder in the Second Life viewer: one offer per item that may be handed over (Transfer, and Copy when the giver keeps theirs), all in one batch,
+    /// each remembering where it was ("Kit/Roupas") so that accepting rebuilds the folders under "Itens recebidos". Items that may not be given are left out and counted.
+    /// Everything is offered at once or nothing is; the same key gives back the same batch.
+    /// </summary>
+    public static async Task<FolderOfferResult> OfferFolderAsync(LifeVerseDbContext db, Guid from, Guid folderId, Guid to, string? kind, string? message, bool keepCopy, string? idempotencyKey, DateTimeOffset now, CancellationToken ct)
+    {
+        if (idempotencyKey is not { Length: >= 8 and <= 80 }) return FolderOfferResult.Fail("bad_key");
+        kind = (kind ?? "gift").Trim().ToLowerInvariant(); if (kind is not ("gift" or "transfer")) return FolderOfferResult.Fail("bad_kind");
+        var prefix = idempotencyKey + ":";
+        if (await db.ItemOffers.AsNoTracking().Where(o => o.FromUserId == from && o.IdempotencyKey.StartsWith(prefix)).Select(o => new { o.BatchId, o.ToUserId }).FirstOrDefaultAsync(ct) is { } same)
+            return same.ToUserId == to ? new FolderOfferResult(true, null, same.BatchId, await db.ItemOffers.CountAsync(o => o.BatchId == same.BatchId, ct)) : FolderOfferResult.Fail("key_reused");
+        if (to == from) return FolderOfferResult.Fail("to_self");
+        if (!await db.Users.AsNoTracking().AnyAsync(u => u.Id == to && u.DeletedAt == null && u.Status == "active", ct)) return FolderOfferResult.Fail("recipient_not_found");
+        if (await db.UserBlocks.AsNoTracking().AnyAsync(b => (b.UserId == from && b.BlockedUserId == to) || (b.UserId == to && b.BlockedUserId == from), ct)) return FolderOfferResult.Fail("recipient_not_found");
+        var live = await db.InventoryFolders.AsNoTracking().Where(f => f.OwnerUserId == from && f.DeletedAt == null).ToListAsync(ct);
+        var root = live.FirstOrDefault(f => f.Id == folderId); if (root is null) return FolderOfferResult.Fail("not_found");
+        if (root.SystemType is not null) return FolderOfferResult.Fail("system_folder");
+        var inside = FolderRules.Subtree(live.Select(f => new FolderRules.Node(f.Id, f.ParentId)), folderId); var byId = live.ToDictionary(f => f.Id);
+        string PathOf(Guid id)
+        {
+            var names = new List<string>(); Guid? at = id;
+            while (at is { } here && byId.TryGetValue(here, out var folder)) { names.Insert(0, folder.Name); at = here == folderId ? null : folder.ParentId; }
+            return string.Join('/', names);
+        }
+        var items = await db.InventoryItems.Where(i => i.OwnerUserId == from && i.FolderId != null && inside.Contains(i.FolderId.Value) && i.DeletedAt == null && i.Status == ItemRightsService.Active).OrderBy(i => i.DisplayName).ToListAsync(ct);
+        var giving = items.Where(i => ItemRights.Has(i.OwnerRights, Right.Transfer) && (!keepCopy || ItemRights.Has(i.OwnerRights, Right.Copy))).ToList();
+        var inWorld = new List<InventoryItem>();
+        foreach (var item in giving.Where(i => !ItemRights.IsCopyable(i.OwnerRights))) if (await Worlds.ObjectRights.InUseAsync(db, from, item.AssetId, null, ct)) inWorld.Add(item);
+        giving = [.. giving.Except(inWorld)];
+        if (giving.Count == 0) return FolderOfferResult.Fail("nothing_to_give");
+        if (giving.Count > MaxFolderItems) return FolderOfferResult.Fail("folder_too_big");
+        if (await OutgoingAsync(db, from, ct) >= MaxOutgoing) return FolderOfferResult.Fail("too_many_offers");
+        if (await IncomingAsync(db, to, ct) >= MaxIncoming) return FolderOfferResult.Fail("recipient_full");
+        var text = new string([.. (message ?? string.Empty).Where(c => !char.IsControl(c) || c == ' ')]).Trim(); if (text.Length > MessageLength) text = text[..MessageLength];
+        var batch = Guid.NewGuid();
+        foreach (var item in giving)
+        {
+            if (!keepCopy) { item.Status = ItemRightsService.Offered; item.Revision++; item.UpdatedAt = now; }
+            var path = PathOf(item.FolderId!.Value); if (path.Length > LifeVerseDbContext.FolderPathLength) path = path[..LifeVerseDbContext.FolderPathLength];
+            db.ItemOffers.Add(new ItemOffer { Id = Guid.NewGuid(), ItemId = item.Id, AssetId = item.AssetId, FromUserId = from, ToUserId = to, Kind = kind, Message = text, KeepCopy = keepCopy, Status = "pending", IdempotencyKey = prefix + item.Id.ToString("N"), CreatedAt = now, ExpiresAt = now + OfferLife, BatchId = batch, FolderPath = path });
+        }
+        ItemRightsService.Audit(db, from, "transfer_offer", "ok", null, null, from, to, $"folder \"{root.Name}\": {giving.Count} item(s) offered, {items.Count - giving.Count} left out ({kind}{(keepCopy ? ", keeping copies" : string.Empty)})", now);
+        try { await db.SaveChangesAsync(ct); }
+        catch (Exception exception) when (RaceFailures.IsRace(exception)) { db.ChangeTracker.Clear(); return FolderOfferResult.Fail("item_busy"); } // an item changed on the way (offered, placed, sold): nothing was offered
+        return new FolderOfferResult(true, null, batch, giving.Count, items.Count - giving.Count);
+    }
+
+    /// <summary>Answers every pending offer of one batch: accepting brings each item in (an item that is gone meanwhile is skipped), rejecting gives them all back.</summary>
+    public static async Task<(int Done, int Failed, List<ItemOffer> Answered)> AnswerBatchAsync(LifeVerseDbContext db, Guid actor, Guid batchId, bool accept, DateTimeOffset now, CancellationToken ct)
+    {
+        var ids = await db.ItemOffers.AsNoTracking().Where(o => o.BatchId == batchId && o.ToUserId == actor && o.Status == "pending").OrderBy(o => o.FolderPath).ThenBy(o => o.CreatedAt).Select(o => o.Id).ToListAsync(ct);
+        int done = 0, failed = 0; var answered = new List<ItemOffer>();
+        foreach (var id in ids)
+        {
+            var result = accept ? await AcceptAsync(db, actor, id, now, ct) : await RejectAsync(db, actor, id, now, ct);
+            if (result.Ok) { done++; if (result.Offer is { } o) answered.Add(o); } else failed++;
+            db.ChangeTracker.Clear();
+        }
+        return (done, failed, answered);
+    }
+
+    /// <summary>
+    /// The folder under "Itens recebidos" that matches where a given item was ("Kit/Roupas"), made when it is missing. When the inventory cannot hold more folders, or they would be
+    /// too deep, the item stays in the nearest folder that could be made.
+    /// </summary>
+    private static async Task<Guid?> ReceivedPathAsync(LifeVerseDbContext db, Guid owner, string path, DateTimeOffset now, CancellationToken ct)
+    {
+        var system = await SystemFolders.EnsureAsync(db, owner, now, ct); var parent = system[SystemFolders.Received].Id;
+        var live = await db.InventoryFolders.Where(f => f.OwnerUserId == owner && f.DeletedAt == null).ToListAsync(ct);
+        foreach (var local in db.InventoryFolders.Local.Where(f => f.OwnerUserId == owner && f.DeletedAt == null && live.All(l => l.Id != f.Id))) live.Add(local);
+        var parents = live.ToDictionary(f => f.Id, f => f.ParentId);
+        foreach (var raw in path.Split('/', StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (FolderRules.CleanName(raw) is not { } name) break;
+            var found = live.FirstOrDefault(f => f.ParentId == parent && string.Equals(f.Name, name, StringComparison.CurrentCultureIgnoreCase));
+            if (found is null)
+            {
+                if (live.Count >= FolderRules.MaxFolders || FolderRules.DepthOf(parents, parent) + 1 > FolderRules.MaxDepth) break;
+                found = new InventoryFolder { Id = Guid.NewGuid(), OwnerUserId = owner, ParentId = parent, Name = name, CreatedAt = now, UpdatedAt = now };
+                db.InventoryFolders.Add(found); live.Add(found); parents[found.Id] = parent;
+            }
+            parent = found.Id;
+        }
+        return parent;
     }
 
     // ---- answering ----------------------------------------------------------------------------------------------------------------
@@ -113,6 +205,7 @@ public static class ItemTransfers
         }
         offer.Status = "accepted"; offer.RespondedAt = now; offer.Revision++;
         ItemRightsService.RecordOwner(db, result, actor, offer.FromUserId, reason, now);
+        if (offer.FolderPath is { Length: > 0 } path && db.RoutesIntoSystemFolders) result.FolderId = await ReceivedPathAsync(db, actor, path, now, ct); // a folder given: the same folders again, under "Itens recebidos"
         ItemRightsService.Audit(db, actor, offer.Kind == "gift" ? "gift" : "transfer_accept", "ok", result.Id, result.AssetId, offer.FromUserId, actor, offer.KeepCopy ? $"copy of {item.Id}" : "moved", now);
         try { await db.SaveChangesAsync(ct); return new OfferResult(true, null, offer, result); }
         catch (Exception exception) when (RaceFailures.IsRace(exception)) { db.ChangeTracker.Clear(); return new OfferResult(false, "stale"); } // another answer won; nothing here was applied
@@ -165,7 +258,7 @@ public static class ItemTransfers
         var offers = await query.OrderByDescending(o => o.CreatedAt).ThenBy(o => o.Id).Take(100).ToListAsync(ct); if (offers.Count == 0) return [];
         var people = offers.SelectMany(o => new[] { o.FromUserId, o.ToUserId }).Distinct().ToList(); var names = await db.Users.AsNoTracking().Where(u => people.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.Username, ct);
         var itemIds = offers.Select(o => o.ItemId).Distinct().ToList(); var items = await db.InventoryItems.AsNoTracking().Where(i => itemIds.Contains(i.Id)).ToDictionaryAsync(i => i.Id, i => i.DisplayName, ct); var arrives = await db.InventoryItems.AsNoTracking().Where(i => itemIds.Contains(i.Id)).ToDictionaryAsync(i => i.Id, i => new ItemPermissions(i.OwnerRights, i.GroupRights, i.NextOwnerRights).ForNextOwner().Owner, ct); // what the receiver would hold
-        return [.. offers.Select(o => new OfferView(o.Id, o.ItemId, items.GetValueOrDefault(o.ItemId, "item removido"), o.FromUserId, names.GetValueOrDefault(o.FromUserId, "conta removida"), o.ToUserId, names.GetValueOrDefault(o.ToUserId, "conta removida"), o.Kind, o.Message, o.KeepCopy, o.Status, o.CreatedAt, o.ExpiresAt, o.ResultItemId, arrives.GetValueOrDefault(o.ItemId)))];
+        return [.. offers.Select(o => new OfferView(o.Id, o.ItemId, items.GetValueOrDefault(o.ItemId, "item removido"), o.FromUserId, names.GetValueOrDefault(o.FromUserId, "conta removida"), o.ToUserId, names.GetValueOrDefault(o.ToUserId, "conta removida"), o.Kind, o.Message, o.KeepCopy, o.Status, o.CreatedAt, o.ExpiresAt, o.ResultItemId, arrives.GetValueOrDefault(o.ItemId), o.BatchId, o.FolderPath))];
     }
 }
 

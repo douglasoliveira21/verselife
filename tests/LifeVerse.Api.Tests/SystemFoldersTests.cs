@@ -78,7 +78,7 @@ public sealed class SystemFoldersTests : IDisposable
     {
         _off.InventoryFolders.Add(new InventoryFolder { Id = Guid.NewGuid(), OwnerUserId = _ana, Name = "Notas", CreatedAt = _now, UpdatedAt = _now }); await _off.SaveChangesAsync();
         await SystemFolders.EnsureAsync(_db, _ana, _now, default); await _db.SaveChangesAsync();
-        Assert.Equal("Notas (sistema)", (await FolderOf(_db, "notecards")).Name); Assert.Equal(10, await _db.InventoryFolders.CountAsync(f => f.SystemType != null));
+        Assert.Equal("Notas (sistema)", (await FolderOf(_db, "notecards")).Name); Assert.Equal(SystemFolders.All.Count + SystemFolders.ClothingKinds.Count, await _db.InventoryFolders.CountAsync(f => f.SystemType != null));
     }
 
     [Fact]
@@ -136,9 +136,9 @@ public sealed class SystemFoldersTests : IDisposable
             await using var db = new LifeVerseDbContext(options); await db.Database.MigrateAsync();
             var user = new User { Id = _ana, Username = "ana", NormalizedUsername = "ANA", Email = "a@t.local", NormalizedEmail = "A@T.LOCAL", PasswordHash = "x", CreatedAt = _now, UpdatedAt = _now }; db.Users.Add(user); await db.SaveChangesAsync();
             var note = await Make(db, "notecard", "oi"); var script = await Make(db, "script");
-            var folders = await db.InventoryFolders.Where(f => f.OwnerUserId == _ana && f.SystemType != null).ToListAsync(); Assert.Equal(10, folders.Count); // all ten are made the first time one is needed
+            var folders = await db.InventoryFolders.Where(f => f.OwnerUserId == _ana && f.SystemType != null).ToListAsync(); Assert.Equal(SystemFolders.All.Count + SystemFolders.ClothingKinds.Count, folders.Count); // all of them are made the first time one is needed
             Assert.Equal(folders.Single(f => f.SystemType == "notecards").Id, (await db.InventoryItems.SingleAsync(i => i.Id == note.ItemId)).FolderId);
-            Assert.Equal(0, await SystemFolders.BackfillAsync(db, _ana, _now, default)); Assert.Equal(10, await db.InventoryFolders.CountAsync(f => f.SystemType != null));
+            Assert.Equal(0, await SystemFolders.BackfillAsync(db, _ana, _now, default)); Assert.Equal(SystemFolders.All.Count + SystemFolders.ClothingKinds.Count, await db.InventoryFolders.CountAsync(f => f.SystemType != null));
             db.InventoryFolders.Add(new InventoryFolder { Id = Guid.NewGuid(), OwnerUserId = _ana, Name = "Duplicada", SystemType = "notecards", CreatedAt = _now, UpdatedAt = _now });
             await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync());
         }

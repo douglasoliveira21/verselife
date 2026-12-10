@@ -33,19 +33,26 @@ public static class TextItems
     public static string? CategoryOf(string? kind) => (kind ?? string.Empty).Trim().ToLowerInvariant() switch
     {
         "script" or "scripts" => "scripts", "notecard" or "notecards" or "nota" => "notecards", "gesture" or "gestures" or "gesto" => "gestures",
-        "landmark" or "landmarks" or "marco" => "landmarks", "bodypart" or "bodyparts" or "parte" => "bodyparts", _ => null
+        "landmark" or "landmarks" or "marco" => "landmarks", "bodypart" or "bodyparts" or "parte" => "bodyparts",
+        "callingcard" or "callingcards" or "cartao" or "cartão" => "callingcards", "material" or "materials" => "materials", "setting" or "settings" or "configuracao" or "configuração" => "settings",
+        "tattoo" or "tattoos" or "tatuagem" => "tattoos", "alpha" or "alphas" or "alfa" => "alphas", "universal" or "universals" => "universals", _ => null
     };
     /// <summary>Whether the category is one of the small things this class keeps as text (a script, a note, or a gesture, landmark or body part kept as JSON).</summary>
-    public static bool IsTextCategory(string? category) => category is "scripts" or "notecards" or "gestures" or "landmarks" or "bodyparts";
-    public static string KindOf(string category) => category switch { "scripts" => "script", "gestures" => "gesture", "landmarks" => "landmark", "bodyparts" => "bodypart", _ => "notecard" };
+    public static bool IsTextCategory(string? category) => category is "scripts" or "notecards" or "gestures" or "landmarks" or "bodyparts" or "callingcards" or "materials" or "settings" or "tattoos" or "alphas" or "universals";
+    public static string KindOf(string category) => category switch
+    {
+        "scripts" => "script", "gestures" => "gesture", "landmarks" => "landmark", "bodyparts" => "bodypart", "callingcards" => "callingcard", "materials" => "material", "settings" => "setting", "tattoos" => "tattoo", "alphas" => "alpha", "universals" => "universal", _ => "notecard"
+    };
     private static string MimeOf(string category) => category switch { "scripts" => ScriptMime, "notecards" => NotecardMime, _ => JsonMime };
-    private static string DefaultName(string category) => category switch { "scripts" => "Script novo", "gestures" => "Gesto novo", "landmarks" => "Marco novo", "bodyparts" => "Parte do corpo nova", _ => "Nota nova" };
-    private static string? DefaultText(string category) => category switch { "scripts" => DefaultScript, "notecards" => string.Empty, "gestures" => "{\"steps\":[{\"type\":\"animation\",\"id\":\"wave\"}]}", "bodyparts" => "{\"part\":\"shape\"}", _ => null };
+    private static string DefaultName(string category) => category switch { "tattoos" => "Tatuagem nova", "alphas" => "Máscara alfa nova", "universals" => "Camada universal nova", "scripts" => "Script novo", "gestures" => "Gesto novo", "landmarks" => "Marco novo", "bodyparts" => "Parte do corpo nova", "callingcards" => "Cartão de contato", "materials" => "Material novo", "settings" => "Configuração nova", _ => "Nota nova" };
+    private static string? DefaultText(string category) => category switch { "scripts" => DefaultScript, "notecards" => string.Empty, "gestures" => "{\"steps\":[{\"type\":\"animation\",\"id\":\"wave\"}]}", "bodyparts" => "{\"part\":\"shape\"}",
+        "materials" => "{\"color\":\"#FFFFFF\",\"roughness\":0.5,\"metallic\":0}", "settings" => "{\"kind\":\"environment\",\"look\":{}}",
+        "tattoos" => BodyLayerRules.Empty(BodyLayerRules.Tattoo), "alphas" => BodyLayerRules.Empty(BodyLayerRules.Alpha), "universals" => BodyLayerRules.Empty(BodyLayerRules.Universal), _ => null };
 
     private static readonly Regex Hex = new("^#[0-9A-Fa-f]{6}$", RegexOptions.Compiled), Trigger = new("^/[a-z0-9]{2,16}$", RegexOptions.Compiled);
 
     /// <summary>Null when the JSON of a gesture, landmark or body part holds what that kind needs (notes and scripts are free text).</summary>
-    public static async Task<string?> CheckContentAsync(LifeVerseDbContext db, string category, string text, CancellationToken ct)
+    public static async Task<string?> CheckContentAsync(LifeVerseDbContext db, string category, string text, CancellationToken ct, Guid? actor = null, Guid? maker = null)
     {
         if (category is "scripts" or "notecards") return null;
         if (text.Length > 4096) return "text_too_long";
@@ -57,6 +64,12 @@ public static class TextItems
             {
                 case "gestures": return CheckGesture(root);
                 case "bodyparts": return CheckBodyPart(root);
+                case "callingcards": return await CheckCallingCardAsync(db, root, ct);
+                case "materials": return actor is { } who && await LifeVerse.Api.Modules.Assets.MaterialAssets.ValidateAsync(db, who, text, null, ct) is null ? null : "invalid_material";
+                case "settings": return CheckSetting(root);
+                case "tattoos" or "alphas" or "universals":
+                    if (BodyLayerRules.Check(text, BodyLayerRules.KindOfCategory(category)) is { } badLayer) return badLayer;
+                    return actor is { } wearer ? await LifeVerse.Api.Modules.Users.AvatarSkin.CheckAssetsAsync(db, wearer, BodyLayerRules.Assets([BodyLayerRules.Read(text)!]), ct, maker) : null;
                 default: return await CheckLandmarkAsync(db, root, ct);
             }
         }
@@ -97,6 +110,21 @@ public static class TextItems
         }
     }
 
+    /// <summary>A calling card points at a person who exists (as in the Second Life viewer, a card per friend; opening it shows their profile).</summary>
+    private static async Task<string?> CheckCallingCardAsync(LifeVerseDbContext db, JsonElement root, CancellationToken ct)
+    {
+        if (!root.TryGetProperty("userId", out var user) || user.ValueKind != JsonValueKind.String || !Guid.TryParse(user.GetString(), out var userId)) return "invalid_person";
+        return await db.Users.AsNoTracking().AnyAsync(u => u.Id == userId && u.DeletedAt == null, ct) ? null : "invalid_person";
+    }
+
+    /// <summary>A personal setting kept as an item: for now the look of the sky and light (the same settings an island's environment takes), applied only for the person.</summary>
+    private static string? CheckSetting(JsonElement root)
+    {
+        if (!root.TryGetProperty("kind", out var kind) || kind.ValueKind != JsonValueKind.String || kind.GetString() != "environment") return "invalid_setting";
+        if (!root.TryGetProperty("look", out var look)) return "invalid_setting";
+        return LifeVerse.Api.Modules.Worlds.IslandEnvironmentManagement.Check(look).Json is null ? "invalid_setting" : null;
+    }
+
     private static async Task<string?> CheckLandmarkAsync(LifeVerseDbContext db, JsonElement root, CancellationToken ct)
     {
         if (!root.TryGetProperty("islandId", out var island) || island.ValueKind != JsonValueKind.String || !Guid.TryParse(island.GetString(), out var islandId)) return "invalid_island";
@@ -131,11 +159,13 @@ public static class TextItems
         if (CategoryOf(request.Kind) is not { } category) return InventoryOutcome.Fail("invalid_kind");
         if (CleanName(request.Name, category) is not { } name) return InventoryOutcome.Fail("invalid_name");
         var text = request.Text ?? DefaultText(category); if (text is null) return InventoryOutcome.Fail("invalid_text"); if (CheckText(text) is { } bad) return InventoryOutcome.Fail(bad);
-        if (await CheckContentAsync(db, category, text, ct) is { } badContent) return InventoryOutcome.Fail(badContent);
+        if (await CheckContentAsync(db, category, text, ct, owner) is { } badContent) return InventoryOutcome.Fail(badContent);
         var inInventory = request.InInventory != false;
         if (inInventory)
         {
             if (request.FolderId is { } folder && !await db.InventoryFolders.AnyAsync(f => f.Id == folder && f.OwnerUserId == owner && f.DeletedAt == null, ct)) return InventoryOutcome.Fail("not_found");
+            if (request.FolderId is { } typed && await db.InventoryFolders.AsNoTracking().Where(f => f.Id == typed).Select(f => f.SystemType).FirstOrDefaultAsync(ct) is { } system
+                && system.StartsWith(SystemFolders.ClothingPrefix, StringComparison.Ordinal) && system != SystemFolders.ClothingKeyOf(category)) return InventoryOutcome.Fail("wrong_clothing_type");
             if (await db.InventoryItems.CountAsync(i => i.OwnerUserId == owner && i.DeletedAt == null, ct) >= ItemTransfers.MaxItemsPerPerson) return InventoryOutcome.Fail("inventory_full");
         }
         if (!await InventoryStorage.FitsAsync(db, owner, Encoding.UTF8.GetByteCount(text), quota, ct)) return InventoryOutcome.Fail("storage_full");
@@ -158,7 +188,7 @@ public static class TextItems
     {
         var items = tracking ? db.InventoryItems : db.InventoryItems.AsNoTracking();
         var item = await items.SingleOrDefaultAsync(i => i.Id == itemId && i.OwnerUserId == user && i.DeletedAt == null && i.Status == "active", ct); if (item is null) return (null, null);
-        var asset = await db.Assets.AsNoTracking().SingleOrDefaultAsync(a => a.Id == item.AssetId && a.DeletedAt == null && (a.Category == "scripts" || a.Category == "notecards" || a.Category == "gestures" || a.Category == "landmarks" || a.Category == "bodyparts"), ct);
+        var asset = await db.Assets.AsNoTracking().SingleOrDefaultAsync(a => a.Id == item.AssetId && a.DeletedAt == null && (a.Category == "scripts" || a.Category == "notecards" || a.Category == "gestures" || a.Category == "landmarks" || a.Category == "bodyparts" || a.Category == "callingcards" || a.Category == "materials" || a.Category == "settings" || a.Category == "tattoos" || a.Category == "alphas" || a.Category == "universals"), ct);
         return (item, asset);
     }
 
@@ -178,10 +208,11 @@ public static class TextItems
         if (!ItemRights.Has(item.OwnerRights, Right.Modify)) return InventoryOutcome.Fail("no_modify");
         if (CleanName(request.Name ?? item.DisplayName, asset.Category) is not { } name) return InventoryOutcome.Fail("invalid_name");
         var text = request.Text ?? string.Empty; if (CheckText(text) is { } bad) return InventoryOutcome.Fail(bad);
-        if (await CheckContentAsync(db, asset.Category, text, ct) is { } badContent) return InventoryOutcome.Fail(badContent);
+        if (await CheckContentAsync(db, asset.Category, text, ct, user, asset.CreatorUserId) is { } badContent) return InventoryOutcome.Fail(badContent);
         if (!await InventoryStorage.FitsAsync(db, user, Encoding.UTF8.GetByteCount(text), quota, ct)) return InventoryOutcome.Fail("storage_full");
         var saved = await StoreAsync(db, storage, user, asset.CreatorUserId, name, asset.Category, text, now, ct);
         item.AssetId = saved.Id; item.DisplayName = name; item.UpdatedAt = now; item.LastUsedAt = now; item.Revision++;
+        if (BodyLayerRules.IsLayerCategory(saved.Category)) await LifeVerse.Api.Modules.Users.BodyLayers.RefreshAsync(db, user, item.Id, name, text, now, ct);   // a worn layer shows the change at once
         await db.SaveChangesAsync(ct);
         return InventoryOutcome.Done(new TextItemView(item.Id, saved.Id, name, KindOf(saved.Category), saved.Category, text, true));
     }

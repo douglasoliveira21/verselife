@@ -45,7 +45,8 @@ public sealed record AvatarResponse(
     string AnimationFilesJson = "[]",
     IReadOnlyList<string>? LookSkipped = null,
     string GroupLabel = "",
-    string SkinSettingsJson = "{}");
+    string SkinSettingsJson = "{}",
+    string BodyLayersJson = "[]");
 
 public static partial class AvatarCatalog
 {
