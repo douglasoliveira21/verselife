@@ -269,7 +269,7 @@ Cada fase termina com testes rodados e um relatório, e sem perder nenhuma funç
 - Auditoria com IP, valor, motivo, resultado e aprovação.
 - Alertas.
 
-**Fase 4. Ilhas sem poder sobre o dinheiro alheio.** Feita em 10/12/2026: ver [FASE-4.md](FASE-4.md). Só vale por completo depois de ligar as duas chaves do passo 4 de lá.
+**Fase 4. Ilhas sem poder sobre o dinheiro alheio.** Feita em 10/12/2026: ver [FASE-4.md](FASE-4.md). Só vale por completo depois dos passos 4 e 5 de lá.
 - Cada servidor de ilha recebe uma **credencial própria e de curta duração**, ligada ao id dele.
 - Um pagamento de script passa a exigir um **comprovante assinado pelo jogo do jogador**:
   - o jogador confirma no próprio jogo;

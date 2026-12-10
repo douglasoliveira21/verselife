@@ -1,7 +1,7 @@
 # Fase 4: ilhas sem poder sobre o dinheiro dos jogadores
 
 Feita em 10/12/2026, depois da Fase 3. Ela trata o **V1** da [auditoria](AUDITORIA-FINANCEIRA.md):
-- fecha a segunda metade (o servidor da ilha dizia à API quem pagava, e a API acreditava), **depois do passo 4 abaixo**;
+- fecha a segunda metade (o servidor da ilha dizia à API quem pagava, e a API acreditava), **depois do passo 5 abaixo**;
 - reduz a primeira (todas as ilhas usavam a mesma chave da plataforma inteira). O que falta está no fim deste documento.
 
 ## Antes e depois
@@ -26,24 +26,34 @@ Nada muda para quem joga, além da linha com o valor na janela de pagamento.
 
 ## Como pôr no ar
 
-As novidades entram **desligadas**, para que nada pare enquanto as versões antigas ainda estão no ar. São quatro passos, nesta ordem:
+As novidades entram **desligadas**, para que nada pare enquanto as versões antigas ainda estão no ar. São cinco passos, nesta ordem:
 
 1. **Deploy da API** (`app`). Os comprovantes e as credenciais passam a existir, mas ninguém é obrigado a usar.
-2. **Deploy do serviço das ilhas** (`island-supervisor`), que traz o supervisor e o servidor da ilha novos. Como da outra vez, a troca da ilha precisa de um commit novo, Deploy e Stop/Start.
-   - Depois disso, cada ilha liga com a própria credencial.
-   - Para conferir, procure no log do `island-supervisor`: **não pode aparecer** "the API gave no credential".
-3. **Publicar o jogo novo, 0.9.17, como obrigatório.** É ele que pede o comprovante quando a pessoa clica em "Pagar". O protocolo não mudou, então o jogo 0.9.16 continua entrando nas ilhas novas.
-4. **Quando todos estiverem na 0.9.17**, no serviço **app** → **Environment**, crie as duas variáveis abaixo e faça **Deploy**:
+2. **Deploy do serviço das ilhas** (`island-supervisor`), com o código novo. Nada muda ainda: o supervisor continua passando a chave da plataforma às ilhas.
+3. **Publicar a versão 0.9.17 dos dois pacotes**, o jogo (obrigatório) e o servidor da ilha (`SERVER_URL` e `SERVER_SHA256` no `island-supervisor`, seguido de Deploy e Stop/Start).
+   - O jogo novo pede o comprovante quando a pessoa clica em "Pagar".
+   - O servidor da ilha novo sabe usar e renovar a credencial própria.
+   - O protocolo não mudou, então o jogo 0.9.16 continua entrando nas ilhas novas.
+4. **Ligar a credencial própria das ilhas:** no `island-supervisor` → **Environment**, crie `LIFEVERSE_ISLAND_CREDENTIALS` = `1` e faça Deploy e Stop/Start.
+   - No log, deve aparecer `started island …`, e **não** deve aparecer "the API gave no credential", "could not get a credential" nem `LIFEVERSE_SERVICE_KEY is required`.
+   - **Nunca ligue isso com o servidor da ilha 0.9.16**: ele não lê a credencial e não liga sem a chave (aconteceu em 10/12/2026, ver abaixo).
+5. **Quando todos estiverem na 0.9.17**, no serviço **app** → **Environment**, crie as duas variáveis abaixo e faça **Deploy**:
    - `Economy__ScriptPaymentGrantRequired` = `true`: daí em diante **nenhum pagamento de script acontece sem o comprovante do jogador**.
    - `IslandServer__PlatformKeyOnIslandRoutes` = `false`: daí em diante **a chave da plataforma não abre mais as rotas das ilhas**, só as do supervisor.
 
 **Para voltar atrás:** apague as duas variáveis e faça Deploy.
 
-**Se o passo 4 for feito antes da hora:**
+**Se o passo 5 for feito antes da hora:**
 - quem ainda estiver na 0.9.16 não consegue pagar objetos com script (o objeto recebe "pagamento recusado");
 - uma ilha com o servidor antigo não consegue entrar.
 
 Nenhuma moeda se perde em nenhum dos dois casos.
+
+## O que deu errado no primeiro deploy (10/12/2026)
+
+O primeiro supervisor da Fase 4 (commit 828bebd) já entregava a credencial às ilhas e mandava a chave da plataforma **vazia**. Mas o servidor da ilha no ar era o pacote 0.9.16, que não conhece a credencial. Ele parou com `LIFEVERSE_SERVICE_KEY is required`, e as ilhas não ligaram.
+
+A correção: o supervisor só pede credenciais quando `LIFEVERSE_ISLAND_CREDENTIALS=1`. Sem essa variável, faz como antes.
 
 ## Testes
 
@@ -79,7 +89,7 @@ Rodados em 10/12/2026:
 - **A chave da plataforma ainda fica no mesmo contêiner das ilhas.**
   - O supervisor precisa dela, e hoje as ilhas rodam no mesmo contêiner e com o mesmo usuário do sistema (root).
   - Uma ilha invadida a ponto de executar comandos no sistema ainda poderia ler a chave do supervisor.
-  - Mesmo assim, ela **não consegue gastar o dinheiro de ninguém**: depois do passo 4, todo pagamento de jogador exige o comprovante assinado pelo jogo dele, e a chave da plataforma não fabrica comprovantes.
+  - Mesmo assim, ela **não consegue gastar o dinheiro de ninguém**: depois do passo 5, todo pagamento de jogador exige o comprovante assinado pelo jogo dele, e a chave da plataforma não fabrica comprovantes.
   - Para fechar isso de vez, é preciso rodar cada ilha com um usuário próprio do sistema, sem acesso ao supervisor. Isso entra na **Fase 6** (infraestrutura).
 - **Pagamentos que saem da carteira do dono de um objeto** (`economy.pay` dos scripts) continuam dependendo da autorização que o dono dá ao script, com limite por pagamento, limite por dia e prazo. Uma ilha invadida ainda poderia usar essa autorização até esses limites, mas só para objetos da própria ilha.
 - **Entregas de itens por script** seguem a mesma regra de antes: só objetos da própria ilha.

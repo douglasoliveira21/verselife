@@ -22,7 +22,10 @@ void Log(string message) => Console.WriteLine($"{{\"timestamp\":\"{DateTimeOffse
 using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
 http.DefaultRequestHeaders.Add("X-LifeVerse-Service-Key", serviceKey);
 var launcher = SystemProcessLauncher.ForUnity(Optional("SUPERVISOR_UNITY_SERVER_PATH", "/opt/lifeverse-server/LifeVerseServer.x86_64"), Console.WriteLine);
-var supervisor = new IslandProcessSupervisor(options, new HttpPendingIslands(http, apiUrl), launcher, () => DateTimeOffset.UtcNow, Log, new HttpIslandCredentials(http, apiUrl));
+var supervisor = new IslandProcessSupervisor(options, new HttpPendingIslands(http, apiUrl), launcher, () => DateTimeOffset.UtcNow, Log,
+    // Financial Core, phase 4: own credential per island only when LIFEVERSE_ISLAND_CREDENTIALS=1. An island server built before 0.9.17
+    // does not read LIFEVERSE_ISLAND_CREDENTIAL and refuses to start without LIFEVERSE_SERVICE_KEY, so this is turned on only after the island package is new.
+    Optional("LIFEVERSE_ISLAND_CREDENTIALS", "0") == "1" ? new HttpIslandCredentials(http, apiUrl) : null);
 
 using var cancellation = new CancellationTokenSource();
 Console.CancelKeyPress += (_, e) => { e.Cancel = true; cancellation.Cancel(); };
