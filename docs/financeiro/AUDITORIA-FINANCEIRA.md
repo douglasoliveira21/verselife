@@ -253,7 +253,7 @@ Cada fase termina com testes rodados e um relatório, e sem perder nenhuma funç
 - Entra uma **conciliação**, que compara o saldo de cada carteira com a soma dos lançamentos e mostra no painel o que diverge.
 - Para o histórico antigo sem lançamentos, uma migração cria **lançamentos de abertura**, marcados como tal, para que cada carteira feche. Nenhuma linha antiga é alterada.
 
-**Fase 2. Proteções no banco.**
+**Fase 2. Proteções no banco.** Feita em 10/12/2026: ver [FASE-2.md](FASE-2.md).
 - Migração com:
   - `CHECK (AvailableCoins >= 0)`;
   - triggers que barram `UPDATE` e `DELETE` em `transactions`, `ledger_entries` e na auditoria;

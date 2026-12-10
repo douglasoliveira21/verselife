@@ -226,7 +226,11 @@ app.MapAdminPanel();
 if (!app.Environment.IsEnvironment("Testing"))
 {
     await using var scope = app.Services.CreateAsyncScope();
-    var db = scope.ServiceProvider.GetRequiredService<LifeVerseDbContext>();
+    // Financial Core phase 2: the API may run with a database role that cannot change the schema (docs/financeiro/sql/fase2-papel-api.sql). Then the migrations and backfills run with the owner's
+    // connection, given apart in ConnectionStrings:PostgresMigrations; without it, everything runs with the API's own connection, as before.
+    var migrations = builder.Configuration.GetConnectionString("PostgresMigrations");
+    await using var owned = string.IsNullOrWhiteSpace(migrations) ? null : new LifeVerseDbContext(new DbContextOptionsBuilder<LifeVerseDbContext>().UseNpgsql(migrations).UseSystemFolders(builder.Configuration.GetValue<bool>("Inventory:SystemFolders")).Options);
+    var db = owned ?? scope.ServiceProvider.GetRequiredService<LifeVerseDbContext>();
     await db.Database.MigrateAsync();
     await BuildCostBackfill.RunAsync(db);
     await BuildCostBackfill.RepriceAsync(db);

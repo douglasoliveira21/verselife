@@ -76,7 +76,12 @@ public sealed class EconomyPostgresTests
         {
             user = NewUser(db, 0); await db.SaveChangesAsync(); order = (await CoinPurchases.CreateAsync(db, provider, user, CoinPackages.Defaults.Single(p => p.Id == "basico"), "pix", "order-key-0002", Now, default)).Order;
             // a previous attempt left its ledger entry behind (same key), so the credit now cannot be written: the whole step has to be undone
-            db.LedgerTransactions.Add(new LedgerTransaction { Id = Guid.NewGuid(), IdempotencyKey = $"coin-order:{order.Id}", Type = "coin_purchase", Status = "completed", Amount = order.Coins, InitiatorUserId = user, CreatedAt = Now }); await db.SaveChangesAsync();
+            // (with its entries: since phase 2 of the Financial Core the database refuses a transaction that moves coins without them)
+            var earlier = new LedgerTransaction { Id = Guid.NewGuid(), IdempotencyKey = $"coin-order:{order.Id}", Type = "coin_purchase", Status = "completed", Amount = order.Coins, InitiatorUserId = user, CreatedAt = Now };
+            var issuance = new LedgerAccount { Id = Guid.NewGuid(), AccountType = Ledger.Issuance, CreatedAt = Now }; var mine = new LedgerAccount { Id = Guid.NewGuid(), UserId = user, AccountType = Ledger.UserAccount, CreatedAt = Now };
+            db.LedgerTransactions.Add(earlier); db.LedgerAccounts.AddRange(issuance, mine);
+            db.LedgerEntries.AddRange(new LedgerEntry { Id = Guid.NewGuid(), TransactionId = earlier.Id, AccountId = issuance.Id, Debit = order.Coins, CreatedAt = Now }, new LedgerEntry { Id = Guid.NewGuid(), TransactionId = earlier.Id, AccountId = mine.Id, Credit = order.Coins, CreatedAt = Now });
+            await db.SaveChangesAsync();
         }
         await using (var db = scratch.Open()) Assert.Equal(PaymentOutcome.AlreadyApplied, await CoinPurchases.ApplyAsync(db, provider, new WebhookEvent(order.ProviderRef!, "paid", order.PriceCents), Now, default));
         Assert.Equal(0, await Balance(scratch, user));
