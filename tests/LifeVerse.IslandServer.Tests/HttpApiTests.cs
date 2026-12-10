@@ -11,6 +11,8 @@ namespace LifeVerse.IslandServer.Tests;
 public sealed class StubPlatformApi : IDisposable
 {
     public sealed record Call(string Method, string Path, string? ServiceKey, string Body);
+    /// <summary>What the stub gives when an island renews its credential (Financial Core, phase 4).</summary>
+    public string RenewedCredential { get; set; } = "lvi1.renovada";
 
     private readonly HttpListener _listener = new();
     private readonly Task _loop;
@@ -49,6 +51,7 @@ public sealed class StubPlatformApi : IDisposable
         (int Status, string Json) answer = (request.HttpMethod, path) switch
         {
             ("POST", "/api/v1/platform/servers/register") => (200, "{}"),
+            ("POST", var p) when p.EndsWith("/credential") => (200, JsonSerializer.Serialize(new { credential = RenewedCredential, expiresAt = DateTimeOffset.UtcNow.AddHours(2) })),
             ("POST", "/api/v1/platform/entry-tokens/validate") => Validate(body),
             ("PUT", var p) when p.EndsWith("/heartbeat") => (204, ""),
             ("PUT", var p) when p.EndsWith("/player-locations") => (200, "{\"kept\":1,\"release\":[]}"),
@@ -80,6 +83,34 @@ public sealed class StubPlatformApi : IDisposable
 
 public class HttpApiTests
 {
+    /// <summary>An island credential the way the API writes it (lvi1. + island|instance|expiry), signature left out: the island only reads when it ends.</summary>
+    private static string Credential(DateTimeOffset expires, string signature = "assinatura") =>
+        "lvi1." + Convert.ToBase64String(Encoding.UTF8.GetBytes($"{Guid.NewGuid():N}|{Guid.NewGuid():N}|{expires.ToUnixTimeMilliseconds()}")).TrimEnd('=').Replace('+', '-').Replace('/', '_') + "." + signature;
+
+    [Fact]
+    public async Task AnIslandWithItsOwnCredentialUsesItAndRenewsItBeforeItEnds()
+    {
+        using var stub = new StubPlatformApi();
+        var soon = Credential(DateTimeOffset.UtcNow.AddMinutes(30)); stub.RenewedCredential = Credential(DateTimeOffset.UtcNow.AddHours(2), "nova-assinatura");
+        var environment = new Dictionary<string, string>
+        {
+            ["LIFEVERSE_INSTANCE_ID"] = stub.InstanceId.ToString(), ["LIFEVERSE_ISLAND_ID"] = stub.IslandId.ToString(), ["LIFEVERSE_API_URL"] = stub.Url,
+            ["LIFEVERSE_SERVICE_KEY"] = "", ["LIFEVERSE_ISLAND_CREDENTIAL"] = soon,   // what the supervisor gives now: no platform key
+        };
+        var config = IslandServerConfig.From(name => environment.GetValueOrDefault(name));
+        Assert.Equal(soon, config.ServiceKey);
+        Assert.InRange(IslandCredential.ExpiresAt(soon)!.Value, DateTimeOffset.UtcNow.AddMinutes(29), DateTimeOffset.UtcNow.AddMinutes(31));
+        Assert.Null(IslandCredential.ExpiresAt(new string('k', 40)));
+
+        var api = new HttpIslandApi(config);
+        await api.RenewCredentialIfDueAsync(DateTimeOffset.UtcNow.AddMinutes(-60), default);   // more than 40 minutes left then: nothing asked
+        Assert.DoesNotContain(stub.Calls, c => c.Path.EndsWith("/credential"));
+        await api.HeartbeatAsync(1, new LifeVerse.Shared.Platform.ServerReport([]), default);                              // less than 40 minutes left now: renewed with the old one, then used
+        var calls = stub.Calls.ToList();
+        var renew = calls.Single(c => c.Path == $"/api/v1/platform/servers/{stub.InstanceId}/credential"); Assert.Equal(soon, renew.ServiceKey);
+        Assert.Equal(stub.RenewedCredential, calls.Single(c => c.Path.EndsWith("/heartbeat")).ServiceKey);
+    }
+
     [Fact]
     public async Task TheServerTalksToARealHttpApiWithTheServiceKey()
     {

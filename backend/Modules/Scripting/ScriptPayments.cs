@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace LifeVerse.Api.Modules.Scripting;
 
-public sealed record ScriptPaymentCall(Guid ScriptId, Guid PayerUserId, long Amount, string RequestId);
+public sealed record ScriptPaymentCall(Guid ScriptId, Guid PayerUserId, long Amount, string RequestId, string? Grant = null);
 public sealed record ScriptPaymentResult(string Status, string? Error = null, Guid? TransactionId = null, long Amount = 0);
 
 /// <summary>
@@ -25,6 +25,9 @@ public static partial class ScriptingEndpoints
         var target = await (from script in db.ObjectScripts.AsNoTracking() join obj in db.BuildObjects.AsNoTracking() on script.ObjectId equals obj.Id
                             where script.Id == call.ScriptId && obj.IslandId == server.IslandId && obj.DeletedAt == null select new { script.Id, ObjectId = obj.Id, obj.OwnerUserId }).SingleOrDefaultAsync(ct);
         if (target is null) return Results.NotFound();
+        // phase 4: the player's own game signed this payment (ScriptPaymentGrants); without the proof the island's word is not enough once Economy:ScriptPaymentGrantRequired is on
+        var now = clock.GetUtcNow(); var granted = ScriptPaymentGrants.Matches(config, call.Grant, call.PayerUserId, server.IslandId, call.ScriptId, call.Amount, call.RequestId, now);
+        if (call.Grant is not null && !granted || call.Grant is null && ScriptPaymentGrants.Required(config)) return Results.Json(new ScriptPaymentResult("rejected", call.Grant is null ? "grant_required" : "bad_grant"), statusCode: StatusCodes.Status403Forbidden);
         if (target.OwnerUserId == call.PayerUserId) return Results.Json(new ScriptPaymentResult("rejected", "own_object"), statusCode: StatusCodes.Status409Conflict);
         var key = $"scriptpay-{call.ScriptId:N}-{call.RequestId}";
         await using var tx = await db.Database.BeginTransactionAsync(ct);
@@ -34,8 +37,8 @@ public static partial class ScriptingEndpoints
         var payer = await EconomyEndpoints.EnsureWallet(db, call.PayerUserId, ct); var receiver = await EconomyEndpoints.EnsureWallet(db, target.OwnerUserId, ct);
         if (payer.IsBlocked || receiver.IsBlocked) return Results.Json(new ScriptPaymentResult("rejected", "wallet_blocked"), statusCode: StatusCodes.Status409Conflict);
         if (payer.AvailableCoins < call.Amount) return Results.Json(new ScriptPaymentResult("rejected", "insufficient_balance"), statusCode: StatusCodes.Status409Conflict);
-        var now = clock.GetUtcNow(); payer.AvailableCoins -= call.Amount; receiver.AvailableCoins += call.Amount; payer.UpdatedAt = receiver.UpdatedAt = now;
-        var transaction = new LedgerTransaction { Id = Guid.NewGuid(), IdempotencyKey = key, Type = "script_payment", Status = "completed", Amount = call.Amount, InitiatorUserId = call.PayerUserId, MetadataJson = JsonSerializer.Serialize(new { scriptId = call.ScriptId, objectId = target.ObjectId, islandId = server.IslandId, receiverUserId = target.OwnerUserId, requestId = call.RequestId }), CreatedAt = now, CompletedAt = now };
+        payer.AvailableCoins -= call.Amount; receiver.AvailableCoins += call.Amount; payer.UpdatedAt = receiver.UpdatedAt = now;
+        var transaction = new LedgerTransaction { Id = Guid.NewGuid(), IdempotencyKey = key, Type = "script_payment", Status = "completed", Amount = call.Amount, InitiatorUserId = call.PayerUserId, MetadataJson = JsonSerializer.Serialize(new { scriptId = call.ScriptId, objectId = target.ObjectId, islandId = server.IslandId, receiverUserId = target.OwnerUserId, requestId = call.RequestId, signedByPlayer = granted }), CreatedAt = now, CompletedAt = now };
         db.LedgerTransactions.Add(transaction); await Ledger.MoveAsync(db, transaction, call.PayerUserId, target.OwnerUserId, call.Amount, now, ct);
         db.ScriptLogs.Add(new ScriptLogLine { Id = Guid.NewGuid(), ScriptId = call.ScriptId, Level = "info", EventName = "payment", Text = $"payment of L$ {call.Amount} received from {call.PayerUserId.ToString()[..8]}…", CreatedAt = now });
         if (!await EconomyConcurrency.CommitAsync(db, tx, ct)) return Results.Json(new ScriptPaymentResult("rejected", EconomyConcurrency.TryAgain), statusCode: StatusCodes.Status409Conflict); await EconomyPush.WalletChangedAsync(context.RequestServices, db, ct, call.PayerUserId, target.OwnerUserId);

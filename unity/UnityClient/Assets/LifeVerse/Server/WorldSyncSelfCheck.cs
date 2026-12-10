@@ -1812,6 +1812,14 @@ namespace LifeVerse.Unity.Server
             dialogs.InputField.value = "abracadabra"; dialogs.Press("Enviar"); Expect(asked.Count == 2 && asked[1].Contains("abracadabra") && !dialogs.IsOpen, "o texto digitado vai junto com a resposta"); yield return null;
             dialogs.OnOperation("{\"operation\":\"script_dialog\",\"id\":\"" + Guid.NewGuid() + "\",\"kind\":\"payment\",\"message\":\"Pagar 5?\",\"buttons\":[\"Pagar\",\"Recusar\"]}"); yield return null; dialogs.Expire(); yield return null;
             Expect(asked.Count == 3 && asked[2].Contains("Recusar") && !dialogs.IsOpen, "um pedido de pagamento sem resposta é recusado quando o tempo acaba"); dialogs.OnOperation("isso não é json"); dialogs.OnOperation("{\"operation\":\"outra\"}"); Expect(!dialogs.IsOpen, "mensagens que não são perguntas são ignoradas"); _checks++;
+            // Financial Core, phase 4: "Pagar" asks the API for the player's proof of exactly that script and amount and sends it with the answer; the amount shown is the one signed
+            var payScript = Guid.NewGuid(); var signedFor = new List<(Guid Script, long Amount)>();
+            dialogs.GrantFor = p => { signedFor.Add((p.ScriptId, p.Amount)); return System.Threading.Tasks.Task.FromResult("lvp1.prova-do-jogador"); };
+            dialogs.OnOperation("{\"operation\":\"script_dialog\",\"id\":\"" + Guid.NewGuid() + "\",\"kind\":\"payment\",\"message\":\"Pagar?\",\"buttons\":[\"Pagar\",\"Recusar\"],\"scriptId\":\"" + payScript + "\",\"amount\":1500}"); yield return null;
+            Expect(dialogs.Text.Contains("Sai da sua carteira: VC$ 1.500"), "o pedido de pagamento mostra o valor que o jogo vai assinar: " + dialogs.Text);
+            dialogs.Press("Pagar"); yield return null;
+            Expect(signedFor.Count == 1 && signedFor[0] == (payScript, 1500L) && asked[asked.Count - 1].Contains("\"grant\":\"lvp1.prova-do-jogador\"") && asked[asked.Count - 1].Contains("Pagar") && !dialogs.IsOpen, "Pagar pede a prova à API e a manda com a resposta: " + asked[asked.Count - 1]);
+            dialogs.GrantFor = null;
 
             var clicks = new List<string>(); var panels = new LifeVerse.Unity.UI.ScriptHud(ui) { Send = clicks.Add }; var hudScript = Guid.NewGuid();
             panels.OnOperation("{\"operation\":\"script_hud\",\"script\":\"" + hudScript + "\",\"visible\":true,\"objectName\":\"Placar\",\"title\":\"Pontos\",\"x\":0.8,\"y\":0.3,\"width\":240,\"elements\":[{\"id\":\"a\",\"type\":\"label\",\"text\":\"Vida\",\"color\":\"#ff0000\"},{\"id\":\"b\",\"type\":\"button\",\"text\":\"Curar\"},{\"id\":\"c\",\"type\":\"progress\",\"text\":\"Energia\",\"value\":30,\"max\":60},{\"id\":\"d\",\"type\":\"input\",\"placeholder\":\"Mensagem\"}]}"); yield return null;

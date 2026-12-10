@@ -63,7 +63,7 @@ public static class PlatformEndpoints
         // an island server asks for the Lua scripts of the HUDs a player wears (they run there, for that player only); read from the constructions, never from the client
         endpoints.MapGet("/api/v1/platform/avatars/{avatarId:guid}/hud-scripts", async (Guid avatarId, HttpContext context, LifeVerseDbContext db, LifeVerse.Api.Modules.Assets.AssetStorageService storage, IConfiguration config, CancellationToken ct) =>
             !HasValidServiceKey(context, config) ? Results.Unauthorized() : Results.Ok(new { huds = await LifeVerse.Api.Modules.Users.HudScripts.ForAvatarAsync(db, storage, avatarId, ct) })).WithTags("Platform");
-        endpoints.MapIslandContentEndpoints();
+        endpoints.MapIslandContentEndpoints(); endpoints.MapIslandCredentials();
         endpoints.MapSupervisorEndpoints();
         endpoints.MapGet("/api/v1/platform/servers/{instanceId:guid}/island-snapshot", GetServerSnapshotAsync).WithTags("Platform");
         endpoints.MapPut("/api/v1/platform/servers/{instanceId:guid}/island-snapshot", SaveServerSnapshotAsync).WithTags("Platform");
@@ -109,6 +109,7 @@ public static class PlatformEndpoints
         if (string.IsNullOrWhiteSpace(request.Token) || request.Token.Length > 4096) return Results.BadRequest();
         var identity = tokens.Validate(request.Token);
         if (identity is null || identity.IslandId != request.IslandId) return Results.Unauthorized();
+        if (IslandCredentials.Current(context, config) is { Supervisor: false } caller && caller.IslandId != identity.IslandId) return Results.Forbid();   // an island checks only the tickets to itself
         var now = timeProvider.GetUtcNow();
         var validSession = await db.Sessions.AsNoTracking().AnyAsync(x => x.Id == identity.SessionId && x.UserId == identity.UserId && x.RevokedAt == null && x.ExpiresAt > now, ct);
         if (!validSession) return Results.Unauthorized();
@@ -128,17 +129,13 @@ public static class PlatformEndpoints
             trip?.TargetX ?? resume?.X, trip?.TargetX is null ? resume?.Y : null, trip?.TargetZ ?? resume?.Z, trip?.Id));
     }
 
-    internal static bool HasValidServiceKey(HttpContext context, IConfiguration config)
-    {
-        var expected = config["IslandServer:SharedKey"] ?? string.Empty;
-        var actual = context.Request.Headers["X-LifeVerse-Service-Key"].ToString();
-        return expected.Length >= 32 && actual.Length == expected.Length &&
-            CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(actual), Encoding.UTF8.GetBytes(expected));
-    }
+    /// <summary>The platform key (the supervisor) or the credential of one island (see <see cref="IslandCredentials"/>, which also keeps an island inside its own routes).</summary>
+    internal static bool HasValidServiceKey(HttpContext context, IConfiguration config) => IslandCredentials.Current(context, config) is not null;
 
-    private static async Task<IResult> RegisterAsync(RegisterServerRequest request, HttpContext context, IConfiguration config, LifeVerseDbContext db, TimeProvider timeProvider, CancellationToken ct)
+    internal static async Task<IResult> RegisterAsync(RegisterServerRequest request, HttpContext context, IConfiguration config, LifeVerseDbContext db, TimeProvider timeProvider, CancellationToken ct)
     {
-        if (!HasValidServiceKey(context, config)) return Results.Unauthorized();
+        if (IslandCredentials.Current(context, config) is not { } caller) return Results.Unauthorized();
+        if (!caller.Supervisor && (caller.IslandId != request.IslandId || caller.InstanceId != request.InstanceId)) return Results.Forbid();   // an island registers only as itself
         if (request.Port is < 1 or > 65535 || string.IsNullOrWhiteSpace(request.Hostname)) return Results.BadRequest();
         if (!await db.Islands.AnyAsync(x => x.Id == request.IslandId && x.DeletedAt == null, ct)) return Results.NotFound();
         var now = timeProvider.GetUtcNow();

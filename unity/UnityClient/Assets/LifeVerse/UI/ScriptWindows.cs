@@ -117,9 +117,14 @@ namespace LifeVerse.Unity.UI
     /// </summary>
     public sealed class ScriptDialogs
     {
-        public sealed class Pending { public Guid Id; public string Kind, Title, Message, ObjectName; public List<string> Buttons; public bool Input; public double Timeout; }
+        public sealed class Pending { public Guid Id; public string Kind, Title, Message, ObjectName; public List<string> Buttons; public bool Input; public double Timeout; public Guid ScriptId; public long Amount; }
         private readonly UiRoot _ui; private readonly Queue<Pending> _queue = new Queue<Pending>(); private FloatingWindow _window; private Label _countdown; private TextField _input; private IVisualElementScheduledItem _tick; private float _until;
         public Action<string> Send { get; set; }
+        /// <summary>
+        /// Financial Core, phase 4: before "Pagar" goes to the island, the game asks the API (signed in as this person) for the proof that they agreed to exactly this script, amount and request.
+        /// Gives the proof, or null when there is none (the API then decides; with the proof required, the payment is refused).
+        /// </summary>
+        public Func<Pending, System.Threading.Tasks.Task<string>> GrantFor { get; set; }
         public Pending Current { get; private set; }
         public int Waiting => _queue.Count;
         public bool IsOpen => _window != null && _window.IsOpen;
@@ -137,7 +142,9 @@ namespace LifeVerse.Unity.UI
                 if (!root.TryGetProperty("operation", out var op) || op.GetString() != "script_dialog") return;
                 var buttons = root.TryGetProperty("buttons", out var list) && list.ValueKind == JsonValueKind.Array ? list.EnumerateArray().Select(b => b.GetString() ?? "").Where(b => b.Length > 0).Take(12).ToList() : new List<string>();
                 string T(string name, int max) { var text = root.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : ""; return text.Length > max ? text.Substring(0, max) : text; }
-                Enqueue(new Pending { Id = Guid.Parse(root.GetProperty("id").GetString()), Kind = T("kind", 16), Title = T("title", 60), Message = T("message", 400), Buttons = buttons, Input = root.TryGetProperty("input", out var input) && input.ValueKind == JsonValueKind.True, Timeout = root.TryGetProperty("timeout", out var timeout) && timeout.TryGetDouble(out var seconds) ? Math.Max(5, Math.Min(300, seconds)) : 60, ObjectName = T("objectName", 60) });
+                Enqueue(new Pending { Id = Guid.Parse(root.GetProperty("id").GetString()), Kind = T("kind", 16), Title = T("title", 60), Message = T("message", 400), Buttons = buttons, Input = root.TryGetProperty("input", out var input) && input.ValueKind == JsonValueKind.True, Timeout = root.TryGetProperty("timeout", out var timeout) && timeout.TryGetDouble(out var seconds) ? Math.Max(5, Math.Min(300, seconds)) : 60, ObjectName = T("objectName", 60),
+                    ScriptId = root.TryGetProperty("scriptId", out var script) && script.ValueKind == JsonValueKind.String && Guid.TryParse(script.GetString(), out var scriptId) ? scriptId : Guid.Empty,
+                    Amount = root.TryGetProperty("amount", out var amount) && amount.ValueKind == JsonValueKind.Number && amount.TryGetInt64(out var coins) && coins > 0 ? coins : 0 });
             }
             catch (Exception exception) when (exception is JsonException || exception is KeyNotFoundException || exception is FormatException || exception is InvalidOperationException) { }
         }
@@ -153,6 +160,8 @@ namespace LifeVerse.Unity.UI
             _window.Closed += () => { if (Current == pending && _window != null) Dismiss(); };
             _window.Body.Add(UiKit.Text(pending.ObjectName.Length > 0 ? pending.ObjectName + " pergunta:" : "Um objeto pergunta:", "lv-accent", "lv-bold"));
             var message = UiKit.Text(pending.Message.Length > 0 ? pending.Message : pending.Title, "lv-body"); message.style.whiteSpace = WhiteSpace.Normal; message.style.marginTop = 6; message.style.marginBottom = 8; _window.Body.Add(message);
+            // the amount shown is the one the game signs, not words the object wrote
+            if (pending.Kind == "payment" && pending.Amount > 0) _window.Body.Add(UiKit.Text("Sai da sua carteira: VC$ " + pending.Amount.ToString("N0", System.Globalization.CultureInfo.GetCultureInfo("pt-BR")), "lv-bold"));
             _input = null; if (pending.Input) { _input = UiKit.Field("Digite aqui", false, 200); _input.RegisterCallback<KeyDownEvent>(e => { if ((e.keyCode == KeyCode.Return || e.keyCode == KeyCode.KeypadEnter) && pending.Buttons.Count > 0) Answer(pending.Buttons[0]); }, TrickleDown.TrickleDown); _window.Body.Add(_input); }
             foreach (var label in pending.Buttons) { var text = label; var primary = pending.Kind == "permission" && text == "Permitir" || pending.Kind == "payment" && text == "Pagar"; var button = UiKit.Button(text, () => Answer(text), primary ? "lv-btn-primary" : "lv-btn"); button.AddToClassList("lv-script-answer"); button.style.marginTop = 4; _window.Body.Add(button); }
             _countdown = UiKit.Text("", "lv-small", "lv-muted"); _countdown.style.unityTextAlign = TextAnchor.MiddleRight; _window.Body.Add(_countdown);
@@ -170,8 +179,16 @@ namespace LifeVerse.Unity.UI
         public void Answer(string response)
         {
             var pending = Current; if (pending == null) return;
+            if (pending.Kind == "payment" && response == "Pagar" && GrantFor != null && pending.ScriptId != Guid.Empty && pending.Amount > 0) { Next(); PayWithGrant(pending); return; }
             Send?.Invoke(JsonSerializer.Serialize(new { id = pending.Id, response, input = pending.Input && _input != null ? _input.value : null }));
             Next();
+        }
+
+        private async void PayWithGrant(Pending pending)
+        {
+            string grant = null;
+            try { grant = await GrantFor(pending); } catch (Exception exception) { Debug.LogWarning("LifeVerse: payment proof failed: " + exception.Message); }
+            Send?.Invoke(JsonSerializer.Serialize(new { id = pending.Id, response = "Pagar", grant }));
         }
 
         private void Dismiss()

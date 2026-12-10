@@ -51,14 +51,37 @@ public interface IIslandApi : IDisposable
 public sealed class HttpIslandApi : IIslandApi
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
-    private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(10) };
+    private readonly HttpClient _http;
     public HttpClient Http => _http;
     private readonly IslandServerConfig _config;
+    private volatile string _key;
+
+    /// <summary>Puts the current key (the island's own credential, renewed while it runs) on every request, including the ones of the scripts that share this client.</summary>
+    private sealed class KeyHeader : DelegatingHandler
+    {
+        private readonly Func<string> _current;
+        public KeyHeader(Func<string> current) : base(new HttpClientHandler()) { _current = current; }
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            request.Headers.Remove("X-LifeVerse-Service-Key"); request.Headers.TryAddWithoutValidation("X-LifeVerse-Service-Key", _current());
+            return base.SendAsync(request, ct);
+        }
+    }
 
     public HttpIslandApi(IslandServerConfig config)
     {
-        _config = config;
-        _http.DefaultRequestHeaders.Add("X-LifeVerse-Service-Key", config.ServiceKey);
+        _config = config; _key = config.ServiceKey;
+        _http = new HttpClient(new KeyHeader(() => _key)) { Timeout = TimeSpan.FromSeconds(10) };
+    }
+
+    /// <summary>When the credential has less than 40 minutes left, a new one is asked with it (POST /servers/{instance}/credential). A platform key is never renewed.</summary>
+    public async Task RenewCredentialIfDueAsync(DateTimeOffset now, CancellationToken ct)
+    {
+        if (IslandCredential.ExpiresAt(_key) is not { } expires || expires - now > TimeSpan.FromMinutes(40)) return;
+        using var response = await _http.PostAsync($"{Server}/credential", new StringContent("{}", Encoding.UTF8, "application/json"), ct).ConfigureAwait(false);
+        if (!response.IsSuccessStatusCode) return;
+        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync().ConfigureAwait(false));
+        if (document.RootElement.TryGetProperty("credential", out var fresh) && fresh.GetString() is { Length: > 32 } token) _key = token;
     }
 
     private string Server => $"{_config.ApiBaseUrl}/api/v1/platform/servers/{_config.InstanceId}";
@@ -96,6 +119,8 @@ public sealed class HttpIslandApi : IIslandApi
 
     public async Task<IReadOnlyList<ServerCommand>> HeartbeatAsync(int players, ServerReport report, CancellationToken ct)
     {
+        try { await RenewCredentialIfDueAsync(DateTimeOffset.UtcNow, ct).ConfigureAwait(false); }
+        catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException or JsonException) { }   // tried again on the next heartbeat; the old one lasts a while
         using var response = await _http.PutAsync($"{Server}/heartbeat", new StringContent(JsonSerializer.Serialize(new { status = "healthy", players, report }, ServerChannelJson.Options), Encoding.UTF8, "application/json"), ct).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
         if (response.StatusCode != System.Net.HttpStatusCode.OK) return Array.Empty<ServerCommand>();
@@ -146,4 +171,20 @@ public sealed class HttpIslandApi : IIslandApi
     }
 
     public void Dispose() => _http.Dispose();
+}
+
+/// <summary>Reads when an island credential ("lvi1." + island|instance|expiry, signed by the API) ends. Null for anything else, such as the platform key.</summary>
+public static class IslandCredential
+{
+    public static DateTimeOffset? ExpiresAt(string? token)
+    {
+        if (token is null || !token.StartsWith("lvi1.", StringComparison.Ordinal)) return null;
+        var body = token.Substring(5).Split('.')[0].Replace('-', '+').Replace('_', '/');
+        try
+        {
+            var fields = Encoding.UTF8.GetString(Convert.FromBase64String(body.PadRight(body.Length + (4 - body.Length % 4) % 4, '='))).Split('|');
+            return fields.Length == 3 && long.TryParse(fields[2], out var ms) ? DateTimeOffset.FromUnixTimeMilliseconds(ms) : null;
+        }
+        catch (FormatException) { return null; }
+    }
 }

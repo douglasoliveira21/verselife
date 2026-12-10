@@ -22,7 +22,7 @@ void Log(string message) => Console.WriteLine($"{{\"timestamp\":\"{DateTimeOffse
 using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
 http.DefaultRequestHeaders.Add("X-LifeVerse-Service-Key", serviceKey);
 var launcher = SystemProcessLauncher.ForUnity(Optional("SUPERVISOR_UNITY_SERVER_PATH", "/opt/lifeverse-server/LifeVerseServer.x86_64"), Console.WriteLine);
-var supervisor = new IslandProcessSupervisor(options, new HttpPendingIslands(http, apiUrl), launcher, () => DateTimeOffset.UtcNow, Log);
+var supervisor = new IslandProcessSupervisor(options, new HttpPendingIslands(http, apiUrl), launcher, () => DateTimeOffset.UtcNow, Log, new HttpIslandCredentials(http, apiUrl));
 
 using var cancellation = new CancellationTokenSource();
 Console.CancelKeyPress += (_, e) => { e.Cancel = true; cancellation.Cancel(); };

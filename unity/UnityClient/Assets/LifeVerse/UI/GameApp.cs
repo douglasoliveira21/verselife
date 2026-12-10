@@ -24,6 +24,17 @@ namespace LifeVerse.Unity.UI
     public sealed partial class GameApp : MonoBehaviour
     {
         public const string DefaultApi = "https://app.lifeverse.euporiagames.com";
+
+        /// <summary>The proof that this person agreed to a script's payment (Financial Core, phase 4): asked of the API with their own sign-in, for this island, script, amount and request; null when refused.</summary>
+        private async System.Threading.Tasks.Task<string> PaymentGrantAsync(ScriptDialogs.Pending pending)
+        {
+            if (_api == null || _island == Guid.Empty) return null;
+            var answer = await _api.ApiAsync("POST", "/api/v1/scripting/payment-grants", System.Text.Json.JsonSerializer.Serialize(new { islandId = _island, scriptId = pending.ScriptId, amount = pending.Amount, requestId = pending.Id.ToString("N") }));
+            if (answer.Status == 409 && answer.Body != null && answer.Body.Contains("insufficient_balance")) Notices.Show("Saldo insuficiente para este pagamento.", NoticeKind.Info);
+            if (answer.Status != 200 || string.IsNullOrEmpty(answer.Body)) return null;
+            using (var document = System.Text.Json.JsonDocument.Parse(answer.Body))
+                return document.RootElement.TryGetProperty("grant", out var grant) ? grant.GetString() : null;
+        }
         public enum Phase { Login, Loading, Playing }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -555,7 +566,7 @@ namespace LifeVerse.Unity.UI
             Follow.PickTarget = PickTarget; Follow.KeyboardTaken = () => TypingNow() || Hud != null && (Hud.Sheet != null && Hud.Sheet.IsOpen || Hud.Radial.IsOpen); Follow.PrepareSolids = (center, radius) => Client?.Objects != null && Client.Objects.EnsureCameraSolids(center, radius) >= WorldObjects.CameraSolidsPerCall;
             Hud.Chat.Send = SendChatOrGesture;
             // what scripts of objects ask of the person: dialogs, permission requests and panels (the island checks every answer)
-            ScriptDialogs = new ScriptDialogs(Ui) { Send = json => { if (Client != null) Client.SendScriptResponse(json); } }; ScriptPanels = new ScriptHud(Ui) { Send = json => { if (Client != null) Client.SendScriptResponse(json); } };
+            ScriptDialogs = new ScriptDialogs(Ui) { Send = json => { if (Client != null) Client.SendScriptResponse(json); }, GrantFor = PaymentGrantAsync }; ScriptPanels = new ScriptHud(Ui) { Send = json => { if (Client != null) Client.SendScriptResponse(json); } };
             Client.ScriptOperation += json => { if (Player != null && Player.OnSeatControls(json)) return; if (OnHudOperation(json)) return; ScriptDialogs.OnOperation(json); ScriptPanels.OnOperation(json); Context.RaiseIslandScript(json); };
             Client.SeatRejected += code => Notices.Show(SeatRefusal(code), NoticeKind.Info);
             Context.SendToIsland = json => Client != null && Client.Connected && Client.SendScriptResponse(json);

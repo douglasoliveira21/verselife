@@ -559,6 +559,9 @@ public sealed partial class ScriptHost
         else { data["reason"] = error; Enqueue(new ScriptEvent(instance.Definition.ObjectId, "payout_failed", data, scriptId)); }
     }
 
+    /// <summary>The amount a payment request asks for (what the player's own game signs, Financial Core phase 4), or null when there is no such request.</summary>
+    public long? PaymentAmount(Guid requestId) => _payments.TryGetValue(requestId, out var open) ? open.Amount : null;
+
     /// <summary>The avatar answered the payment request. Only the person asked, once, in time; "Pagar" starts the payment, anything else is a refusal.</summary>
     public bool RespondPayment(Guid requestId, Guid avatar, string response)
     {

@@ -61,7 +61,9 @@ public sealed partial class IslandScripting
         foreach (var stale in _requests.Where(r => r.Value.Expires < now).Select(r => r.Key).ToList()) _requests.Remove(stale);
         if (_requests.Count(r => r.Value.Avatar == request.AvatarId) >= 6) return; // nobody is buried under dialogs
         _requests[request.RequestId] = (request.ScriptId, request.AvatarId, request.Permission, now + request.TimeoutSeconds, request.Kind);
-        SendToAvatar(request.AvatarId, JsonSerializer.Serialize(new { operation = "script_dialog", id = request.RequestId, kind = request.Kind, title = request.Title, message = request.Message, buttons = request.Buttons, input = request.WithInput, timeout = request.TimeoutSeconds, objectName = request.ObjectName }));
+        SendToAvatar(request.AvatarId, JsonSerializer.Serialize(new { operation = "script_dialog", id = request.RequestId, kind = request.Kind, title = request.Title, message = request.Message, buttons = request.Buttons, input = request.WithInput, timeout = request.TimeoutSeconds, objectName = request.ObjectName,
+            // a payment also says what exactly is asked, so the player's own game can sign that and nothing else (Financial Core phase 4)
+            scriptId = request.Kind == "payment" ? request.ScriptId : (Guid?)null, amount = request.Kind == "payment" ? _host.PaymentAmount(request.RequestId) : null }));
     }
 
     /// <summary>The answer of an avatar to something a script asked. Checked against what was asked of that very avatar: made-up, repeated or somebody else's answers do nothing.</summary>
@@ -79,7 +81,12 @@ public sealed partial class IslandScripting
             if (!_requests.TryGetValue(id, out var request) || request.Avatar != who.AvatarId || request.Expires < Now) return;
             _requests.Remove(id);
             if (request.Permission is { } permission) _host.ResolvePermission(request.Script, who.AvatarId, permission, response == "Permitir");
-            else if (request.Kind == "payment") _host.RespondPayment(id, who.AvatarId, response);
+            else if (request.Kind == "payment")
+            {
+                // the proof the player's game got from the API that this person agreed to this payment; the island only passes it on
+                if (response == "Pagar" && root.TryGetProperty("grant", out var g) && g.ValueKind == JsonValueKind.String && g.GetString() is { Length: > 0 and <= 1024 } grant) _grants[id] = grant;
+                if (!_host.RespondPayment(id, who.AvatarId, response)) _grants.TryRemove(id, out _);
+            }
             else _host.RespondDialog(id, who.AvatarId, response, input);
         }
         catch (Exception exception) when (exception is JsonException or InvalidOperationException) { }   // a client writes this: a field of the wrong type is as made-up as broken text
@@ -179,6 +186,7 @@ public sealed partial class IslandScripting
 public sealed partial class IslandScripting
 {
     private readonly System.Collections.Concurrent.ConcurrentQueue<(Guid Script, Guid Request, Guid? Transaction, string? Error)> _paymentsDone = new();
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, string> _grants = new();
 
     public string? AvatarName(Guid avatarId) => _avatars.FirstOrDefault(a => a.AvatarId == avatarId)?.Name;
 
@@ -186,12 +194,13 @@ public sealed partial class IslandScripting
     public bool StartPayment(ScriptDefinition script, Guid requestId, Guid avatarId, long amount)
     {
         if (_avatars.FirstOrDefault(a => a.AvatarId == avatarId) is not { } payer) return false;
+        _grants.TryRemove(requestId, out var grant);
         _ = Task.Run(async () =>
         {
             try
             {
                 using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-                using var response = await _api.PostAsJsonAsync($"{_config.ApiBaseUrl}/api/v1/platform/servers/{_config.InstanceId}/script-payment", new { scriptId = script.Id, payerUserId = payer.UserId, amount, requestId = requestId.ToString("N") }, cancel.Token);
+                using var response = await _api.PostAsJsonAsync($"{_config.ApiBaseUrl}/api/v1/platform/servers/{_config.InstanceId}/script-payment", new { scriptId = script.Id, payerUserId = payer.UserId, amount, requestId = requestId.ToString("N"), grant }, cancel.Token);
                 using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancel.Token)); var root = document.RootElement;
                 var status = root.TryGetProperty("status", out var s) && s.ValueKind == JsonValueKind.String ? s.GetString() : null;
                 var transaction = root.TryGetProperty("transactionId", out var t) && Guid.TryParse(t.GetString(), out var parsed) ? parsed : (Guid?)null;

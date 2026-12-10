@@ -7,6 +7,9 @@ public sealed record IslandLaunch(Guid IslandId, string Name, int GamePort, int 
 
 public interface IPendingIslands { Task<IReadOnlyList<PendingIsland>> GetAsync(CancellationToken ct); }
 
+/// <summary>Financial Core, phase 4: the credential of one island server (tied to its island and instance, short-lived), asked of the API with the platform key. Null when the API does not give one.</summary>
+public interface IIslandCredentials { Task<string?> IssueAsync(Guid islandId, Guid instanceId, CancellationToken ct); }
+
 public interface IChildProcess
 {
     bool HasExited { get; }
@@ -31,7 +34,7 @@ public sealed record SupervisorOptions(
 /// (an idle island saving itself) free their port; processes that crash are retried a few times, then left alone
 /// for a while so a broken island cannot loop forever.
 /// </summary>
-public sealed class IslandProcessSupervisor(SupervisorOptions options, IPendingIslands source, IProcessLauncher launcher, Func<DateTimeOffset> clock, Action<string> log)
+public sealed class IslandProcessSupervisor(SupervisorOptions options, IPendingIslands source, IProcessLauncher launcher, Func<DateTimeOffset> clock, Action<string> log, IIslandCredentials? credentials = null)
 {
     private sealed record Running(IslandLaunch Launch, IChildProcess Process);
     private sealed class Failures { public int Count; public DateTimeOffset BlockedUntil; }
@@ -56,7 +59,7 @@ public sealed class IslandProcessSupervisor(SupervisorOptions options, IPendingI
             if (_failures.TryGetValue(island.Id, out var failed) && failed.Count >= options.MaxFailures && clock() < failed.BlockedUntil) continue;
             var port = FreePort();
             if (port is null) { log($"no free port for island {island.Name} ({island.Id}); {options.MaxIslands} islands already running"); break; }
-            Start(island, port.Value);
+            await StartAsync(island, port.Value, ct);
         }
     }
 
@@ -66,7 +69,10 @@ public sealed class IslandProcessSupervisor(SupervisorOptions options, IPendingI
         _running.Clear();
     }
 
-    private void Start(PendingIsland island, int gamePort)
+    /// <summary>What the island process gets in place of the platform key: an empty value, so the key the supervisor itself was started with is not inherited either.</summary>
+    public const string NoPlatformKey = "";
+
+    private async Task StartAsync(PendingIsland island, int gamePort, CancellationToken ct)
     {
         var instanceId = Guid.NewGuid();
         var environment = new Dictionary<string, string>(options.BaseEnvironment ?? new Dictionary<string, string>())
@@ -74,6 +80,15 @@ public sealed class IslandProcessSupervisor(SupervisorOptions options, IPendingI
             ["LIFEVERSE_ISLAND_ID"] = island.Id.ToString(), ["LIFEVERSE_INSTANCE_ID"] = instanceId.ToString(),
             ["LIFEVERSE_GAME_PORT"] = gamePort.ToString(), ["LIFEVERSE_HEALTH_PORT"] = (options.HealthPortStart + gamePort - options.PortStart).ToString()
         };
+        // the island gets a credential of its own and never the key of the whole platform; an API that does not issue credentials yet (older) keeps the old way
+        string? credential = null;
+        if (credentials is not null)
+        {
+            try { credential = await credentials.IssueAsync(island.Id, instanceId, ct); }
+            catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException or InvalidOperationException && !ct.IsCancellationRequested) { log($"could not get a credential for island {island.Name}: {exception.Message}"); return; }
+        }
+        if (credential is not null) { environment["LIFEVERSE_ISLAND_CREDENTIAL"] = credential; environment["LIFEVERSE_SERVICE_KEY"] = NoPlatformKey; }
+        else if (credentials is not null) log($"the API gave no credential for island {island.Name}; it starts with the platform key");
         var launch = new IslandLaunch(island.Id, island.Name, gamePort, options.HealthPortStart + gamePort - options.PortStart, instanceId, environment);
         try
         {

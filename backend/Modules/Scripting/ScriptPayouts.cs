@@ -23,6 +23,7 @@ public static partial class ScriptingEndpoints
         group.MapGet("", ListPayoutAuthorizationsAsync);
         group.MapPut("/{scriptId:guid}", GrantPayoutAuthorizationAsync);
         group.MapDelete("/{scriptId:guid}", RevokePayoutAuthorizationAsync);
+        endpoints.MapScriptPaymentGrants();
         return endpoints;
     }
 

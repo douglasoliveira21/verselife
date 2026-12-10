@@ -85,4 +85,58 @@ public sealed class ScriptPaymentTests : IDisposable
         (await _db.BuildObjects.SingleAsync(o => o.Id == _object)).OwnerUserId = _stranger; await _db.SaveChangesAsync();
         await Pay(_script, _payer, 40); Assert.Equal((460L, 40L), (Balance(_payer), Balance(_stranger)));
     }
+
+    // ---- Financial Core, phase 4: the player's own game signs the payment ----------------------------------------------------------------------
+
+    private IConfiguration Grants(bool required) => new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["IslandServer:SharedKey"] = Key, ["Jwt:SigningKey"] = new string('j', 48), ["Economy:ScriptPaymentGrantRequired"] = required ? "true" : "false" }).Build();
+    private static HttpContext Player(Guid user) => new DefaultHttpContext { User = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity([new System.Security.Claims.Claim(System.IdentityModel.Tokens.Jwt.JwtRegisteredClaimNames.Sub, user.ToString())], "test")) };
+    private async Task<string> GrantAsync(IConfiguration config, Guid player, Guid script, long amount, string request, DateTimeOffset? at = null)
+    {
+        var answer = await ScriptPaymentGrants.CreateAsync(new PaymentGrantRequest(_server.IslandId, script, amount, request), Player(player), config, _db, new FixedClock(at ?? _now), default);
+        Assert.Equal(200, Status(answer)); return JsonSerializer.SerializeToElement((answer as IValueHttpResult)!.Value).GetProperty("grant").GetString()!;
+    }
+    private Task<IResult> PayWith(IConfiguration config, Guid payer, long amount, string request, string? grant, DateTimeOffset? at = null) =>
+        ScriptingEndpoints.ScriptPaymentAsync(_server.Id, new ScriptPaymentCall(_script, payer, amount, request, grant), Island(), config, _db, new FixedClock(at ?? _now), default);
+
+    [Fact]
+    public async Task WithTheProofRequiredTheIslandsWordAloneMovesNobodysMoney()
+    {
+        var config = Grants(required: true);
+        var refused = await PayWith(config, _payer, 120, "req-sem-prova-1", null); Assert.Equal(403, Status(refused)); Assert.Equal("grant_required", Body(refused).Error);
+        Assert.Equal(500L, Balance(_payer)); Assert.Empty(await _db.LedgerTransactions.ToListAsync());
+
+        var grant = await GrantAsync(config, _payer, _script, 120, "3f1c2b8e-0000-4000-8000-000000000001");   // the game writes the request with dashes, the island without
+        var paid = await PayWith(config, _payer, 120, "3f1c2b8e000040008000000000000001", grant); Assert.Equal(200, Status(paid)); Assert.Equal("completed", Body(paid).Status);
+        Assert.Equal((380L, 130L), (Balance(_payer), Balance(_owner)));
+        Assert.Contains("\"signedByPlayer\":true", (await _db.LedgerTransactions.AsNoTracking().SingleAsync()).MetadataJson);
+        Assert.Equal("already_processed", Body(await PayWith(config, _payer, 120, "3f1c2b8e000040008000000000000001", grant)).Status);   // the same proof again pays nothing more
+        Assert.Equal(380L, Balance(_payer));
+    }
+
+    [Fact]
+    public async Task AProofPaysOnlyWhatThePlayerAgreedTo()
+    {
+        var config = Grants(required: false);   // even while the proof is optional, a proof that does not match is refused
+        var grant = await GrantAsync(config, _payer, _script, 50, "req-combinado-1");
+        foreach (var (payer, amount, request, at) in new[] { (_payer, 500L, "req-combinado-1", _now), (_stranger, 50L, "req-combinado-1", _now), (_payer, 50L, "req-outro-0001", _now), (_payer, 50L, "req-combinado-1", _now.AddSeconds(61)) })
+        {
+            var refused = await PayWith(config, payer, amount, request, grant, at); Assert.Equal(403, Status(refused)); Assert.Equal("bad_grant", Body(refused).Error);
+        }
+        Assert.Equal(403, Status(await PayWith(config, _payer, 50, "req-combinado-1", grant[..^3] + "abc")));   // changed by hand
+        Assert.Equal(500L, Balance(_payer)); Assert.Empty(await _db.LedgerTransactions.ToListAsync());
+        Assert.Equal(200, Status(await PayWith(config, _payer, 50, "req-combinado-1", grant)));
+    }
+
+    [Fact]
+    public async Task OnlyThePlayerAsksForTheProofAndOnlyForAScriptOfThatIslandTheyCanPay()
+    {
+        var config = Grants(required: true);
+        async Task<int> Ask(Guid player, Guid script, long amount) => Status(await ScriptPaymentGrants.CreateAsync(new PaymentGrantRequest(_server.IslandId, script, amount, "req-pedido-0001"), Player(player), config, _db, new FixedClock(_now), default));
+        Assert.Equal(401, Status(await ScriptPaymentGrants.CreateAsync(new PaymentGrantRequest(_server.IslandId, _script, 10, "req-pedido-0001"), new DefaultHttpContext(), config, _db, new FixedClock(_now), default)));
+        Assert.Equal(404, await Ask(_payer, _foreignScript, 10));     // a script of another island
+        Assert.Equal(409, await Ask(_owner, _script, 10));            // one's own object
+        Assert.Equal(409, await Ask(_payer, _script, 501));           // more than the balance
+        Assert.Equal(400, await Ask(_payer, _script, 0));
+        Assert.Equal(200, await Ask(_payer, _script, 500));
+    }
 }

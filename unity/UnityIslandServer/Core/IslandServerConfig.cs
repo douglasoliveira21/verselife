@@ -27,8 +27,9 @@ public sealed record IslandServerConfig(
         var healthPort = Int("LIFEVERSE_HEALTH_PORT", 7070);
         if (gamePort is < 0 or > 65535 || healthPort is < 0 or > 65535) throw new InvalidOperationException("Server ports must be between 0 and 65535.");
         var radius = float.TryParse(get("LIFEVERSE_INTEREST_RADIUS"), NumberStyles.Float, CultureInfo.InvariantCulture, out var parsedRadius) ? parsedRadius : 100f;
-        var serviceKey = Required("LIFEVERSE_SERVICE_KEY");
-        if (serviceKey.Length < 32) throw new InvalidOperationException("LIFEVERSE_SERVICE_KEY must contain at least 32 characters.");
+        // phase 4 of the Financial Core: the supervisor gives the island a credential of its own (LIFEVERSE_ISLAND_CREDENTIAL) and no longer the key of the whole platform
+        var serviceKey = get("LIFEVERSE_ISLAND_CREDENTIAL") is { Length: > 0 } credential ? credential : Required("LIFEVERSE_SERVICE_KEY");
+        if (serviceKey.Length < 32) throw new InvalidOperationException("LIFEVERSE_SERVICE_KEY (or LIFEVERSE_ISLAND_CREDENTIAL) must contain at least 32 characters.");
         return new IslandServerConfig(instanceId, islandId, Required("LIFEVERSE_API_URL").TrimEnd('/'), serviceKey,
             get("LIFEVERSE_HOSTNAME") ?? Environment.MachineName, gamePort, healthPort,
             Math.Clamp(Int("LIFEVERSE_MAX_PLAYERS", 64), 2, 256), Math.Clamp(Int("LIFEVERSE_SNAPSHOT_RATE", 20), 5, 30), Math.Clamp(radius, 10f, 500f),

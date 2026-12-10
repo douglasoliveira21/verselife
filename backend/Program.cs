@@ -142,7 +142,7 @@ app.Use(async (context, next) =>
 });
 app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(30) });
 app.UseAuthentication();
-app.UseAdminRequestStamp(); // the address and browser of an administrator go into every audit record of the request
+app.UseAdminRequestStamp(); app.UseIslandCredentialScope(); // an island with its own credential reaches only its own routes // the address and browser of an administrator go into every audit record of the request
 app.UseRateLimiter(); // after the sign-in, so the "search" and "announce" limits count each person
 app.Use(async (context, next) =>
 {
