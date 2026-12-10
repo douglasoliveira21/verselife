@@ -133,7 +133,9 @@ public sealed class PanelHttpTests : IAsyncLifetime
     [Fact]
     public async Task TheSecondStepNeedsTheAccountAndTheCode()
     {
-        Assert.Equal(HttpStatusCode.NoContent, (await Ask(HttpMethod.Post, "/api/v1/admin/verify", _admin, "mfa-de-teste")).StatusCode);
+        var passed = await Ask(HttpMethod.Post, "/api/v1/admin/verify", _admin, "mfa-de-teste"); Assert.Equal(HttpStatusCode.OK, passed.StatusCode);
+        // what the panel keeps is a short session of its own, not the code: it opens the administration for this account only
+        var token = (await passed.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("token").GetString()!; Assert.StartsWith("lva1.", token);
         foreach (var (who, code) in new[] { (_admin, "errado"), (_admin, ""), (_admin, "mfa-de-test"), (Guid.NewGuid(), "mfa-de-teste") }) Assert.Equal(HttpStatusCode.Forbidden, (await Ask(HttpMethod.Post, "/api/v1/admin/verify", who, code)).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await Ask(HttpMethod.Post, "/api/v1/admin/verify", mfa: "mfa-de-teste")).StatusCode);
         // without a code configured on the server nobody passes

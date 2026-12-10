@@ -261,7 +261,7 @@ Cada fase termina com testes rodados e um relatório, e sem perder nenhuma funç
   - verificação de que cada transação fecha (débitos = créditos).
 - Uma conta de banco **só para a API, sem ser dona das tabelas**. O dono aplica as migrações com outra conta.
 
-**Fase 3. Administração segura.**
+**Fase 3. Administração segura.** Feita em 10/12/2026: ver [FASE-3.md](FASE-3.md).
 - MFA **por pessoa** (TOTP), no lugar do código comum.
 - Papéis separados, com permissões por operação: administrador geral, operador financeiro, auditor financeiro, responsável por pagamentos e administrador de segurança.
 - Aprovação de **uma segunda pessoa** para emissão, destruição e ajustes acima de um valor.

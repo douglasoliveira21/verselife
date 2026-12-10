@@ -20,9 +20,10 @@ export function sendMoney(id, name, then, sign = 1) {
   return change((sign > 0 ? "Enviar moedas para " : "Retirar moedas de ") + name, [{ name: "amount", label: "Quantidade (VC$)", type: "number" }], sign > 0 ? "Enviar" : "Retirar", async answer => {
     const amount = parseInt(answer.amount, 10);
     if (!amount || amount <= 0) throw new Error("Informe uma quantidade maior que zero.");
-    await api(`/api/v1/admin/economy/wallets/${id}/adjust`, { method: "POST", body: { amount: sign * amount, reason: answer.reason, idempotencyKey: key() } });
-    return amount;
-  }, amount => coins(amount) + (sign > 0 ? " enviados. A pessoa recebe um aviso." : " retirados."), then);
+    const result = await api(`/api/v1/admin/economy/wallets/${id}/adjust`, { method: "POST", body: { amount: sign * amount, reason: answer.reason, idempotencyKey: key() } });
+    return { amount, waiting: result && result.status === "pending_approval" };
+  }, ({ amount, waiting }) => waiting ? `Pedido de ${coins(amount)} enviado. Ele só acontece quando outra pessoa com o papel financeiro aprovar (prazo de 24 horas).`
+    : coins(amount) + (sign > 0 ? " enviados. A pessoa recebe um aviso." : " retirados."), then);
 }
 
 export function blockWallet(id, blocked, then) {

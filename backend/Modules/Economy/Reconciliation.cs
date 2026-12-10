@@ -29,7 +29,7 @@ public static class Reconciliation
 
     public static IEndpointRouteBuilder MapReconciliation(this RouteGroupBuilder admin)
     {
-        admin.MapGet("/reconciliation", async (HttpContext c, LifeVerseDbContext db, TimeProvider clock, CancellationToken ct) => !AdminEndpoints.Admin(c, out _) ? Results.Forbid() : Results.Ok(await RunAsync(db, clock.GetUtcNow(), ct)));
+        admin.MapGet("/reconciliation", async (HttpContext c, LifeVerseDbContext db, TimeProvider clock, CancellationToken ct) => !AdminEndpoints.Admin(c, out _, AdminRoles.EconomyReaders) ? Results.Forbid() : Results.Ok(await RunAsync(db, clock.GetUtcNow(), ct)));
         return admin;
     }
 

@@ -161,3 +161,8 @@ dialog::backdrop { background: rgba(20, 12, 8, .6); }
   .table td::before { content: attr(data-label); color: var(--soft); font-size: 12px; text-align: left; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+/* the security of the administration */
+code.secret { font-family: ui-monospace, Consolas, monospace; font-size: 1.1em; letter-spacing: .06em; user-select: all; }
+dl.roles { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin-top: 16px; } dl.roles dt { font-weight: 600; } dl.roles dd { margin: 0; color: var(--muted, inherit); }
+#member-actions { margin: 12px 0; }

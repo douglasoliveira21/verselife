@@ -10,6 +10,7 @@ public sealed class LifeVerseDbContext(DbContextOptions<LifeVerseDbContext> opti
     public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
     {
         if (RoutesIntoSystemFolders) await RouteIntoSystemFoldersAsync(cancellationToken);
+        LifeVerse.Api.Modules.Platform.AdminRequest.Stamp(this);
         return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
     }
 
@@ -125,6 +126,8 @@ public sealed class LifeVerseDbContext(DbContextOptions<LifeVerseDbContext> opti
     public DbSet<ScriptPayoutAuthorization> ScriptPayoutAuthorizations => Set<ScriptPayoutAuthorization>();
     public DbSet<WorldStore> WorldStores => Set<WorldStore>();
     public DbSet<AdminAudit> AdminAudits => Set<AdminAudit>();
+    public DbSet<AdminMember> AdminMembers => Set<AdminMember>();
+    public DbSet<AdminApproval> AdminApprovals => Set<AdminApproval>();
     public DbSet<ModerationCase> ModerationCases => Set<ModerationCase>();
     public DbSet<SocialMessage> SocialMessages => Set<SocialMessage>();
     public DbSet<Friendship> Friendships => Set<Friendship>();
@@ -401,7 +404,9 @@ public sealed class LifeVerseDbContext(DbContextOptions<LifeVerseDbContext> opti
         modelBuilder.Entity<Upload>(b => { b.ToTable("uploads", "inventory"); b.HasKey(x => x.Id); b.Property(x => x.ClientKey).HasMaxLength(64); b.Property(x => x.Path).HasMaxLength(16); b.Property(x => x.Category).HasMaxLength(32); b.Property(x => x.FileHash).HasMaxLength(64); b.Property(x => x.PartsHash).HasMaxLength(64).HasDefaultValue(string.Empty); b.Property(x => x.FileName).HasMaxLength(255); b.Property(x => x.MetricsJson).HasColumnType("jsonb"); b.Property(x => x.Status).HasMaxLength(12); b.Property(x => x.Step).HasMaxLength(24); b.Property(x => x.Error).HasMaxLength(120); b.Property(x => x.Attempt).IsConcurrencyToken(); b.HasIndex(x => new { x.UserId, x.ClientKey }).IsUnique(); b.HasIndex(x => new { x.UserId, x.CreatedAt }); });
         modelBuilder.Entity<AssetVersionPart>(b => { b.ToTable("asset_version_parts", "inventory"); b.HasKey(x => x.Id); b.Property(x => x.Role).HasMaxLength(24); b.Property(x => x.ContentHash).HasMaxLength(64); b.Property(x => x.StorageKey).HasMaxLength(512); b.HasIndex(x => new { x.AssetVersionId, x.Role }).IsUnique(); b.HasOne(x => x.AssetVersion).WithMany().HasForeignKey(x => x.AssetVersionId).OnDelete(DeleteBehavior.Cascade); });
         modelBuilder.Entity<IslandRental>(b => { b.ToTable("rentals", "economy"); b.HasKey(x => x.Id); b.Property(x => x.Status).HasMaxLength(24); b.HasIndex(x => new { x.IslandId, x.Status }); b.HasOne<Island>().WithMany().HasForeignKey(x => x.IslandId).OnDelete(DeleteBehavior.Cascade); b.HasOne<User>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Restrict); b.HasOne<IslandRentalPlan>().WithMany().HasForeignKey(x => x.PlanId).OnDelete(DeleteBehavior.Restrict); });
-        modelBuilder.Entity<AdminAudit>(b => { b.ToTable("admin_audits", "platform"); b.HasKey(x => x.Id); b.Property(x => x.Action).HasMaxLength(64); b.Property(x => x.TargetType).HasMaxLength(32); b.Property(x => x.MetadataJson).HasColumnType("jsonb"); b.HasIndex(x => x.CreatedAt); b.HasOne<User>().WithMany().HasForeignKey(x => x.AdminUserId).OnDelete(DeleteBehavior.Restrict); });
+        modelBuilder.Entity<AdminAudit>(b => { b.ToTable("admin_audits", "platform"); b.HasKey(x => x.Id); b.Property(x => x.Action).HasMaxLength(64); b.Property(x => x.TargetType).HasMaxLength(32); b.Property(x => x.MetadataJson).HasColumnType("jsonb"); b.HasIndex(x => x.CreatedAt); b.Property(x => x.IpAddress).HasMaxLength(64); b.Property(x => x.UserAgent).HasMaxLength(256); b.HasOne<User>().WithMany().HasForeignKey(x => x.AdminUserId).OnDelete(DeleteBehavior.Restrict); });
+        modelBuilder.Entity<AdminMember>(b => { b.ToTable("admin_members", "platform"); b.HasKey(x => x.UserId); b.Property(x => x.Roles).HasMaxLength(200); b.Property(x => x.TotpSecret).HasMaxLength(200); b.Property(x => x.TotpPending).HasMaxLength(200); b.Property(x => x.UpdatedAt).IsConcurrencyToken(); b.HasOne<User>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Restrict); });
+        modelBuilder.Entity<AdminApproval>(b => { b.ToTable("admin_approvals", "platform"); b.HasKey(x => x.Id); b.Property(x => x.Kind).HasMaxLength(32); b.Property(x => x.Reason).HasMaxLength(200); b.Property(x => x.DecisionReason).HasMaxLength(200); b.Property(x => x.IdempotencyKey).HasMaxLength(128); b.HasIndex(x => x.IdempotencyKey).IsUnique(); b.Property(x => x.Status).HasMaxLength(16).IsConcurrencyToken(); b.HasIndex(x => new { x.Status, x.CreatedAt }); b.HasOne<User>().WithMany().HasForeignKey(x => x.RequestedBy).OnDelete(DeleteBehavior.Restrict); b.HasOne<User>().WithMany().HasForeignKey(x => x.TargetUserId).OnDelete(DeleteBehavior.Restrict); b.HasOne<User>().WithMany().HasForeignKey(x => x.DecidedBy).OnDelete(DeleteBehavior.Restrict); });
         modelBuilder.Entity<ModerationCase>(b => { b.ToTable("moderation_cases", "platform"); b.HasKey(x => x.Id); b.Property(x => x.Decision).HasMaxLength(32); b.Property(x => x.EvidenceJson).HasColumnType("jsonb"); b.Property(x => x.Notes).HasMaxLength(4000); b.HasIndex(x => x.CreatedAt); b.HasOne<User>().WithMany().HasForeignKey(x => x.ReviewerUserId).OnDelete(DeleteBehavior.Restrict); });
         modelBuilder.Entity<TeleportTransfer>(b =>
         {

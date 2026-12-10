@@ -1,6 +1,6 @@
 // The frame of the panel: the entrance, the menu (the administration only for who is an administrator) and which page is on screen.
 
-import { session, resume, login, logout, whenExpired, verifyAdmin } from "./api.js";
+import { session, resume, login, logout, whenExpired, verifyAdmin, endAdminStep } from "./api.js";
 import { el, button, field, input, card, heading, empty, icon, toast, releasePictures } from "./ui.js";
 import { home, profile, security } from "./views/account.js";
 import { wallet } from "./views/wallet.js";
@@ -12,11 +12,15 @@ import { logs, adminIslands, moderation } from "./admin/records.js";
 import { economy } from "./admin/economy.js";
 import { release } from "./admin/release.js";
 import { library } from "./admin/library.js";
+import { adminSecurity } from "./admin/security.js";
 
 const ACCOUNT = [["inicio", "Início", "home", home], ["perfil", "Perfil", "user", profile], ["seguranca", "Segurança", "lock", security], ["carteira", "Carteira", "coin", wallet],
   ["ilhas", "Ilhas e terrenos", "island", islands], ["social", "Social", "people", social], ["inventario", "Inventário", "bag", inventory], ["baixar", "Baixar o jogo", "download", download]];
 const ADMIN = [["admin", "Painel", "chart", dashboard], ["admin/usuarios", "Usuários", "people", users], ["admin/grupos", "Grupos", "people", groups], ["admin/ilhas", "Ilhas", "island", adminIslands],
-  ["admin/moderacao", "Moderação", "flag", moderation], ["admin/economia", "Economia", "coin", economy], ["admin/biblioteca", "Biblioteca", "bag", library], ["admin/logs", "Registros", "list", logs], ["admin/versao", "Versão do jogo", "box", release]];
+  ["admin/moderacao", "Moderação", "flag", moderation], ["admin/economia", "Economia", "coin", economy], ["admin/biblioteca", "Biblioteca", "bag", library], ["admin/logs", "Registros", "list", logs], ["admin/versao", "Versão do jogo", "box", release], ["admin/seguranca", "Segurança da administração", "lock", adminSecurity]];
+// which roles of the administration open each page (the API checks the same on every call)
+const ROLES = { "admin/economia": ["finance", "auditor", "payments"], "admin/logs": ["admin", "auditor", "security"], "admin/seguranca": ["*"] };
+const allowed = key => session.can(...(ROLES[key] || ["admin"]));
 const DETAIL = { "admin/usuarios": user, "admin/grupos": group };
 
 const root = document.getElementById("app");
@@ -56,7 +60,7 @@ function frame() {
   const links = (list) => list.map(([id, label, symbol]) => el("a", { href: "#/" + id, "data-route": id }, icon(symbol), el("span", {}, label)));
   const display = session.user.displayName || session.user.username;
   const side = el("nav", { class: "side", "aria-label": "Menu" }, el("p", { class: "brand" }, "LifeVerse"), el("h3", {}, "Minha conta"), links(ACCOUNT),
-    session.isAdmin ? [el("h3", {}, "Administração"), links(ADMIN)] : null, el("div", { class: "spacer" }),
+    session.isAdmin ? [el("h3", {}, "Administração"), links(session.verified ? ADMIN.filter(([key]) => allowed(key)) : ADMIN)] : null, el("div", { class: "spacer" }),
     el("div", { class: "who" }, el("span", { class: "face" }, display.slice(0, 1).toUpperCase()), el("div", {}, el("b", {}, display), el("small", {}, session.isAdmin ? "Administrador" : "@" + session.user.username))),
     el("div", { class: "actions" }, themeButton(), button("Sair", async () => { await logout(); location.hash = ""; entrance(); }, "small", "out")));
   main = el("main", { id: "main", tabindex: "-1" });
@@ -66,15 +70,16 @@ function frame() {
   root.replaceChildren(shell);
 }
 
-/** The page the administrator sees until the MFA code of the server is given. */
-function secondStep(page) {
-  const code = input({ type: "password", required: true, name: "mfa" }), go = el("button", { type: "submit", class: "btn primary" }, "Confirmar");
-  page.show(heading("Área do administrador", "Falta o segundo passo."), card("Código MFA", el("form", {
+/** The page the administrator sees until the second step is done: the code of the authenticator app, or the shared code of the server while the app is not set up. */
+function secondStep(page, message = "") {
+  const code = input({ type: "password", required: true, name: "mfa", autocomplete: "one-time-code" }), go = el("button", { type: "submit", class: "btn primary" }, "Confirmar");
+  page.show(heading("Área do administrador", "Falta o segundo passo."), card("Código de acesso", message ? el("p", { class: "muted" }, message) : null, el("form", {
     onsubmit: async event => {
       event.preventDefault(); go.disabled = true;
-      try { await verifyAdmin(code.value.trim()); code.value = ""; draw(); } catch (error) { toast(error.message, "bad"); go.disabled = false; }
+      try { const answer = await verifyAdmin(code.value.trim()); code.value = ""; shell = null; draw(); if (answer.sharedCode) toast("Você entrou com o código do servidor. Configure o aplicativo autenticador em Segurança da administração."); }
+      catch (error) { toast(error.message, "bad"); go.disabled = false; }
     },
-  }, field("Código MFA do servidor", code, "Pedido uma vez enquanto a página está aberta. Ele não é guardado."), el("div", { class: "actions end" }, go))));
+  }, field("Código do aplicativo autenticador", code, "Os 6 números que o aplicativo mostra agora. Se você ainda não configurou o aplicativo, use o código MFA do servidor. A sessão dura 30 minutos."), el("div", { class: "actions end" }, go))));
   code.focus();
 }
 
@@ -93,9 +98,12 @@ async function draw() {
   const page = { id, show: (...nodes) => { if (mine === turn) target.replaceChildren(...nodes.flat().filter(Boolean)); }, reload: () => draw(), current: () => mine === turn };
   if (!entry || (section === "admin" && !session.isAdmin)) { document.title = "LifeVerse · Painel"; page.show(heading("Página não encontrada"), card(null, empty("Esta página não existe ou não é da sua conta."))); return; }
   if (section === "admin" && !session.verified) { secondStep(page); return; }
+  if (section === "admin" && !allowed(key)) { document.title = entry[1] + " · LifeVerse"; page.show(heading(entry[1]), card(null, empty("Esta página é de outro papel da administração."))); return; }
   const view = id && DETAIL[key] ? DETAIL[key] : entry[3];
   try { await view(page); }
-  catch (error) { if (session.user) page.show(heading(entry[1]), card("Não foi possível mostrar", el("p", { class: "bad" }, error.message), button("Tentar de novo", () => draw(), "primary"))); }
+  catch (error) {
+    if (section === "admin" && error.status === 403 && session.user) { endAdminStep(); secondStep(page, "A sessão da administração acabou ou mudou. Entre de novo com o código."); return; }
+    if (session.user) page.show(heading(entry[1]), card("Não foi possível mostrar", el("p", { class: "bad" }, error.message), button("Tentar de novo", () => draw(), "primary"))); }
   document.title = entry[1] + " · LifeVerse";
 }
 

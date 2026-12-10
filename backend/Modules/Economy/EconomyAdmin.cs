@@ -10,6 +10,15 @@ public sealed record WalletBlockRequest(bool Blocked, string Reason);
 public sealed record SuspiciousWallet(Guid UserId, string Username, List<string> Reasons);
 public sealed record WalletLimitRequest(long? DailyLimit, string Reason);
 public sealed record WalletAdjustRequest(long Amount, string Reason, string IdempotencyKey);
+public sealed record ApprovalDecisionRequest(string Reason);
+
+/// <summary>The limits of the administrators' adjustments (Financial Core, phase 3): from <see cref="ApprovalThreshold"/> up, in either direction, a second person with the financial role approves; nobody issues more than <see cref="DailyIssueLimit"/> in 24 hours, approved or not.</summary>
+public sealed record AdjustLimits(long ApprovalThreshold, long DailyIssueLimit)
+{
+    public static AdjustLimits From(IConfiguration? configuration) => new(
+        Math.Max(1, configuration?.GetValue<long?>("Finance:ApprovalThreshold") ?? 10_000),
+        Math.Max(0, configuration?.GetValue<long?>("Finance:DailyIssueLimit") ?? 100_000));
+}
 
 /// <summary>The administration of the economy ("Economia VerseCoin"): the numbers of the circulation, a look at one wallet, blocking it, and adjustments that always carry a reason and leave a ledger entry and an audit record. Nothing here changes a balance silently.</summary>
 public static class EconomyAdmin
@@ -19,6 +28,7 @@ public static class EconomyAdmin
         var admin = endpoints.MapGroup("/api/v1/admin/economy").WithTags("Economy administration").RequireAuthorization();
         admin.MapGet("/summary", SummaryAsync); admin.MapGet("/wallets/{userId:guid}", WalletAsync);
         admin.MapPost("/wallets/{userId:guid}/limit", LimitAsync); admin.MapGet("/suspicious", SuspiciousAsync); admin.MapPost("/wallets/{userId:guid}/block", BlockAsync); admin.MapPost("/wallets/{userId:guid}/adjust", AdjustAsync); admin.MapReconciliation();
+        admin.MapGet("/approvals", ApprovalsAsync); admin.MapPost("/approvals/{id:guid}/approve", ApproveAsync); admin.MapPost("/approvals/{id:guid}/reject", RejectAsync);
         return endpoints;
     }
 
@@ -39,11 +49,11 @@ public static class EconomyAdmin
         };
     }
 
-    private static async Task<IResult> SummaryAsync(HttpContext c, LifeVerseDbContext db, TimeProvider clock, CancellationToken ct) => !AdminEndpoints.Admin(c, out _) ? Results.Forbid() : Results.Ok(await SummaryDataAsync(db, clock.GetUtcNow(), ct));
+    private static async Task<IResult> SummaryAsync(HttpContext c, LifeVerseDbContext db, TimeProvider clock, CancellationToken ct) => !AdminEndpoints.Admin(c, out _, AdminRoles.EconomyReaders) ? Results.Forbid() : Results.Ok(await SummaryDataAsync(db, clock.GetUtcNow(), ct));
 
     private static async Task<IResult> WalletAsync(Guid userId, HttpContext c, LifeVerseDbContext db, CancellationToken ct)
     {
-        if (!AdminEndpoints.Admin(c, out _)) return Results.Forbid();
+        if (!AdminEndpoints.Admin(c, out _, AdminRoles.EconomyReaders)) return Results.Forbid();
         var wallet = await db.Wallets.AsNoTracking().SingleOrDefaultAsync(x => x.UserId == userId, ct); if (wallet is null) return Results.NotFound();
         var recent = await db.LedgerTransactions.AsNoTracking().Where(x => x.InitiatorUserId == userId || x.CounterpartyUserId == userId).OrderByDescending(x => x.CreatedAt).Take(50).ToListAsync(ct);
         return Results.Ok(new { wallet.UserId, wallet.AvailableCoins, wallet.IsBlocked, wallet.DailyTransferLimit, wallet.UpdatedAt, recent = recent.Select(x => new { x.Id, x.Type, x.Status, x.Amount, x.CreatedAt, direction = EconomyEndpoints.Direction(x, userId) }) });
@@ -51,7 +61,7 @@ public static class EconomyAdmin
 
     private static async Task<IResult> LimitAsync(Guid userId, [FromBody] WalletLimitRequest request, HttpContext c, LifeVerseDbContext db, TimeProvider clock, CancellationToken ct)
     {
-        if (!AdminEndpoints.Admin(c, out var admin)) return Results.Forbid();
+        if (!AdminEndpoints.Admin(c, out var admin, AdminRoles.Finance)) return Results.Forbid();
         if (request.Reason is not { Length: >= 3 and <= 200 } || request.DailyLimit is < 0 or > EconomyEndpoints.MaxPriceCoins) return Results.BadRequest(new { error = "invalid_limit" });
         var wallet = await db.Wallets.SingleOrDefaultAsync(x => x.UserId == userId, ct); if (wallet is null) return Results.NotFound();
         wallet.DailyTransferLimit = request.DailyLimit; wallet.UpdatedAt = clock.GetUtcNow();
@@ -74,11 +84,11 @@ public static class EconomyAdmin
     }
     public const int SuspiciousTransferCount = 30, SuspiciousSenders = 10;
 
-    private static async Task<IResult> SuspiciousAsync(HttpContext c, LifeVerseDbContext db, IConfiguration configuration, TimeProvider clock, CancellationToken ct) => !AdminEndpoints.Admin(c, out _) ? Results.Forbid() : Results.Ok(await SuspiciousDataAsync(db, configuration, clock.GetUtcNow(), ct));
+    private static async Task<IResult> SuspiciousAsync(HttpContext c, LifeVerseDbContext db, IConfiguration configuration, TimeProvider clock, CancellationToken ct) => !AdminEndpoints.Admin(c, out _, AdminRoles.EconomyReaders) ? Results.Forbid() : Results.Ok(await SuspiciousDataAsync(db, configuration, clock.GetUtcNow(), ct));
 
     private static async Task<IResult> BlockAsync(Guid userId, [FromBody] WalletBlockRequest request, HttpContext c, LifeVerseDbContext db, TimeProvider clock, CancellationToken ct)
     {
-        if (!AdminEndpoints.Admin(c, out var admin)) return Results.Forbid();
+        if (!AdminEndpoints.Admin(c, out var admin, AdminRoles.Finance)) return Results.Forbid();
         if (request.Reason is not { Length: >= 3 and <= 200 }) return Results.BadRequest(new { error = "reason_required" });
         var wallet = await db.Wallets.SingleOrDefaultAsync(x => x.UserId == userId, ct); if (wallet is null) return Results.NotFound();
         wallet.IsBlocked = request.Blocked; wallet.UpdatedAt = clock.GetUtcNow();
@@ -88,25 +98,115 @@ public static class EconomyAdmin
 
     private static async Task<IResult> AdjustAsync(Guid userId, [FromBody] WalletAdjustRequest request, HttpContext c, LifeVerseDbContext db, TimeProvider clock, CancellationToken ct)
     {
-        if (!AdminEndpoints.Admin(c, out var admin)) return Results.Forbid();
-        return await AdjustAsAsync(admin, userId, request, c.RequestServices, db, clock, ct);
+        if (!AdminEndpoints.Admin(c, out var admin, AdminRoles.Finance)) return Results.Forbid();
+        return await RequestAdjustAsync(admin, userId, request, AdjustLimits.From(c.RequestServices.GetService<IConfiguration>()), c.RequestServices, db, clock, ct);
+    }
+
+    private static bool Valid(WalletAdjustRequest r) => r.Amount != 0 && Math.Abs(r.Amount) <= EconomyEndpoints.MaxPriceCoins && r.Reason is { Length: >= 3 and <= 200 } && r.IdempotencyKey is { Length: >= 8 and <= 128 };
+
+    /// <summary>
+    /// An administrator asks for an adjustment: under the threshold it happens now; from the threshold up it waits for a second person with the financial role.
+    /// A credit never takes what this administrator issued in the last 24 hours (done or waiting) past the daily limit.
+    /// </summary>
+    internal static async Task<IResult> RequestAdjustAsync(Guid admin, Guid userId, WalletAdjustRequest request, AdjustLimits limits, IServiceProvider? services, LifeVerseDbContext db, TimeProvider clock, CancellationToken ct)
+    {
+        if (!Valid(request)) return Results.BadRequest(new { error = "invalid_adjustment" });
+        var now = clock.GetUtcNow();
+        if (await db.AdminApprovals.AsNoTracking().FirstOrDefaultAsync(x => x.IdempotencyKey == request.IdempotencyKey, ct) is { } asked)   // the same request sent again
+            return Results.Json(new { status = asked.Status == "pending" ? "pending_approval" : asked.Status, approvalId = asked.Id }, statusCode: asked.Status == "pending" ? StatusCodes.Status202Accepted : StatusCodes.Status200OK);
+        if (request.Amount > 0 && await IssuedByAsync(db, admin, now, null, ct) is var issued && issued + request.Amount > limits.DailyIssueLimit)
+        {
+            db.AdminAudits.Add(new AdminAudit { Id = Guid.NewGuid(), AdminUserId = admin, Action = "wallet_adjust_refused", TargetType = "user", TargetId = userId, MetadataJson = JsonSerializer.Serialize(new { amount = request.Amount, reason = request.Reason, result = "daily_issue_limit", issuedLast24h = issued, limit = limits.DailyIssueLimit }), CreatedAt = now });
+            await db.SaveChangesAsync(ct);
+            return Results.UnprocessableEntity(new { error = "daily_issue_limit", remaining = Math.Max(0, limits.DailyIssueLimit - issued) });
+        }
+        if (Math.Abs(request.Amount) < limits.ApprovalThreshold) return await AdjustAsAsync(admin, userId, request, services, db, clock, ct);
+        if (!await db.Users.AnyAsync(x => x.Id == userId && x.DeletedAt == null, ct)) return Results.NotFound();
+        var approval = new AdminApproval { Id = Guid.NewGuid(), Kind = "wallet_adjust", RequestedBy = admin, TargetUserId = userId, Amount = request.Amount, Reason = request.Reason.Trim(), IdempotencyKey = request.IdempotencyKey, Status = "pending", CreatedAt = now, ExpiresAt = now.AddHours(24) };
+        db.AdminApprovals.Add(approval);
+        db.AdminAudits.Add(new AdminAudit { Id = Guid.NewGuid(), AdminUserId = admin, Action = "wallet_adjust_requested", TargetType = "user", TargetId = userId, MetadataJson = JsonSerializer.Serialize(new { approvalId = approval.Id, amount = request.Amount, reason = approval.Reason, result = "pending_approval" }), CreatedAt = now });
+        try { await db.SaveChangesAsync(ct); } catch (DbUpdateException) { return Results.Conflict(new { error = EconomyConcurrency.TryAgain }); }
+        return Results.Json(new { status = "pending_approval", approvalId = approval.Id }, statusCode: StatusCodes.Status202Accepted);
+    }
+
+    /// <summary>What an administrator issued in the 24 hours before <paramref name="now"/>: credits done in their name plus their credits still waiting for approval (except <paramref name="leaving"/>).</summary>
+    internal static async Task<long> IssuedByAsync(LifeVerseDbContext db, Guid admin, DateTimeOffset now, Guid? leaving, CancellationToken ct)
+    {
+        var since = now.AddHours(-24); var mine = admin.ToString();
+        var done = (await db.LedgerTransactions.AsNoTracking().Where(x => x.Type == "admin_adjustment" && x.Amount > 0 && x.CreatedAt >= since).Select(x => new { x.Amount, x.MetadataJson }).ToListAsync(ct))
+            .Where(x => { try { return JsonDocument.Parse(x.MetadataJson ?? "{}").RootElement.TryGetProperty("admin", out var who) && who.GetString() == mine; } catch (JsonException) { return false; } }).Sum(x => x.Amount);
+        var waiting = await db.AdminApprovals.AsNoTracking().Where(x => x.RequestedBy == admin && x.Status == "pending" && x.Amount > 0 && x.ExpiresAt > now && x.Id != leaving).SumAsync(x => x.Amount, ct);
+        return done + waiting;
+    }
+
+    private static async Task<IResult> ApprovalsAsync(HttpContext c, LifeVerseDbContext db, TimeProvider clock, CancellationToken ct)
+    {
+        if (!AdminEndpoints.Admin(c, out var me, AdminRoles.EconomyReaders)) return Results.Forbid();
+        var now = clock.GetUtcNow();
+        var rows = await db.AdminApprovals.AsNoTracking().Where(x => x.Status == "pending").OrderBy(x => x.CreatedAt).Take(100).ToListAsync(ct);
+        rows.AddRange(await db.AdminApprovals.AsNoTracking().Where(x => x.Status != "pending").OrderByDescending(x => x.DecidedAt).Take(30).ToListAsync(ct));
+        var ids = rows.SelectMany(x => new[] { x.RequestedBy, x.TargetUserId, x.DecidedBy ?? Guid.Empty }).Distinct().ToList();
+        var names = await db.Users.AsNoTracking().Where(x => ids.Contains(x.Id)).ToDictionaryAsync(x => x.Id, x => x.Username, ct);
+        return Results.Ok(rows.Select(x =>
+        {
+            var status = x.Status == "pending" && x.ExpiresAt <= now ? "expired" : x.Status;
+            return new { x.Id, x.Kind, status, x.Amount, x.Reason, x.CreatedAt, x.ExpiresAt, x.DecidedAt, x.DecisionReason, requestedBy = names.GetValueOrDefault(x.RequestedBy), user = names.GetValueOrDefault(x.TargetUserId), x.TargetUserId, decidedBy = x.DecidedBy is { } d ? names.GetValueOrDefault(d) : null, mine = x.RequestedBy == me };
+        }));
+    }
+
+    private static async Task<(AdminApproval? Approval, IResult? Refusal)> PendingAsync(Guid id, LifeVerseDbContext db, DateTimeOffset now, CancellationToken ct)
+    {
+        var approval = await db.AdminApprovals.FirstOrDefaultAsync(x => x.Id == id, ct);
+        if (approval is null) return (null, Results.NotFound());
+        if (approval.Status == "pending" && approval.ExpiresAt <= now) { approval.Status = "expired"; approval.DecidedAt = now; try { await db.SaveChangesAsync(ct); } catch (DbUpdateConcurrencyException) { } }
+        return approval.Status == "pending" ? (approval, null) : (null, Results.Conflict(new { error = "not_pending", status = approval.Status }));
+    }
+
+    /// <summary>A second person with the financial role approves: the adjustment happens now, in the name of who asked, and the approval closes in the same transaction.</summary>
+    internal static async Task<IResult> ApproveAsync(Guid id, [FromBody] ApprovalDecisionRequest request, HttpContext c, LifeVerseDbContext db, TimeProvider clock, CancellationToken ct)
+    {
+        if (!AdminEndpoints.Admin(c, out var me, AdminRoles.Finance)) return Results.Forbid();
+        return await ApproveAsAsync(me, id, request, AdjustLimits.From(c.RequestServices.GetService<IConfiguration>()), c.RequestServices, db, clock, ct);
+    }
+
+    internal static async Task<IResult> ApproveAsAsync(Guid me, Guid id, ApprovalDecisionRequest request, AdjustLimits limits, IServiceProvider? services, LifeVerseDbContext db, TimeProvider clock, CancellationToken ct)
+    {
+        if (request.Reason?.Trim() is not { Length: >= 3 and <= 200 }) return Results.BadRequest(new { error = "reason_required" });
+        var now = clock.GetUtcNow(); var (approval, refusal) = await PendingAsync(id, db, now, ct); if (refusal is not null) return refusal;
+        if (approval!.RequestedBy == me) return Results.Conflict(new { error = "same_person" });
+        if (approval.Amount > 0 && await IssuedByAsync(db, approval.RequestedBy, now, approval.Id, ct) + approval.Amount > limits.DailyIssueLimit) return Results.UnprocessableEntity(new { error = "daily_issue_limit" });
+        return await AdjustAsAsync(approval.RequestedBy, approval.TargetUserId, new WalletAdjustRequest(approval.Amount, approval.Reason, approval.IdempotencyKey), services, db, clock, ct, approval, me, request.Reason.Trim());
+    }
+
+    /// <summary>Somebody with the financial role (or who asked) says no: nothing happens to the wallet.</summary>
+    internal static async Task<IResult> RejectAsync(Guid id, [FromBody] ApprovalDecisionRequest request, HttpContext c, LifeVerseDbContext db, TimeProvider clock, CancellationToken ct)
+    {
+        if (!AdminEndpoints.Admin(c, out var me, AdminRoles.Finance)) return Results.Forbid();
+        if (request.Reason?.Trim() is not { Length: >= 3 and <= 200 }) return Results.BadRequest(new { error = "reason_required" });
+        var now = clock.GetUtcNow(); var (approval, refusal) = await PendingAsync(id, db, now, ct); if (refusal is not null) return refusal;
+        approval!.Status = "rejected"; approval.DecidedBy = me; approval.DecidedAt = now; approval.DecisionReason = request.Reason.Trim();
+        db.AdminAudits.Add(new AdminAudit { Id = Guid.NewGuid(), AdminUserId = me, Action = "wallet_adjust_rejected", TargetType = "user", TargetId = approval.TargetUserId, MetadataJson = JsonSerializer.Serialize(new { approvalId = approval.Id, amount = approval.Amount, requestedBy = approval.RequestedBy, reason = approval.DecisionReason, result = "rejected" }), CreatedAt = now });
+        try { await db.SaveChangesAsync(ct); } catch (DbUpdateConcurrencyException) { return Results.Conflict(new { error = EconomyConcurrency.TryAgain }); }
+        return Results.Ok(new { status = "rejected" });
     }
 
     /// <summary>The adjustment itself, once the administrator is known (the route checks the list and the second factor first).</summary>
-    internal static async Task<IResult> AdjustAsAsync(Guid admin, Guid userId, WalletAdjustRequest request, IServiceProvider? services, LifeVerseDbContext db, TimeProvider clock, CancellationToken ct)
+    internal static async Task<IResult> AdjustAsAsync(Guid admin, Guid userId, WalletAdjustRequest request, IServiceProvider? services, LifeVerseDbContext db, TimeProvider clock, CancellationToken ct, AdminApproval? approval = null, Guid? approver = null, string? decision = null)
     {
-        if (request.Amount == 0 || Math.Abs(request.Amount) > EconomyEndpoints.MaxPriceCoins || request.Reason is not { Length: >= 3 and <= 200 } || request.IdempotencyKey is not { Length: >= 8 and <= 128 }) return Results.BadRequest(new { error = "invalid_adjustment" });
+        if (!Valid(request)) return Results.BadRequest(new { error = "invalid_adjustment" });
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         var key = $"admin-adjust:{request.IdempotencyKey}";
-        if (await db.LedgerTransactions.AnyAsync(x => x.IdempotencyKey == key, ct)) return Results.Ok(new { status = "already_processed" });
+        if (await db.LedgerTransactions.AnyAsync(x => x.IdempotencyKey == key, ct))   // done before: an approval arriving late is told so, never a second time
+            return approval is null ? Results.Ok(new { status = "already_processed" }) : Results.Conflict(new { error = "not_pending", status = "executed" });
         if (!await db.Users.AnyAsync(x => x.Id == userId && x.DeletedAt == null, ct)) return Results.NotFound();
         var wallet = await EconomyEndpoints.EnsureWallet(db, userId, ct);                      // somebody who never had coins has no wallet yet: it is made
         if (wallet.AvailableCoins + request.Amount < 0) return Results.Conflict(new { error = "would_be_negative" });
         var now = clock.GetUtcNow(); wallet.AvailableCoins += request.Amount; wallet.UpdatedAt = now;
-        var adjustment = new LedgerTransaction { Id = Guid.NewGuid(), IdempotencyKey = key, Type = "admin_adjustment", Status = "completed", Amount = request.Amount, InitiatorUserId = userId, MetadataJson = JsonSerializer.Serialize(new { admin, reason = request.Reason }), CreatedAt = now, CompletedAt = now };
+        var adjustment = new LedgerTransaction { Id = Guid.NewGuid(), IdempotencyKey = key, Type = "admin_adjustment", Status = "completed", Amount = request.Amount, InitiatorUserId = userId, MetadataJson = approval is null ? JsonSerializer.Serialize(new { admin, reason = request.Reason }) : JsonSerializer.Serialize(new { admin, reason = request.Reason, approvedBy = approver, approvalId = approval.Id }), CreatedAt = now, CompletedAt = now };
         db.LedgerTransactions.Add(adjustment); // a credit creates coins and a debit destroys them: never a balance changed without its entries
         if (request.Amount > 0) await Ledger.IssueAsync(db, adjustment, userId, request.Amount, now, ct); else await Ledger.BurnAsync(db, adjustment, userId, -request.Amount, now, ct);
-        await AdminEndpoints.Audit(db, admin, "wallet_adjust", "wallet", wallet.Id, now, ct);
+        db.AdminAudits.Add(new AdminAudit { Id = Guid.NewGuid(), AdminUserId = approver ?? admin, Action = approval is null ? "wallet_adjust" : "wallet_adjust_approved", TargetType = "wallet", TargetId = wallet.Id, MetadataJson = JsonSerializer.Serialize(new { userId, amount = request.Amount, reason = request.Reason, transactionId = adjustment.Id, requestedBy = admin, approvalId = approval?.Id, decision, result = "completed", balanceAfter = wallet.AvailableCoins }), CreatedAt = now });
+        if (approval is not null) { approval.Status = "executed"; approval.DecidedBy = approver; approval.DecidedAt = now; approval.DecisionReason = decision; }
         if (request.Amount > 0) Land.PropertyNotices.Add(db, userId, "admin_credit", $"Crédito da administração: {EconomyEndpoints.Coins(request.Amount)}", $"A administração enviou {EconomyEndpoints.Coins(request.Amount)} para a sua carteira. Motivo: {request.Reason.Trim()}", $"admin-adjust:{request.IdempotencyKey}", now);
         if (!await EconomyConcurrency.CommitAsync(db, tx, ct)) return Results.Conflict(new { error = EconomyConcurrency.TryAgain }); await EconomyPush.WalletChangedAsync(services, db, ct, userId);
         return Results.Ok(new { status = "completed", balance = wallet.AvailableCoins });

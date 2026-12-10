@@ -221,7 +221,7 @@ public static class AdminPanel
 
     internal static async Task<IResult> LogsAsync(string? kind, Guid? userId, string? q, int? days, int? page, int? pageSize, HttpContext c, LifeVerseDbContext db, TimeProvider clock, CancellationToken ct)
     {
-        if (!IsAdmin(c, out _)) return Results.Forbid(); var size = Take(pageSize, 50); var since = days is { } d ? clock.GetUtcNow().AddDays(-Math.Clamp(d, 1, 365)) : DateTimeOffset.MinValue;
+        if (!AdminEndpoints.Admin(c, out _, AdminRoles.RecordReaders)) return Results.Forbid(); var size = Take(pageSize, 50); var since = days is { } d ? clock.GetUtcNow().AddDays(-Math.Clamp(d, 1, 365)) : DateTimeOffset.MinValue;
         switch (kind)
         {
             case "logins":
