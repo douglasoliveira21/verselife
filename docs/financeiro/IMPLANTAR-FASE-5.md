@@ -138,12 +138,12 @@ Os certificados são as "chaves" que fazem só a API conseguir falar com o Core.
    ```powershell
    cd C:\Users\Douglas\Documents\lifeverse
    ```
-   O começo da linha do PowerShell deve mostrar `PS C:\Users\Douglas\Documents\lifeverse>`. Não pode ser `...\lifeverse\financial-core>`: de dentro dessa pasta, os certificados vão parar em outro lugar.
 3. Rode o comando abaixo numa linha só. Antes, troque `SENHA-CERTIFICADOS` pela sua senha e `PROJETO` pelo nome do projeto:
    ```powershell
-   dotnet run --project financial-core -- --make-certs secrets\financial-core SENHA-CERTIFICADOS "financial-core,PROJETO_financial-core" lifeverse-api
+   dotnet run --project financial-core -- --make-certs "$PWD\secrets\financial-core" SENHA-CERTIFICADOS "financial-core,PROJETO_financial-core" lifeverse-api
    ```
-4. Espere um pouco, porque ele compila na primeira vez. No fim aparece uma lista de arquivos, como `secrets\financial-core\ca.pfx`, `ca.crt`, `server.pfx` e `lifeverse-api.pfx`.
+   Copie o `"$PWD\secrets\financial-core"` exatamente assim, com as aspas. Sem o `$PWD`, os arquivos vão parar dentro da pasta `financial-core` e os comandos de copiar não os encontram.
+4. Espere um pouco, porque ele compila na primeira vez. No fim aparece uma lista de arquivos, como `...\lifeverse\secrets\financial-core\ca.pfx`, `ca.crt`, `server.pfx` e `lifeverse-api.pfx`.
 5. A pasta `secrets` **não vai para o GitHub**, porque está ignorada. Faça uma cópia dela num pendrive ou em outro lugar seguro.
 6. O arquivo `ca.pfx` é o mais importante: ele gera certificados novos. **Não** suba ele em lugar nenhum.
 
