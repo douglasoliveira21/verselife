@@ -296,7 +296,7 @@ Cada fase termina com testes rodados e um relatório, e sem perder nenhuma funç
 - Backup criptografado fora da VPS, com recuperação para um ponto no tempo (WAL) e **teste de restauração**.
 - Monitoramento próprio.
 
-**Fase 7. Migração dos dados e corte.** Dividida em duas por decisão do dono (10/12/2026). **7a, o espelho,** está feita: o livro da API é copiado para o Core e os dois são comparados, com a API ainda dona do dinheiro; ver [FASE-7A.md](FASE-7A.md). **7b** passa cada caminho para o Core, um por vez. O plano original abaixo continua valendo para o corte final.
+**Fase 7. Migração dos dados e corte.** Dividida em duas por decisão do dono (10/12/2026). **7a, o espelho,** está feita: o livro da API é copiado para o Core e os dois são comparados, com a API ainda dona do dinheiro; ver [FASE-7A.md](FASE-7A.md). **7b** passa cada caminho para o Core, um por vez: a transferência entre jogadores está pronta e testada, desligada até o dono ligar; ver [FASE-7B.md](FASE-7B.md). O plano original abaixo continua valendo para o corte final.
 1. Backup integral.
 2. A economia entra em **modo somente leitura** por alguns minutos.
 3. Cópia para o banco novo.

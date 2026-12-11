@@ -1,0 +1,78 @@
+# Fase 7b: os caminhos do dinheiro passam para o Financial Core, um por vez
+
+Começada em 10/12/2026. Cada caminho tem a **sua própria chave**, `FinancialCore__Paths__<Caminho>=core`. Sem a chave, o caminho continua como antes, no livro da API.
+
+**O que muda num caminho ligado ao Core:**
+- **O Core move o dinheiro e decide.** Ele confere saldo, limites e reservas.
+- A API continua gravando a mesma transação, os mesmos lançamentos e as mesmas carteiras de antes. Assim, a carteira, o extrato, os avisos e o painel mostram o mesmo de sempre.
+- Essa transação fica marcada como **`native`** em `economy.core_mirror`, e a cópia da 7a nunca a manda de novo.
+
+**Um caminho só liga com a cópia da 7a rodando** (`FinancialCore__Mirror__Enabled=true`). Enquanto houver caminhos na API, o Core decide com os saldos copiados dela. Sem a cópia, faltaria no Core o dinheiro que entrou pelos outros caminhos.
+
+## Caminhos
+
+| # | Caminho | Chave | Estado |
+|---|---|---|---|
+| 1 | Transferência entre jogadores | `FinancialCore__Paths__Transfer=core` | **Pronto e testado** (10/12/2026) |
+| 6 | Ajuste do administrador | | a fazer |
+| 4, 5 | Compra e estorno de VerseCoin | | a fazer, junto com a Fase 8 |
+| 7, 8 | Pagamentos de script | | a fazer |
+| 2, 3 | Mercado e objeto no mundo | | a fazer (reserva, entrega, confirmação) |
+| 9, 10, 11 | Terreno, ilha, hospedagem | | a fazer (reserva) |
+| 12 | Cofre do grupo | | a fazer |
+
+## A transferência pelo Core (caminho 1)
+
+1. **Tranca as duas carteiras no banco da API** (`FOR UPDATE`, na ordem dos ids). Com isso, depois que o Core move o dinheiro, nada na API pode recusar o mesmo pedido.
+2. **A API faz as conferências dela de sempre:**
+   - a chave repetida responde `already_processed`;
+   - conferem destinatário, bloqueio, saldo e limites da API.
+3. **O Core move o dinheiro**, com a chave `transfer:<chave do pedido>`, o tipo `user_transfer` e a mensagem como memo.
+   - **Se o Core diz que falta saldo mas a carteira da API tem,** o Core está atrasado: o dinheiro entrou há pouco por outro caminho, que só é copiado depois de 30 segundos. A API copia na hora o que falta e pergunta de novo, com a mesma chave.
+   - **As recusas do Core viram as respostas que o jogo já conhece:**
+
+     | Recusa do Core | Resposta ao jogo |
+     |---|---|
+     | `insufficient_funds`, `wallet_blocked` | `transfer_rejected` |
+     | `transfer_limit`, `daily_limit` | `limit_exceeded` |
+     | `try_again` | `try_again` |
+     | Core fora do ar | `503 core_unavailable`: a transferência não acontece |
+4. **A API grava como antes:** transação, lançamentos, carteiras e aviso de pagamento recebido. Ela também marca a linha `native` com o id da transação no Core.
+
+**Limites:** valem os da API e os do Core (`FinancialCore__Ledger__MaxTransfer`, padrão 1.000.000, e `FinancialCore__Ledger__DailyTransfer`, padrão 5.000.000). O mais baixo ganha.
+
+**O caso que ainda pode separar os livros:** o Core moveu o dinheiro e a API caiu antes de gravar (o servidor reiniciou naquele instante).
+- Se o jogo repetir o pedido com a mesma chave, o Core devolve a mesma resposta sem mover de novo, e a API grava. Os livros voltam a bater.
+- Se o pedido não for repetido, a comparação da 7a mostra `state=diverged` na conta da pessoa, e a correção é manual.
+
+## Também nesta rodada: a cópia não para mais numa recusa
+
+**O problema:** a cópia da 7a segue a ordem em que as transações **começaram**, mas duas transações podem **terminar** na ordem contrária, quando uma esperou a trava da outra. Com isso, um débito podia chegar ao Core antes do crédito de que precisava. Na versão anterior, a cópia parava nesse débito para sempre, e o crédito nunca era copiado.
+
+**Agora:**
+- a transação recusada fica marcada como recusada, com o motivo, e a cópia segue com as próximas;
+- a recusada é tentada de novo um minuto depois e passa quando o crédito já estiver lá;
+- uma recusa que não se resolve fica visível no log (`state=refused count=... first=... error=...`) e no painel.
+
+## Testes
+
+Rodados em 10/12/2026 no PostgreSQL 18 local, com o banco da API, o Core de verdade em portas reais e o gateway com certificado.
+
+- **Transferência pelo Core:**
+  - o Core ainda não conhecia as moedas compradas há pouco: a API copiou na hora e a transferência passou;
+  - a transferência fica marcada `native`, e a cópia não a manda de novo;
+  - o aviso de pagamento recebido continua sendo criado;
+  - a mesma chave não move nada;
+  - um valor maior que a carteira é recusado pela API, antes do Core;
+  - um valor acima do limite do Core (500 no teste, menor que o da API) é recusado pelo Core, e nada se move em nenhum dos dois livros;
+  - **10 transferências de 100 ao mesmo tempo, de uma carteira com 700:** exatamente 7 passam, e os dois livros terminam iguais;
+  - com o caminho desligado, a transferência volta a ser só da API e a cópia leva ao Core;
+  - com o Core fora do ar, a resposta é `core_unavailable` e nada se move na API;
+  - os dois livros batem depois de cada etapa.
+- **Cópia fora de ordem:** um pagamento que começou antes da compra de que precisava é recusado, a compra segue, e o pagamento passa na tentativa seguinte. A transação impossível fica recusada e as seguintes são copiadas.
+- **Financial Core, suíte completa:** 19 de 19 passaram.
+- **API, suíte completa:** 3073 de 3076 passaram. As 3 que falharam (aprovações do admin, credencial da ilha e a busca com 8.000 itens) estouraram o tempo com a suíte inteira rodando junto; rodadas sozinhas, as 3 passaram.
+
+**Não testado:** o laço do `FinancialCoreMirrorWorker` (estados e mensagens no log). A lógica que ele chama está coberta.
+
+O passo a passo para ligar a transferência está em [IMPLANTAR-FASE-7B.md](IMPLANTAR-FASE-7B.md).

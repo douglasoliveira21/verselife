@@ -13,7 +13,7 @@ Feita em 10/12/2026. O dono escolheu o **espelho primeiro**, em vez do corte dir
 2. **Depois, cada transação nova, em ordem e do jeito que foi feita:**
    - a chave é `api:<id da transação>`, então uma cópia mandada duas vezes é gravada uma vez;
    - a cópia espera 30 segundos depois da transação, para uma que termina de gravar atrasada não ser passada para trás;
-   - se o Core recusar uma cópia (deixaria uma conta negativa, não fecha, conta desconhecida), **a cópia para nela**. O motivo aparece no log e no painel, e ela é tentada de novo a cada 5 minutos. Nada é pulado.
+   - se o Core recusar uma cópia (deixaria uma conta negativa, não fecha, conta desconhecida), ela fica marcada como recusada, com o motivo, no log e no painel. A cópia segue com as próximas e tenta a recusada de novo um minuto depois. Na primeira versão a cópia parava nela; a mudança está em [FASE-7B.md](FASE-7B.md).
 3. **Comparação, a cada 5 minutos:**
    - para cada conta, compara a soma dos lançamentos já copiados na API com o saldo no Core;
    - como só entra o que já foi copiado, a comparação é exata mesmo com a cópia andando;
@@ -48,7 +48,7 @@ As regras de saldo, bloqueio e limite já foram aplicadas pela API, que ainda é
 **API:**
 - Tabela `economy.core_mirror`, da migração `Phase124CoreMirror`, que só cria a tabela e um índice em `economy.transactions(created_at)`. Ela guarda, para cada transação, se entrou na foto, se foi copiada, se não tinha nada para copiar ou se foi recusada, com o motivo.
 - `FinancialCoreMirror.cs`: a foto, a cópia e a comparação.
-- `FinancialCoreMirrorWorker`: roda a cada 10 segundos e só liga com `FinancialCore__Mirror__Enabled=true`. Ele escreve no log apenas quando o estado muda: `event=financial_core_mirror state=copying | in_sync | diverged | stopped | unreachable`.
+- `FinancialCoreMirrorWorker`: roda a cada 10 segundos e só liga com `FinancialCore__Mirror__Enabled=true`. Ele escreve no log apenas quando o estado muda: `event=financial_core_mirror state=copying | in_sync | diverged | refused | unreachable` (antes da 7b, `stopped` no lugar de `refused`).
 - `GET /api/v1/admin/economy/core` agora também mostra a cópia: quantas transações, quantas copiadas, quantas na foto, as recusadas com o motivo, a última passada e a última comparação.
 
 **Configurações opcionais** (`FinancialCore__Mirror__...`):

@@ -170,13 +170,26 @@ public sealed class MirrorTests
             Assert.True((await FinancialCoreMirror.CompareAsync(db, core, default)).InSync);
             Assert.Equal(400, (await core.BalanceAsync(new("user", Ana), default)).Body.GetProperty("balance").GetInt64());
 
-            // a transaction the Core cannot take (it would leave Bia below zero there): the copy stops on it, says why, and copies nothing after it
+            // two transactions that finished the other way round from how they began: Bia's payment (begun first) needed the coins she bought a moment later.
+            // The payment is refused, the purchase goes on, and the payment goes through on its next try
+            var debit = await PostAsync(db, "user_transfer", t0.AddMinutes(8), (bia, 600, 0), (ana, 0, 600));
+            var credit = await PostAsync(db, "coin_purchase", t0.AddMinutes(8).AddSeconds(30), (issuance, 200, 0), (bia, 0, 200));
+            var soon = DateTimeOffset.UtcNow.AddMinutes(1);
+            pass = await FinancialCoreMirror.PassAsync(db, core, soon, TimeSpan.FromSeconds(30), 50, default);
+            Assert.Equal((1, debit.ToString(), "insufficient_funds"), (pass.Copied, pass.StoppedAt, pass.Error));
+            Assert.Equal(FinancialCoreMirror.Mirrored, (await db.CoreMirror.SingleAsync(m => m.TransactionId == credit)).Status);
+            pass = await FinancialCoreMirror.PassAsync(db, core, soon, TimeSpan.FromSeconds(30), 50, default); Assert.Equal((0, (string?)null), (pass.Copied, pass.StoppedAt)); // not before a minute
+            pass = await FinancialCoreMirror.PassAsync(db, core, soon.AddMinutes(2), TimeSpan.FromSeconds(30), 50, default); Assert.Equal((1, (string?)null), (pass.Copied, pass.StoppedAt));
+            Assert.True((await FinancialCoreMirror.CompareAsync(db, core, default)).InSync);
+            Assert.Equal((1_000L, 50L), ((await core.BalanceAsync(new("user", Ana), default)).Body.GetProperty("balance").GetInt64(), (await core.BalanceAsync(new("user", Bia), default)).Body.GetProperty("balance").GetInt64()));
+
+            // a transaction the Core cannot take at all (Bia never had that much): it stays refused, says why, and the ones after it are still copied
             var bad = await PostAsync(db, "user_transfer", t0.AddMinutes(10), (bia, 10_000, 0), (ana, 0, 10_000));
             var after = await PostAsync(db, "user_transfer", t0.AddMinutes(11), (ana, 1, 0), (bia, 0, 1));
-            pass = await FinancialCoreMirror.PassAsync(db, core, DateTimeOffset.UtcNow.AddMinutes(1), TimeSpan.FromSeconds(30), 50, default);
-            Assert.Equal((0, bad.ToString(), "insufficient_funds"), (pass.Copied, pass.StoppedAt, pass.Error));
+            pass = await FinancialCoreMirror.PassAsync(db, core, soon.AddMinutes(4), TimeSpan.FromSeconds(30), 50, default);
+            Assert.Equal((1, bad.ToString(), "insufficient_funds"), (pass.Copied, pass.StoppedAt, pass.Error));
             Assert.Equal(FinancialCoreMirror.Failed, (await db.CoreMirror.SingleAsync(m => m.TransactionId == bad)).Status);
-            Assert.False(await db.CoreMirror.AnyAsync(m => m.TransactionId == after));
+            Assert.Equal(FinancialCoreMirror.Mirrored, (await db.CoreMirror.SingleAsync(m => m.TransactionId == after)).Status);
             Assert.True((await FinancialCoreMirror.CompareAsync(db, core, default)).InSync); // only what was copied is compared
 
             // a difference between the books shows: a movement the API counts as copied that the Core never got
@@ -187,7 +200,7 @@ public sealed class MirrorTests
 
             // the Core out of reach: the pass says so and records nothing
             await app.StopAsync();
-            pass = await FinancialCoreMirror.PassAsync(db, core, DateTimeOffset.UtcNow.AddMinutes(1), TimeSpan.FromSeconds(30), 50, default);
+            pass = await FinancialCoreMirror.PassAsync(db, core, soon.AddMinutes(8), TimeSpan.FromSeconds(30), 50, default); // the refused one is due again
             Assert.True(pass.Unreachable); Assert.Equal(1, (await db.CoreMirror.SingleAsync(m => m.TransactionId == bad)).Attempts);
             Assert.False((await FinancialCoreMirror.CompareAsync(db, core, default)).Reachable);
         }

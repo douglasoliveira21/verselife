@@ -1,0 +1,154 @@
+using System.IdentityModel.Tokens.Jwt;
+using System.Net;
+using System.Net.Sockets;
+using System.Security.Claims;
+using LifeVerse.Api.Data;
+using LifeVerse.Api.Modules.Economy;
+using LifeVerse.FinancialCore.Security;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
+using Xunit;
+
+namespace LifeVerse.FinancialCore.Tests;
+
+/// <summary>
+/// Phase 7b: a money path the Core owns. The transfer between people goes through the Core (which decides) and is still written in the API's ledger and wallets
+/// (which the game and the panel show), marked native so the copy never sends it twice. The two books must agree after anything: a refusal of either side,
+/// many transfers at once, the Core out of reach.
+/// </summary>
+public sealed class CorePathsTests
+{
+    private static readonly Guid Ana = Guid.Parse("a0000000-0000-0000-0000-0000000000a1"), Bia = Guid.Parse("b0000000-0000-0000-0000-0000000000b1");
+    private static int FreePort() { var l = new TcpListener(IPAddress.Loopback, 0); l.Start(); var p = ((IPEndPoint)l.LocalEndpoint).Port; l.Stop(); return p; }
+    private static HttpContext As(Guid user, IServiceProvider services) => new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(JwtRegisteredClaimNames.Sub, user.ToString())], "test")), RequestServices = services };
+
+    private static async Task<(int Status, string? Error)> Result(IResult result)
+    {
+        var http = new DefaultHttpContext { RequestServices = new ServiceCollection().AddLogging().BuildServiceProvider() }; http.Response.Body = new MemoryStream();
+        await result.ExecuteAsync(http); http.Response.Body.Position = 0;
+        var text = await new StreamReader(http.Response.Body).ReadToEndAsync();
+        string? error = null; try { using var doc = System.Text.Json.JsonDocument.Parse(text); if (doc.RootElement.TryGetProperty("error", out var e)) error = e.GetString(); } catch (System.Text.Json.JsonException) { }
+        return (http.Response.StatusCode, error);
+    }
+
+    [PostgresFact]
+    public async Task ATransferThroughTheCoreMovesTheMoneyThereAndTheTwoBooksStillAgree()
+    {
+        await using var d = await CoreDatabase.CreateAsync();
+        var admin = Environment.GetEnvironmentVariable("LIFEVERSE_TEST_PG")!; var apiName = "lifeverse_p_" + Guid.NewGuid().ToString("N")[..12];
+        await using (var connection = new NpgsqlConnection(admin)) { await connection.OpenAsync(); await using var command = new NpgsqlCommand($"CREATE DATABASE \"{apiName}\"", connection); await command.ExecuteNonQueryAsync(); }
+        var apiConnection = new NpgsqlConnectionStringBuilder(admin) { Database = apiName, Pooling = true, MaxPoolSize = 40 }.ConnectionString;
+        var dir = Path.Combine(Path.GetTempPath(), "lv-fin-" + Guid.NewGuid().ToString("N")); Certificates.Make(dir, "senha", ["localhost"], ["lifeverse-api"]);
+        var port = FreePort();
+        var app = CoreHost.Build([], b => b.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["ConnectionStrings:Financial"] = d.Connection, ["FinancialCore:Port"] = port.ToString(), ["FinancialCore:HealthPort"] = "0",
+            ["FinancialCore:Tls:ClientAuthority"] = Path.Combine(dir, "ca.crt"), ["FinancialCore:Tls:ServerCertificate"] = Path.Combine(dir, "server.pfx"), ["FinancialCore:Tls:ServerCertificatePassword"] = "senha",
+            ["FinancialCore:Ledger:MaxTransfer"] = "500", // the Core's own limit, lower than the API's: the Core decides
+        }));
+        await app.StartAsync();
+        try
+        {
+            var settings = new Dictionary<string, string?>
+            {
+                ["FinancialCore:Url"] = $"https://localhost:{port}", ["FinancialCore:AuthorityBase64"] = File.ReadAllText(Path.Combine(dir, "ca.crt.base64.txt")),
+                ["FinancialCore:ClientCertificateBase64"] = File.ReadAllText(Path.Combine(dir, "lifeverse-api.pfx.base64.txt")), ["FinancialCore:ClientCertificatePassword"] = "senha",
+                ["FinancialCore:Mirror:Enabled"] = "true", ["FinancialCore:Paths:Transfer"] = "core",
+            };
+            var configuration = new ConfigurationBuilder().AddInMemoryCollection(settings).Build();
+            var core = new FinancialCoreClient(configuration);
+            var services = new ServiceCollection().AddDbContext<LifeVerseDbContext>(o => o.UseNpgsql(apiConnection)).AddSingleton(core).BuildServiceProvider();
+            LifeVerseDbContext Open() => new(new DbContextOptionsBuilder<LifeVerseDbContext>().UseNpgsql(apiConnection).Options);
+            var clock = TimeProvider.System; var now = clock.GetUtcNow();
+            await using (var db = Open())
+            {
+                await db.Database.MigrateAsync();
+                foreach (var (id, n) in new[] { (Ana, "ana"), (Bia, "bia") })
+                    db.Users.Add(new User { Id = id, Username = n, NormalizedUsername = n.ToUpperInvariant(), Email = $"{n}@t.l", NormalizedEmail = $"{n}@T.L".ToUpperInvariant(), PasswordHash = "x", Status = "active", CreatedAt = now, UpdatedAt = now });
+                await db.SaveChangesAsync();
+                // Ana buys 1000 VerseCoin a moment ago, by a path the API still owns: in her wallet and in the API's ledger, not yet in the Core
+                var wallet = await EconomyEndpoints.EnsureWallet(db, Ana, default); wallet.AvailableCoins = 1_000; wallet.UpdatedAt = now;
+                var purchase = new LedgerTransaction { Id = Guid.NewGuid(), IdempotencyKey = "coins-ana-1", Type = "coin_purchase", Status = "completed", Amount = 1_000, InitiatorUserId = Ana, CreatedAt = now, CompletedAt = now };
+                db.LedgerTransactions.Add(purchase); await LifeVerse.Api.Modules.Economy.Ledger.IssueAsync(db, purchase, Ana, 1_000, now, default); await db.SaveChangesAsync();
+            }
+            async Task<(int, string?)> Send(Guid from, Guid to, long amount, string key)
+            {
+                await using var db = Open(); return await Result(await EconomyEndpoints.TransferAsync(new TransferRequest(to, amount, key, "obrigada"), As(from, services), db, configuration, clock, default));
+            }
+            async Task<(long Api, long Core)> Balance(Guid user)
+            {
+                await using var db = Open();
+                var api = await db.Wallets.AsNoTracking().Where(w => w.UserId == user).Select(w => w.AvailableCoins).SingleOrDefaultAsync();
+                return (api, (await core.BalanceAsync(new("user", user), default)).Body.GetProperty("balance").GetInt64());
+            }
+            async Task AssertBooksAgree()
+            {
+                await using var db = Open();
+                var pass = await FinancialCoreMirror.PassAsync(db, core, clock.GetUtcNow(), TimeSpan.Zero, 500, default); Assert.Null(pass.Error);
+                var compared = await FinancialCoreMirror.CompareAsync(db, core, default); Assert.True(compared.InSync, string.Join("; ", compared.Differences));
+            }
+
+            // the Core does not know Ana's coins yet: it says so, the copy is brought up to date at once, and the transfer goes through in the Core
+            Assert.Equal((200, (string?)null), await Send(Ana, Bia, 300, "transfer-0001"));
+            Assert.Equal((700L, 700L), await Balance(Ana)); Assert.Equal((300L, 300L), await Balance(Bia));
+            await using (var db = Open())
+            {
+                var transfer = await db.LedgerTransactions.SingleAsync(t => t.IdempotencyKey == "transfer-0001");
+                var row = await db.CoreMirror.SingleAsync(m => m.TransactionId == transfer.Id);
+                Assert.Equal(FinancialCoreMirror.Native, row.Status); Assert.NotNull(row.CoreTransactionId);
+                var inCore = await core.BalanceAsync(new("user", Bia), default); Assert.True(inCore.Ok);
+                Assert.Equal(1, await db.PropertyNotices.CountAsync(n => n.UserId == Bia && n.Kind == "payment_received")); // what the API did around it is still done
+            }
+            await AssertBooksAgree(); // the copy does not send the native one again
+
+            // the same key again: nothing moves anywhere
+            Assert.Equal((200, (string?)null), await Send(Ana, Bia, 300, "transfer-0001"));
+            Assert.Equal((700L, 700L), await Balance(Ana));
+
+            // more than Ana has: refused by the API before the Core is asked
+            Assert.Equal((409, "transfer_rejected"), await Send(Ana, Bia, 701, "transfer-0002"));
+            // more than the Core allows in one transfer (its limit is 500, the API's is higher): the Core decides, nothing moves on either side
+            Assert.Equal((409, "limit_exceeded"), await Send(Ana, Bia, 600, "transfer-0003"));
+            Assert.Equal((700L, 700L), await Balance(Ana)); Assert.Equal((300L, 300L), await Balance(Bia));
+
+            // ten transfers of 100 at once from 700: exactly seven go through, in both books
+            var results = await Task.WhenAll(Enumerable.Range(0, 10).Select(i => Send(Ana, Bia, 100, $"transfer-many-{i:D2}")));
+            Assert.Equal(7, results.Count(r => r.Item1 == 200)); Assert.All(results.Where(r => r.Item1 != 200), r => Assert.Equal((409, "transfer_rejected"), r));
+            Assert.Equal((0L, 0L), await Balance(Ana)); Assert.Equal((1_000L, 1_000L), await Balance(Bia));
+            await AssertBooksAgree();
+
+            // back the other way, and money that comes in by a path the API still owns is used at once
+            Assert.Equal((200, (string?)null), await Send(Bia, Ana, 250, "transfer-0004"));
+            Assert.Equal((250L, 250L), await Balance(Ana)); await AssertBooksAgree();
+
+            // the path turned off: the API's own ledger as before, and the copy brings it to the Core
+            var off = new ConfigurationBuilder().AddInMemoryCollection(settings.Where(kv => kv.Key != "FinancialCore:Paths:Transfer")).Build();
+            await using (var db = Open()) Assert.Equal((200, (string?)null), await Result(await EconomyEndpoints.TransferAsync(new TransferRequest(Bia, 50, "transfer-0005"), As(Ana, services), db, off, clock, default)));
+            Assert.Equal((200L, 250L), await Balance(Ana)); // the Core has not been told yet
+            await AssertBooksAgree(); Assert.Equal((200L, 200L), await Balance(Ana));
+
+            // the Core out of reach: the transfer is refused and nothing moves in the API
+            await app.StopAsync();
+            Assert.Equal((503, "core_unavailable"), await Send(Ana, Bia, 10, "transfer-0006"));
+            await using (var db = Open()) Assert.Equal(200, await db.Wallets.Where(w => w.UserId == Ana).Select(w => w.AvailableCoins).SingleAsync());
+        }
+        finally
+        {
+            await app.DisposeAsync(); Directory.Delete(dir, true); NpgsqlConnection.ClearAllPools();
+            await using var connection = new NpgsqlConnection(admin); await connection.OpenAsync(); await using var command = new NpgsqlCommand($"DROP DATABASE IF EXISTS \"{apiName}\" WITH (FORCE)", connection); await command.ExecuteNonQueryAsync();
+        }
+    }
+
+    [Fact]
+    public void APathMovesToTheCoreOnlyWhenItIsAskedForAndTheCopyIsRunning()
+    {
+        static IConfiguration Config(params (string, string)[] values) => new ConfigurationBuilder().AddInMemoryCollection(values.Select(v => new KeyValuePair<string, string?>(v.Item1, v.Item2))).Build();
+        var unconfigured = new FinancialCoreClient(Config());
+        Assert.False(FinancialCorePaths.UsesCore(Config(("FinancialCore:Paths:Transfer", "core"), ("FinancialCore:Mirror:Enabled", "true")), unconfigured, FinancialCorePaths.Transfer)); // no Core
+        Assert.False(FinancialCorePaths.UsesCore(Config(("FinancialCore:Paths:Transfer", "core")), null, FinancialCorePaths.Transfer));
+    }
+}

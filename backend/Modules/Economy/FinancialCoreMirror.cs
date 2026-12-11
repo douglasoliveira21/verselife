@@ -18,14 +18,19 @@ namespace LifeVerse.Api.Modules.Economy;
 /// <list type="bullet">
 /// <item>Each transaction is sent once with its own id as the key; a copy sent again (after a restart, a lost answer) is written once by the Core.</item>
 /// <item>Transactions are copied in the order they were made, and only after a few seconds, so one that commits late is not overtaken by one that depends on it.</item>
-/// <item>A copy the Core refuses (it would leave an account below zero, it does not balance, an account it does not know) stops the copy at that transaction:
-/// the difference shows in the log and on the panel instead of being carried on. The next pass tries it again.</item>
+/// <item>A copy the Core refuses (it would leave an account below zero, it does not balance, an account it does not know) is kept as refused, with the reason,
+/// and shows in the log and on the panel; the copy goes on with the next ones and tries the refused one again a minute later. Going on matters: the order of
+/// the copy is the order in which transactions began, and two of them can finish the other way round (one waited for the other's lock), so a debit can come
+/// before the credit it needed. Once the credit is copied, the debit goes through on its next try.</item>
+/// <item>A path that already moves its money in the Core (phase 7b) writes its transaction as "native": the copy never sends it again.</item>
 /// </list>
 /// Nothing here changes a balance of the API or anything a player sees. It is turned on with FinancialCore:Mirror:Enabled.
 /// </summary>
 public static class FinancialCoreMirror
 {
-    public const string Mirrored = "mirrored", Empty = "empty", Failed = "failed", Snapshot = "snapshot", SnapshotPending = "snapshot_pending";
+    public const string Mirrored = "mirrored", Empty = "empty", Failed = "failed", Snapshot = "snapshot", SnapshotPending = "snapshot_pending", Native = "native";
+    /// <summary>How long a refused copy waits before it is tried again.</summary>
+    public static readonly TimeSpan RetryAfter = TimeSpan.FromMinutes(1);
 
     /// <summary>Which account of the Core an account of the API's ledger is. Null when it has no place there (the copy stops on it).</summary>
     public static FinancialCoreClient.Account? CoreAccountOf(LedgerAccount a) => a switch
@@ -52,11 +57,12 @@ public static class FinancialCoreMirror
 
     /// <summary>
     /// One pass. The first one takes the picture (and a picture cut short by a restart is finished first); the others copy the oldest transactions
-    /// not copied yet (and older than <paramref name="settle"/>), in order, until one is refused or the Core cannot be reached.
+    /// not copied yet (and older than <paramref name="settle"/>), in order, and the refused ones again once <see cref="RetryAfter"/> has passed,
+    /// until the Core cannot be reached. The result names the first refusal of the pass.
     /// </summary>
     public static async Task<PassResult> PassAsync(LifeVerseDbContext db, FinancialCoreClient core, DateTimeOffset now, TimeSpan settle, int batch, CancellationToken ct)
     {
-        var cutoff = now - settle; var copied = 0; var empty = 0;
+        var cutoff = now - settle; var retry = now - RetryAfter; var copied = 0; var empty = 0; string? firstStop = null, firstError = null;
         if (!await db.CoreMirror.AnyAsync(ct))
         {
             // the transactions the picture covers, marked before anything is sent: a restart in the middle sends the same picture again (the Core writes it once)
@@ -65,7 +71,7 @@ public static class FinancialCoreMirror
         }
         if (await db.CoreMirror.AnyAsync(m => m.Status == SnapshotPending, ct)) return await SnapshotAsync(db, core, now, ct);
         var pending = await db.LedgerTransactions.AsNoTracking()
-            .Where(t => t.CreatedAt <= cutoff && !db.CoreMirror.Any(m => m.TransactionId == t.Id && m.Status != Failed)) // in the picture, copied or empty: never again
+            .Where(t => t.CreatedAt <= cutoff && !db.CoreMirror.Any(m => m.TransactionId == t.Id && (m.Status != Failed || m.UpdatedAt > retry))) // in the picture, copied, native or empty: never again
             .OrderBy(t => t.CreatedAt).ThenBy(t => t.Id).Take(batch).Select(t => new { t.Id, t.Type, t.CreatedAt }).ToListAsync(ct);
         if (pending.Count == 0) return new(0, 0, null, null, false);
         var ids = pending.Select(t => t.Id).ToList();
@@ -74,19 +80,24 @@ public static class FinancialCoreMirror
         {
             var mine = lines.Where(l => l.TransactionId == t.Id && (l.Debit > 0 || l.Credit > 0)).OrderBy(l => l.Id).ToList();
             if (mine.Count == 0) { await RecordAsync(db, t.Id, Empty, null, null, now, ct); empty++; continue; }
-            var entries = new List<FinancialCoreClient.MirrorEntry>();
+            List<FinancialCoreClient.MirrorEntry>? entries = [];
             foreach (var l in mine)
             {
-                if (CoreAccountOf(l.Account) is not { } account) { await RecordAsync(db, t.Id, Failed, null, "unmapped_account", now, ct); return new(copied, empty, t.Id.ToString(), "unmapped_account", false); }
+                if (CoreAccountOf(l.Account) is not { } account) { entries = null; break; }
                 entries.Add(new(account, l.Debit, l.Credit));
             }
+            if (entries is null) { await RecordAsync(db, t.Id, Failed, null, "unmapped_account", now, ct); (firstStop, firstError) = (firstStop ?? t.Id.ToString(), firstError ?? "unmapped_account"); continue; }
             var answer = await core.MirrorAsync("api:" + t.Id, KindOf(t.Type), t.Id, t.CreatedAt, entries, ct);
             if (answer.Error is "unreachable" or "not_configured") return new(copied, empty, t.Id.ToString(), answer.Detail ?? answer.Error, true);
-            if (!answer.Ok) { await RecordAsync(db, t.Id, Failed, null, answer.Error ?? $"status_{answer.Status}", now, ct); return new(copied, empty, t.Id.ToString(), answer.Error ?? $"status_{answer.Status}", false); }
+            if (!answer.Ok)
+            {
+                var error = answer.Error ?? $"status_{answer.Status}";
+                await RecordAsync(db, t.Id, Failed, null, error, now, ct); (firstStop, firstError) = (firstStop ?? t.Id.ToString(), firstError ?? error); continue;
+            }
             var coreTx = answer.Body.TryGetProperty("transactionId", out var id) && id.TryGetGuid(out var g) ? g : (Guid?)null;
             await RecordAsync(db, t.Id, Mirrored, coreTx, null, now, ct); copied++;
         }
-        return new(copied, empty, null, null, false);
+        return new(copied, empty, firstStop, firstError, false);
     }
 
     /// <summary>Sends the picture: for every account, what the transactions marked for it add up to, as one movement from (or to) the Core's opening account.</summary>
@@ -125,7 +136,9 @@ public static class FinancialCoreMirror
         var row = await db.CoreMirror.SingleOrDefaultAsync(m => m.TransactionId == transaction, ct);
         if (row is null) { row = new CoreMirrorRecord { TransactionId = transaction, Status = status }; db.CoreMirror.Add(row); }
         row.Status = status; row.CoreTransactionId = coreTransaction; row.Error = error is null ? null : error.Length > 64 ? error[..64] : error; row.Attempts++; row.UpdatedAt = now;
-        await db.SaveChangesAsync(ct); db.ChangeTracker.Clear();
+        try { await db.SaveChangesAsync(ct); }
+        catch (DbUpdateException exception) when (EconomyConcurrency.IsRace(exception)) { } // another pass (the worker and a catch-up at once) wrote it first: the Core took it once either way
+        finally { db.ChangeTracker.Clear(); }
     }
 
     public sealed record Difference(string Type, Guid Owner, long Api, long Core);
@@ -140,7 +153,7 @@ public static class FinancialCoreMirror
         var api = new Dictionary<(string, Guid), long>();
         var sums = await (from e in db.LedgerEntries.AsNoTracking()
                           join m in db.CoreMirror.AsNoTracking() on e.TransactionId equals m.TransactionId
-                          where m.Status == Mirrored || m.Status == Snapshot
+                          where m.Status == Mirrored || m.Status == Snapshot || m.Status == Native
                           group e by e.AccountId into g
                           select new { AccountId = g.Key, Net = g.Sum(x => x.Credit) - g.Sum(x => x.Debit) }).ToListAsync(ct);
         var ids = sums.Select(s => s.AccountId).ToList();
@@ -177,7 +190,7 @@ public sealed class FinancialCoreMirrorStatus
 
 /// <summary>
 /// Copies the ledger to the Core every few seconds and compares the two books every few minutes, when FinancialCore:Mirror:Enabled is true and the Core is configured.
-/// It writes to the log only when the state changes: event=financial_core_mirror state=copying | in_sync | diverged | stopped | unreachable.
+/// It writes to the log only when the state changes: event=financial_core_mirror state=copying | in_sync | diverged | refused | unreachable.
 /// </summary>
 public sealed class FinancialCoreMirrorWorker(IServiceScopeFactory scopes, FinancialCoreClient core, FinancialCoreMirrorStatus status, IConfiguration configuration, TimeProvider clock, ILogger<FinancialCoreMirrorWorker> logger) : BackgroundService
 {
@@ -202,7 +215,7 @@ public sealed class FinancialCoreMirrorWorker(IServiceScopeFactory scopes, Finan
                     status.LastPass = pass; status.LastPassAt = now;
                     string state, detail;
                     if (pass.Unreachable) (state, detail) = ("unreachable", $"detail={pass.Error}");
-                    else if (pass.StoppedAt is not null) (state, detail) = ("stopped", $"transaction={pass.StoppedAt} error={pass.Error}");
+                    else if (pass.StoppedAt?.StartsWith("snapshot:", StringComparison.Ordinal) == true) (state, detail) = ("refused", $"first={pass.StoppedAt} error={pass.Error}"); // the picture itself was refused: nothing else is copied until it goes through
                     else if (pass.Snapshot > 0 || pass.Copied + pass.Empty == batch) (state, detail) = ("copying", pass.Snapshot > 0 ? $"snapshot_accounts={pass.Snapshot}" : "");
                     else
                     {
@@ -211,8 +224,13 @@ public sealed class FinancialCoreMirrorWorker(IServiceScopeFactory scopes, Finan
                             status.LastComparison = await FinancialCoreMirror.CompareAsync(db, core, stoppingToken); status.ComparedAt = now; nextCompare = now + compareEvery;
                         }
                         var c = status.LastComparison;
-                        (state, detail) = c is null || !c.Reachable ? ("unreachable", "") : c.InSync ? ("in_sync", $"accounts={c.Accounts} total={c.CoreTotal}")
-                            : ("diverged", $"differences={c.Differences.Count} first={c.Differences[0].Type}:{c.Differences[0].Owner} api={c.Differences[0].Api} core={c.Differences[0].Core}");
+                        // a refused copy stays refused until it goes through on a later try: the state says so the whole time, not only on the passes that retry it
+                        var refused = await db.CoreMirror.AsNoTracking().Where(m => m.Status == FinancialCoreMirror.Failed).OrderBy(m => m.UpdatedAt).Select(m => new { m.TransactionId, m.Error }).FirstOrDefaultAsync(stoppingToken);
+                        var refusedCount = refused is null ? 0 : await db.CoreMirror.CountAsync(m => m.Status == FinancialCoreMirror.Failed, stoppingToken);
+                        (state, detail) = c is null || !c.Reachable ? ("unreachable", "")
+                            : !c.InSync ? ("diverged", $"differences={c.Differences.Count} first={c.Differences[0].Type}:{c.Differences[0].Owner} api={c.Differences[0].Api} core={c.Differences[0].Core}")
+                            : refused is not null ? ("refused", $"count={refusedCount} first={refused.TransactionId} error={refused.Error}")
+                            : ("in_sync", $"accounts={c.Accounts}");
                     }
                     if (state != last)
                     {
@@ -221,7 +239,6 @@ public sealed class FinancialCoreMirrorWorker(IServiceScopeFactory scopes, Finan
                         last = state;
                     }
                     if (state == "copying") continue; // more to copy: go on at once
-                    if (state == "stopped") { await Task.Delay(compareEvery, stoppingToken); continue; } // a refused copy is tried again only every few minutes
                 }
                 catch (Exception exception) when (exception is not OperationCanceledException)
                 {
