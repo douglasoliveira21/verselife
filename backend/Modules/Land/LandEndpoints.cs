@@ -159,6 +159,7 @@ public static class LandEndpoints
     {
         "not_found" => Results.NotFound(new { error = result.Error }),
         "forbidden" => Results.Json(new { error = result.Error }, statusCode: 403),
+        "core_unavailable" => Results.Json(new { error = result.Error }, statusCode: 503), // phase 7b: the Financial Core is out of reach, nothing moved
         "bad_key" or "bad_price" or "bad_terms" or "bad_periods" or "bad_buyer" or "bad_name" or "empty" or "bad_selection" or "bad_mode" or "bad_kind" or "bad_target" or "bad_duration" or "bad_reason" or "bad_scope" or "bad_primary" or "bad_limit" or "bad_environment" or "bad_volume" or "bad_point" or "too_long" or "not_https" or "bad_host" or "bad_type" or "bad_category" or "welcome_island" or "person_not_found" or "bad_image" =>Results.BadRequest(new { error = result.Error }),
         _ => Results.Conflict(new { error = result.Error })
     };

@@ -29,7 +29,12 @@ public static class IslandCommerce
 
     private static async Task<CommerceResult> SaveAsync(LifeVerseDbContext db, CancellationToken ct, object? data = null)
     {
-        try { await db.SaveChangesAsync(ct); return CommerceResult.Done(data); }
+        try
+        {
+            if (await Economy.FinancialCorePaths.SaveWithCoreAsync(db, Economy.FinancialCorePaths.Land, ct) is { } refused) // phase 7b: with FinancialCore:Paths:Land = core the Core moves the money first
+            { foreach (var entry in db.ChangeTracker.Entries().ToList()) entry.State = EntityState.Detached; return CommerceResult.Fail(Economy.FinancialCorePaths.LandRefusal(refused)); }
+            return CommerceResult.Done(data);
+        }
         catch (Exception exception) when (exception is DbUpdateConcurrencyException or DbUpdateException or InvalidOperationException)
         {
             foreach (var entry in db.ChangeTracker.Entries().ToList()) entry.State = EntityState.Detached;

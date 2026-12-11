@@ -7,6 +7,8 @@ using LifeVerse.Api.Modules.Economy;
 using LifeVerse.Api.Modules.Scripting;
 using LifeVerse.Api.Modules.Worlds;
 using LifeVerse.Api.Modules.Platform;
+using LifeVerse.Api.Modules.Land;
+using TransferRequest = LifeVerse.Api.Modules.Economy.TransferRequest;
 using System.Text.Json;
 using LifeVerse.FinancialCore.Security;
 using Microsoft.AspNetCore.Builder;
@@ -43,7 +45,7 @@ public sealed class CorePathsTests
     }
 
     [PostgresFact]
-    public async Task TransfersAdjustmentsScriptPaymentsAndPurchasesThroughTheCoreMoveTheMoneyThereAndTheTwoBooksStillAgree()
+    public async Task TransfersAdjustmentsScriptsPurchasesAndLandThroughTheCoreMoveTheMoneyThereAndTheTwoBooksStillAgree()
     {
         await using var d = await CoreDatabase.CreateAsync();
         var admin = Environment.GetEnvironmentVariable("LIFEVERSE_TEST_PG")!; var apiName = "lifeverse_p_" + Guid.NewGuid().ToString("N")[..12];
@@ -64,7 +66,7 @@ public sealed class CorePathsTests
             {
                 ["FinancialCore:Url"] = $"https://localhost:{port}", ["FinancialCore:AuthorityBase64"] = File.ReadAllText(Path.Combine(dir, "ca.crt.base64.txt")),
                 ["FinancialCore:ClientCertificateBase64"] = File.ReadAllText(Path.Combine(dir, "lifeverse-api.pfx.base64.txt")), ["FinancialCore:ClientCertificatePassword"] = "senha",
-                ["FinancialCore:Mirror:Enabled"] = "true", ["FinancialCore:Paths:Transfer"] = "core", ["FinancialCore:Paths:Adjust"] = "core", ["FinancialCore:Paths:Scripts"] = "core", ["FinancialCore:Paths:Market"] = "core", ["IslandServer:SharedKey"] = IslandKey,
+                ["FinancialCore:Mirror:Enabled"] = "true", ["FinancialCore:Paths:Transfer"] = "core", ["FinancialCore:Paths:Adjust"] = "core", ["FinancialCore:Paths:Scripts"] = "core", ["FinancialCore:Paths:Market"] = "core", ["FinancialCore:Paths:Land"] = "core", ["IslandServer:SharedKey"] = IslandKey,
             };
             var configuration = new ConfigurationBuilder().AddInMemoryCollection(settings).Build();
             var core = new FinancialCoreClient(configuration); var lines = new Lines();
@@ -171,10 +173,10 @@ public sealed class CorePathsTests
             await AssertBooksAgree();
 
             // paths 7 and 8, scripts: Bia pays a script of an object of Caio's, and Caio's script pays Davi out of Caio's wallet (with Caio's authorization)
-            Guid server, script, sold;
+            Guid server, script, sold, praca;
             await using (var db = Open())
             {
-                var island = new Island { Id = Guid.NewGuid(), OwnerUserId = Caio, Name = "Praça", Slug = "praca", IsPublic = true, Size = 400 }; db.Islands.Add(island); await db.SaveChangesAsync();
+                var island = new Island { Id = Guid.NewGuid(), OwnerUserId = Caio, Name = "Praça", Slug = "praca", IsPublic = true, Size = 400 }; db.Islands.Add(island); await db.SaveChangesAsync(); praca = island.Id;
                 server = Guid.NewGuid(); db.ServerInstances.Add(new ServerInstance { Id = server, IslandId = island.Id, Hostname = "h", Port = 1, Status = "running", StartedAt = now, LastHeartbeatAt = now });
                 var obj = new BuildObject { Id = Guid.NewGuid(), IslandId = island.Id, CreatorUserId = Caio, OwnerUserId = Caio, Name = "Caça-níquel", PrimitiveType = "cube" }; db.BuildObjects.Add(obj); await db.SaveChangesAsync(); sold = obj.Id;
                 script = Guid.NewGuid(); db.ObjectScripts.Add(new ObjectScript { Id = script, ObjectId = obj.Id, OwnerUserId = Caio, Name = "premio", Source = "x", CreatedAt = now, UpdatedAt = now });
@@ -249,6 +251,42 @@ public sealed class CorePathsTests
             var again = await FinancialCorePaths.PurchaseAsync(services, core, clock, "market:lost-0001", Guid.NewGuid(), Bia, seller, 38, 2, "marketplace_purchase", default);
             Assert.Equal("idempotency_conflict", again.Error); Assert.Equal(before, (await Balance(Bia), await Balance(Davi)));
 
+            // paths 9 to 11, land, islands and hosting: the context comes from the services (as in the app), so its saves find the Core; holds, payouts, deposits and the plan all move there first
+            async Task<CommerceResult> Land(Func<LifeVerseDbContext, Task<CommerceResult>> operation) { using var scope = services.CreateScope(); return await operation(scope.ServiceProvider.GetRequiredService<LifeVerseDbContext>()); }
+            var (bia1, caio1) = (await Balance(Bia), await Balance(Caio));
+            Assert.True((await Land(db => IslandCommerce.OfferForSaleAsync(db, praca, Caio, new SaleOffer(300, null, "Praça", false), clock, default))).Ok);
+            Assert.Equal("insufficient_balance", (await Land(db => IslandCommerce.BuyAsync(db, null, praca, Davi, "island-buy-0001", 300, clock, default))).Error); // the API's own check, before the Core
+            var bought1 = await Land(db => IslandCommerce.BuyAsync(db, null, praca, Bia, "island-buy-0002", 300, clock, default)); Assert.True(bought1.Ok, bought1.Error);
+            Assert.Equal((bia1.Api - 300, bia1.Core - 300), await Balance(Bia)); Assert.Equal((caio1.Api + 300, caio1.Core + 300), await Balance(Caio));
+            Assert.Contains(lines.All, l => l.StartsWith("event=financial_core_moved path=Land kind=island_sale_hold amount=300 core_transaction=", StringComparison.Ordinal));
+            Assert.Contains(lines.All, l => l.StartsWith("event=financial_core_moved path=Land kind=island_sale amount=300 core_transaction=", StringComparison.Ordinal));
+            Assert.True((await Land(db => IslandCommerce.BuyAsync(db, null, praca, Bia, "island-buy-0002", 300, clock, default))).Ok); Assert.Equal((bia1.Api - 300, bia1.Core - 300), await Balance(Bia)); // the same key: done once
+            await AssertBooksAgree();
+
+            Assert.True((await Land(db => IslandCommerce.OfferForRentAsync(db, praca, Bia, new RentOffer(50, 10, 1, 6, 20, 2, false), clock, default))).Ok);
+            var (bia2, davi2) = (await Balance(Bia), await Balance(Davi));
+            var rented = await Land(db => IslandCommerce.RentAsync(db, praca, Davi, 1, "island-rent-0001", 50, clock, default)); Assert.True(rented.Ok, rented.Error);
+            Assert.Equal((davi2.Api - 70, davi2.Core - 70), await Balance(Davi)); Assert.Equal((bia2.Api + 50, bia2.Core + 50), await Balance(Bia)); // the rent to the landlord, the deposit kept apart
+            Guid lease; await using (var db = Open()) lease = await db.IslandLeases.Where(l => l.IslandId == praca && l.TenantUserId == Davi).Select(l => l.Id).SingleAsync();
+            Assert.True((await Land(db => IslandCommerce.EndAsync(db, null, lease, Davi, clock, default))).Ok);
+            Assert.Equal((davi2.Api - 50, davi2.Core - 50), await Balance(Davi)); // the deposit came back
+            Assert.Contains(lines.All, l => l.StartsWith("event=financial_core_moved path=Land kind=island_deposit_refund amount=20 core_transaction=", StringComparison.Ordinal));
+            await AssertBooksAgree();
+
+            var plan = new IslandRentalPlan { Id = Guid.NewGuid(), Name = "Básico", PriceCoins = 100, DurationDays = 30, MaxSize = 256, MaxObjects = 5000, MaxPlayers = 30, IsActive = true };
+            await using (var db = Open()) { db.IslandRentalPlans.Add(plan); await db.SaveChangesAsync(); }
+            var bia3 = await Balance(Bia);
+            var hosted = await Land(db => IslandHosting.SubscribeAsync(db, praca, Bia, plan.Id, "hosting-0001", clock, default)); Assert.True(hosted.Ok, hosted.Error);
+            Assert.Equal((bia3.Api - 100, bia3.Core - 100), await Balance(Bia));
+            Assert.Contains(lines.All, l => l.StartsWith("event=financial_core_moved path=Land kind=island_rental amount=100 core_transaction=", StringComparison.Ordinal));
+            await using (var db = Open())
+            {
+                var land = await db.LedgerTransactions.Where(t => t.Type.StartsWith("island_")).Select(t => t.Id).ToListAsync();
+                Assert.Equal(6, land.Count); Assert.Equal(6, await db.CoreMirror.CountAsync(m => land.Contains(m.TransactionId) && m.Status == FinancialCoreMirror.Native)); // sale hold and sale, rental hold and rental, the deposit back, the plan
+                Assert.Equal(0, await db.PaymentHolds.CountAsync(h => h.Status == "held"));
+            }
+            await AssertBooksAgree();
+
             // the path turned off: the API's own ledger as before, and the copy brings it to the Core
             var off = new ConfigurationBuilder().AddInMemoryCollection(settings.Where(kv => kv.Key != "FinancialCore:Paths:Transfer")).Build();
             await using (var db = Open()) Assert.Equal((200, (string?)null), await Result(await EconomyEndpoints.TransferAsync(new TransferRequest(Bia, 50, "transfer-0005"), As(Ana, services), db, off, clock, default)));
@@ -263,9 +301,13 @@ public sealed class CorePathsTests
             Assert.Equal((503, "core_unavailable"), await Pay(10, "pay-request-0003"));
             Assert.Equal((503, "core_unavailable"), await Buy(Ana, "market-buy-0002"));
             await using (var db = Open()) Assert.Equal(0, await db.InventoryItems.CountAsync(i => i.OwnerUserId == Ana && i.DisplayName == "Cadeira")); // nothing delivered
+            Assert.True((await Land(db => IslandCommerce.OfferForRentAsync(db, praca, Bia, new RentOffer(50, 10, 1, 6, 20, 2, false), clock, default))).Ok); // no money moves in an offer
+            var renting = await Land(db => IslandCommerce.RentAsync(db, praca, Ana, 1, "island-rent-0002", 50, clock, default));
+            Assert.Equal("core_unavailable", renting.Error); Assert.Equal(503, ((IStatusCodeHttpResult)LandEndpoints.Answer(renting)).StatusCode);
+            await using (var db = Open()) { Assert.Equal(0, await db.PaymentHolds.CountAsync(h => h.PayerUserId == Ana)); Assert.Equal(0, await db.IslandLeases.CountAsync(l => l.TenantUserId == Ana)); } // nothing held, nothing rented
             Assert.Contains(lines.All, l => l == "event=financial_core_refused path=Adjust kind=issuance amount=10 error=unreachable");
             Assert.DoesNotContain(lines.All, l => l.Contains(Ana.ToString()) || l.Contains(Bia.ToString()) || l.Contains("ana") || l.Contains("bia")); // no person in the log
-            await using (var db = Open()) Assert.Equal(1_010, await db.Wallets.Where(w => w.UserId == Bia).Select(w => w.AvailableCoins).SingleAsync());
+            await using (var db = Open()) Assert.Equal(660, await db.Wallets.Where(w => w.UserId == Bia).Select(w => w.AvailableCoins).SingleAsync());
         }
         finally
         {

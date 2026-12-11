@@ -17,8 +17,8 @@ Começada em 10/12/2026. Cada caminho tem a **sua própria chave**, `FinancialCo
 | 6 | Ajuste do administrador (crédito e débito, direto ou com aprovação) | `FinancialCore__Paths__Adjust=core` | **Ligado em produção** em 11/12/2026, crédito testado ao vivo pelo painel |
 | 4, 5 | Compra e estorno de VerseCoin | | a fazer, junto com a Fase 8 |
 | 7, 8 | Pagamentos de script (o jogador paga o objeto; o objeto paga alguém) | `FinancialCore__Paths__Scripts=core` | **Ligado em produção** em 11/12/2026; falta o teste ao vivo |
-| 2, 3 | Compra no mercado e compra de objeto no mundo | `FinancialCore__Paths__Market=core` | **Pronto e testado** (11/12/2026), desligado até o dono ligar |
-| 9, 10, 11 | Terreno, ilha, hospedagem | | a fazer (reserva) |
+| 2, 3 | Compra no mercado e compra de objeto no mundo | `FinancialCore__Paths__Market=core` | **Ligado em produção** em 11/12/2026; falta o teste ao vivo |
+| 9, 10, 11 | Terreno, ilha e hospedagem (venda, aluguel, renovação, caução, plano) | `FinancialCore__Paths__Land=core` | **Pronto e testado** (11/12/2026), desligado até o dono ligar |
 | 12 | Cofre do grupo | | a fazer |
 
 ## A transferência pelo Core (caminho 1)
@@ -201,6 +201,44 @@ Assim, uma compra devolvida não pode ser "repetida" de graça, e uma compra cuj
 - com o Core fora do ar, a compra é recusada (`core_unavailable`) e nada é entregue.
 
 **Suítes completas desta rodada:** os testes do Financial Core passaram (19 de 19) e os da API também (3076 de 3076).
+
+## Terreno, ilha e hospedagem pelo Core (caminhos 9, 10 e 11)
+
+Uma chave só liga os três: `FinancialCore__Paths__Land=core`. Ela vale para tudo o que move moeda nessa área, inclusive o que o servidor faz sozinho a cada minuto (renovação automática e fim de contrato):
+- a venda de terreno e de ilha;
+- o aluguel de terreno e de ilha, com a caução;
+- a renovação;
+- a devolução da caução;
+- o plano de hospedagem e a sua renovação;
+- a reserva que volta ao comprador.
+
+**Como funciona:**
+1. As operações continuam iguais, inclusive a reserva em duas fases.
+   - **Reservar:** a moeda sai do comprador para a conta de reservas.
+   - **Pagar:** na mesma gravação que muda o dono, a moeda vai da reserva para o vendedor e, no aluguel, a caução vai para a conta de cauções.
+   - **Devolver:** se algo falhar, a moeda volta ao comprador.
+2. **O que mudou é a gravação.** Antes de a API gravar, cada movimento que ela vai escrever é feito **no Core**:
+   - com as mesmas contas (as da plataforma com o mesmo nome que a cópia da 7a usa);
+   - com a chave da API;
+   - com o número da sua transação na API.
+3. **Só depois a API grava**, marca o movimento `native` e escreve no log `event=financial_core_moved path=Land kind=...`. Os tipos são `island_sale_hold`, `island_sale`, `land_rental`, `island_deposit_refund`, `island_rental` e outros.
+
+**Quando algo não dá certo:**
+- **O Core recusa:** nada é gravado e a operação responde com o código de sempre: `insufficient_balance`, `wallet_blocked`, `conflict` ou `core_refused`. Se o Core está fora do ar, a resposta é `core_unavailable` com HTTP 503.
+- **A gravação da API falha depois que o Core moveu:** o Core desfaz cada movimento (`financial_core_undone`). Depois a reserva volta ao comprador como antes.
+- **A reserva não pode voltar agora** porque o Core está fora do ar: ela fica reservada e o servidor tenta de novo a cada minuto (a mesma rotina das reservas esquecidas). Até lá, a moeda não fica com ninguém.
+
+**Teste** (11/12/2026, no PostgreSQL com o Core de verdade):
+- a venda de uma ilha por 300 passa pelo Core, na reserva e no pagamento;
+- a mesma chave de novo não cobra outra vez;
+- quem não tem saldo é recusado antes do Core;
+- o aluguel de 50 com caução de 20 passa pelo Core: o dono recebe 50 e a caução fica separada;
+- ao terminar o aluguel, a caução volta pelo Core;
+- o plano de hospedagem de 100 passa pelo Core;
+- os 6 movimentos ficam `native`, nenhuma reserva fica aberta e os livros batem;
+- com o Core fora do ar, o aluguel é recusado (`core_unavailable`, HTTP 503) e nada fica reservado nem alugado.
+
+**Limite deste teste:** o caso "a gravação da API falha depois que o Core moveu" não foi provocado nesta área. A devolução foi testada nas compras (caminhos 2 e 3), e aqui ela é feita pelo mesmo tipo de código, mas numa função própria.
 
 ## Também nesta rodada: a cópia não para mais numa recusa
 

@@ -1,4 +1,6 @@
 using LifeVerse.Api.Data;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 
 namespace LifeVerse.Api.Modules.Economy;
 
@@ -9,7 +11,7 @@ namespace LifeVerse.Api.Modules.Economy;
 /// </summary>
 public static class FinancialCorePaths
 {
-    public const string Transfer = "Transfer", Adjust = "Adjust", Scripts = "Scripts", Market = "Market";
+    public const string Transfer = "Transfer", Adjust = "Adjust", Scripts = "Scripts", Market = "Market", Land = "Land";
 
     /// <summary>The platform's fee account of the API (treasury) as the Core knows it: the escrow account named after it, the same one the copy of phase 7a uses.</summary>
     public static FinancialCoreClient.Account Fees => new("escrow", FinancialCoreMirror.NameGuid("api:treasury"));
@@ -84,6 +86,80 @@ public static class FinancialCorePaths
             else logger?.LogError("event=financial_core_undo_failed path={Path} kind={Kind} leg={Leg} amount={Amount} error={Error}", Market, kind, leg, amount, answer.Error ?? $"status_{answer.Status}");
         }
     }
+
+    /// <summary>The application's services behind a database context made by dependency injection (null for one made by hand).</summary>
+    public static IServiceProvider? ServicesOf(LifeVerseDbContext db)
+    {
+        try { return db.GetService<IDbContextOptions>().FindExtension<Microsoft.EntityFrameworkCore.Infrastructure.CoreOptionsExtension>()?.ApplicationServiceProvider; }
+        catch (InvalidOperationException) { return null; }
+    }
+
+    private sealed record Done(string Key, FinancialCoreClient.Account From, List<(FinancialCoreClient.Account To, long Amount)> Legs, string Kind, Guid? Actor);
+
+    /// <summary>
+    /// Saves the context, with the Core first when <paramref name="path"/> is on (phase 7b): every ledger transaction about to be written moves the same money in the Core
+    /// (from its one debited account to its credited ones, with the platform's accounts as the copy of 7a names them), is marked native, and only then is the API's save made.
+    /// When the Core says no, nothing is saved and its error is returned (the caller answers it). When the save fails after the Core moved, every movement is given back in
+    /// the Core and the save's exception goes on to the caller as before. Each movement carries the id of its API transaction, so the same key can only ever repeat the same
+    /// attempt. With the path off it is a plain save.
+    /// </summary>
+    public static async Task<string?> SaveWithCoreAsync(LifeVerseDbContext db, string path, CancellationToken ct)
+    {
+        var services = ServicesOf(db); var core = services?.GetService<FinancialCoreClient>(); var configuration = services?.GetService<IConfiguration>();
+        if (services is null || configuration is null || !UsesCore(configuration, core, path)) { await db.SaveChangesAsync(ct); return null; }
+        var clock = services.GetService<TimeProvider>() ?? TimeProvider.System;
+        var added = db.ChangeTracker.Entries<LedgerTransaction>().Where(e => e.State == EntityState.Added).Select(e => e.Entity).ToList();
+        var done = new List<Done>();
+        foreach (var transaction in added)
+        {
+            var entries = db.ChangeTracker.Entries<LedgerEntry>().Where(e => e.State == EntityState.Added && e.Entity.TransactionId == transaction.Id).Select(e => e.Entity).ToList();
+            var debits = entries.Where(e => e.Debit > 0).ToList(); var credits = entries.Where(e => e.Credit > 0).ToList();
+            if (debits.Count == 0 && credits.Count == 0) continue; // nothing moves
+            FinancialCoreClient.Account? from = debits.Count == 1 && debits[0].Credit == 0 ? await CoreAccountAsync(db, debits[0].AccountId, ct) : null;
+            var legs = new List<(FinancialCoreClient.Account To, long Amount)>();
+            foreach (var credit in credits) { if (await CoreAccountAsync(db, credit.AccountId, ct) is { } to) legs.Add((to, credit.Credit)); else { legs.Clear(); break; } }
+            if (from is null || legs.Count == 0 || legs.Count > 8 || legs.Count != credits.Count) { await UndoAllAsync(services, core!, path, done); return "core_refused"; } // a shape the Core does not move: nothing is written
+            var key = "api:" + transaction.IdempotencyKey; if (key.Length > 200) key = "api:" + FinancialCoreMirror.NameGuid(transaction.IdempotencyKey).ToString("N");
+            var kind = FinancialCoreMirror.KindOf(transaction.Type); var sent = legs.Select(l => new FinancialCoreClient.Leg(l.To, l.Amount)).ToList();
+            var answer = await CallAsync(services, core!, clock, () => core!.TransferAsync(key, from, sent, kind, transaction.InitiatorUserId, "api:" + transaction.Id.ToString("N"), ct), ct);
+            Log(services, path, kind, legs.Sum(l => l.Amount), answer);
+            if (!answer.Ok) { await UndoAllAsync(services, core!, path, done); return answer.Error ?? $"status_{answer.Status}"; }
+            done.Add(new(key, from, legs, kind, transaction.InitiatorUserId));
+            db.CoreMirror.Add(new CoreMirrorRecord { TransactionId = transaction.Id, Status = FinancialCoreMirror.Native, CoreTransactionId = TransactionOf(answer), Attempts = 1, UpdatedAt = clock.GetUtcNow() });
+        }
+        try { await db.SaveChangesAsync(ct); return null; }
+        catch { await UndoAllAsync(services, core!, path, done); throw; }
+    }
+
+    private static async Task<FinancialCoreClient.Account?> CoreAccountAsync(LifeVerseDbContext db, Guid id, CancellationToken ct)
+    {
+        var account = db.LedgerAccounts.Local.FirstOrDefault(a => a.Id == id) ?? await db.LedgerAccounts.AsNoTracking().SingleOrDefaultAsync(a => a.Id == id, ct);
+        return account is null ? null : FinancialCoreMirror.CoreAccountOf(account);
+    }
+
+    /// <summary>Gives back, newest first, what the Core moved for a save that did not happen. A failure is written as an error: the books differ until someone looks.</summary>
+    private static async Task UndoAllAsync(IServiceProvider services, FinancialCoreClient core, string path, List<Done> done)
+    {
+        var logger = services.GetService<ILoggerFactory>()?.CreateLogger(typeof(FinancialCorePaths).FullName!);
+        foreach (var move in Enumerable.Reverse(done))
+            for (var i = 0; i < move.Legs.Count; i++)
+            {
+                var (to, amount) = move.Legs[i];
+                var answer = await core.TransferAsync($"undo:{move.Key}:{i}", to, [new(move.From, amount)], move.Kind + "_undo", move.Actor, "undo", CancellationToken.None);
+                if (answer.Ok) logger?.LogWarning("event=financial_core_undone path={Path} kind={Kind} leg={Leg} amount={Amount} core_transaction={CoreTransaction}", path, move.Kind, i, amount, TransactionOf(answer));
+                else logger?.LogError("event=financial_core_undo_failed path={Path} kind={Kind} leg={Leg} amount={Amount} error={Error}", path, move.Kind, i, amount, answer.Error ?? $"status_{answer.Status}");
+            }
+    }
+
+    /// <summary>A movement of land, islands or hosting the Core turned down, as the shop's own codes.</summary>
+    public static string LandRefusal(string error) => error switch
+    {
+        "insufficient_funds" => "insufficient_balance",
+        "wallet_blocked" => "wallet_blocked",
+        "unreachable" or "not_configured" => "core_unavailable",
+        "try_again" or "idempotency_conflict" => "conflict",
+        _ => "core_refused",
+    };
 
     /// <summary>A script's payment or payout the Core turned down, as the island already understands it (the script hears only "rejected" and the reason).</summary>
     public static (int Status, string Error) ScriptRefusal(string error) => error switch

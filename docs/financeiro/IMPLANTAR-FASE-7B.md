@@ -126,3 +126,34 @@ As transferências voltam a ser só da API, e a cópia da 7a continua levando tu
 4. Me avise "comprei, conferir". No log deve aparecer `event=financial_core_moved path=Market kind=marketplace_purchase` (ou `object_purchase`).
 
 **Para voltar ao caminho antigo:** apague a linha `FinancialCore__Paths__Market=core`, clique em **Save** e depois em **Deploy**.
+
+---
+
+# Terreno, ilha e hospedagem pelo Core (caminhos 9, 10 e 11)
+
+**O que muda:** tudo o que move VerseCoin em terrenos, ilhas e hospedagem passa a ser movido pelo Financial Core:
+- venda;
+- aluguel e renovação;
+- caução;
+- plano de hospedagem;
+- reserva devolvida.
+
+Para o jogador nada muda.
+
+**Antes de começar:** faça o deploy desta versão só na **app**. O Core e a ilha não mudaram.
+
+## Passo A: ligar
+
+1. No serviço **app**, em **Environment**, acrescente no fim:
+   ```
+   FinancialCore__Paths__Land=core
+   ```
+2. Clique em **Save** e depois em **Deploy**.
+
+## Passo B: testar
+
+1. Com duas contas suas, faça uma operação barata: alugar um terreno ou uma ilha por um período, ou comprar um terreno à venda.
+2. Confira os dois saldos.
+3. Me avise "aluguei, conferir". No log deve aparecer `event=financial_core_moved path=Land` (por exemplo `kind=land_rental_hold` e `kind=land_rental`).
+
+**Para voltar ao caminho antigo:** apague a linha `FinancialCore__Paths__Land=core`, clique em **Save** e depois em **Deploy**.

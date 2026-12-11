@@ -46,7 +46,11 @@ public static class PaymentHolds
         var wallet = await LandCommerce.WalletOfAsync(db, hold.PayerUserId, now, ct); wallet.AvailableCoins += hold.Amount; wallet.UpdatedAt = now;
         hold.Status = "released"; hold.Reason = reason.Length > 64 ? reason[..64] : reason; hold.ClosedAt = now;
         await MoveAsync(db, $"release:{hold.Id}", hold.Purpose + "_release", hold.PayerUserId, hold.Amount, fromHold: true, new { holdId = hold.Id, reason }, now, ct);
-        try { await db.SaveChangesAsync(ct); return true; }
+        try
+        {
+            if (await Economy.FinancialCorePaths.SaveWithCoreAsync(db, Economy.FinancialCorePaths.Land, ct) is not null) { foreach (var entry in db.ChangeTracker.Entries().ToList()) entry.State = EntityState.Detached; return false; } // the Core could not give it back now: it stays held and is tried again
+            return true;
+        }
         catch (Exception exception) when (exception is DbUpdateConcurrencyException or DbUpdateException or InvalidOperationException)
         {
             foreach (var entry in db.ChangeTracker.Entries().ToList()) entry.State = EntityState.Detached; // somebody closed it first (settled, or another release): nothing more to do
@@ -65,7 +69,17 @@ public static class PaymentHolds
     /// <summary>Saves the second phase. When it cannot be saved the hold is released, so the payer is paid back and the failure is reported as usual.</summary>
     public static async Task<CommerceResult> FinishAsync(LifeVerseDbContext db, PaymentHold hold, object? data, DateTimeOffset now, CancellationToken ct)
     {
-        try { await db.SaveChangesAsync(ct); return CommerceResult.Done(data); }
+        try
+        {
+            if (await Economy.FinancialCorePaths.SaveWithCoreAsync(db, Economy.FinancialCorePaths.Land, ct) is { } refused)
+            {
+                // the Core did not pay out (it is out of reach, or said no): the hold goes back to the payer, now or, if the Core cannot be reached, by the stale-hold worker
+                foreach (var entry in db.ChangeTracker.Entries().ToList()) entry.State = EntityState.Detached;
+                await ReleaseAsync(db, hold.Id, "core_" + refused, now, ct);
+                return CommerceResult.Fail(Economy.FinancialCorePaths.LandRefusal(refused));
+            }
+            return CommerceResult.Done(data);
+        }
         catch (Exception exception) when (exception is DbUpdateConcurrencyException or DbUpdateException or InvalidOperationException)
         {
             foreach (var entry in db.ChangeTracker.Entries().ToList()) entry.State = EntityState.Detached;
@@ -86,7 +100,11 @@ public static class PaymentHolds
 
     private static async Task<(PaymentHold? Hold, string? Error)> TrySaveAsync(LifeVerseDbContext db, PaymentHold hold, CancellationToken ct)
     {
-        try { await db.SaveChangesAsync(ct); return (hold, null); }
+        try
+        {
+            if (await Economy.FinancialCorePaths.SaveWithCoreAsync(db, Economy.FinancialCorePaths.Land, ct) is { } refused) { foreach (var entry in db.ChangeTracker.Entries().ToList()) entry.State = EntityState.Detached; return (null, Economy.FinancialCorePaths.LandRefusal(refused)); }
+            return (hold, null);
+        }
         catch (Exception exception) when (exception is DbUpdateConcurrencyException or DbUpdateException or InvalidOperationException)
         {
             foreach (var entry in db.ChangeTracker.Entries().ToList()) entry.State = EntityState.Detached;
