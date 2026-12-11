@@ -121,6 +121,7 @@ public sealed class MutualTlsTests
                 ["FinancialCore:ClientCertificate"] = Path.Combine(dir, "lifeverse-api.pfx"), ["FinancialCore:ClientCertificatePassword"] = "senha",
             }).Build());
             Assert.Equal((503, "unreachable"), ((await wrong.WhoAmIAsync(default)).Status, (await wrong.WhoAmIAsync(default)).Error));
+            Assert.StartsWith("not_our_authority", (await wrong.WhoAmIAsync(default)).Detail);
             Assert.Equal("not_configured", (await new LifeVerse.Api.Modules.Economy.FinancialCoreClient(new ConfigurationBuilder().Build()).WhoAmIAsync(default)).Error);
 
             // the plain port answers only the health check

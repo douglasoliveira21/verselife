@@ -138,6 +138,7 @@ Os certificados são as "chaves" que fazem só a API conseguir falar com o Core.
    ```powershell
    cd C:\Users\Douglas\Documents\lifeverse
    ```
+   O começo da linha do PowerShell deve mostrar `PS C:\Users\Douglas\Documents\lifeverse>`. Não pode ser `...\lifeverse\financial-core>`: de dentro dessa pasta, os certificados vão parar em outro lugar.
 3. Rode o comando abaixo numa linha só. Antes, troque `SENHA-CERTIFICADOS` pela sua senha e `PROJETO` pelo nome do projeto:
    ```powershell
    dotnet run --project financial-core -- --make-certs secrets\financial-core SENHA-CERTIFICADOS "financial-core,PROJETO_financial-core" lifeverse-api
@@ -249,7 +250,7 @@ Isto só faz a API **conversar** com o Core para conferir se ele está bem. O di
 
 ## Parte 5: conferir
 
-Uns 10 segundos depois de a API subir, ela testa sozinha a conversa com o Core e escreve o resultado no log dela.
+Uns 10 segundos depois de a API subir, ela testa sozinha a conversa com o Core e escreve o resultado no log dela. Depois, ela testa de novo a cada 5 minutos e só escreve quando o resultado muda.
 
 1. Abra o serviço da **API** e clique em **Logs**.
 2. Procure a palavra `financial_core`:
@@ -257,7 +258,7 @@ Uns 10 segundos depois de a API subir, ela testa sozinha a conversa com o Core e
 | O que aparece no log | O que significa |
 |---|---|
 | `event=financial_core_ok caller=lifeverse-api` | Tudo certo: a API fala com o Core e o livro dele fecha. |
-| `event=financial_core_unreachable` | A API não conseguiu falar com o Core. Confira o endereço `FinancialCore__Url` (o nome do projeto) e as linhas de certificado. |
+| `event=financial_core_unreachable` | A API não conseguiu falar com o Core. O fim da linha (`detail=`) diz o motivo: `name_mismatch` (o certificado foi gerado com outro nome de projeto: gere de novo com o nome certo), `not_our_authority` (o `ca.crt` colado não é o mesmo dos certificados), `Name does not resolve` (endereço errado em `FinancialCore__Url`), `timeout` ou `Connection refused` (o Core está parado). |
 | `event=financial_core_unbalanced` | O Core respondeu, mas o livro não fecha. Não deveria acontecer: me avise. |
 | Nada com `financial_core` | A API não recebeu as variáveis da Parte 4. Confira se salvou e fez o deploy. |
 

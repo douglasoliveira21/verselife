@@ -22,6 +22,7 @@ public sealed class FinancialCoreClient
     public sealed record CoreResult(int Status, JsonElement Body)
     {
         public bool Ok => Status == 200;
+        public string? Detail => Body.ValueKind == JsonValueKind.Object && Body.TryGetProperty("detail", out var d) ? d.GetString() : null;
         public string? Error => Body.ValueKind == JsonValueKind.Object && Body.TryGetProperty("error", out var e) ? e.GetString() : null;
     }
 
@@ -33,7 +34,15 @@ public sealed class FinancialCoreClient
         var certificate = Load(section, "ClientCertificate", section["ClientCertificatePassword"], true) ?? throw new InvalidOperationException("FinancialCore:ClientCertificate (lifeverse-api.pfx) or ClientCertificateBase64 is required with FinancialCore:Url.");
         var handler = new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(5) };
         handler.SslOptions.ClientCertificates = [certificate];
-        handler.SslOptions.RemoteCertificateValidationCallback = (_, server, _, errors) => server is X509Certificate2 s && ServerIsOurs(s, authority, errors);
+        handler.SslOptions.RemoteCertificateValidationCallback = (_, server, _, errors) =>
+        {
+            var ours = server is X509Certificate2 s && ServerIsOurs(s, authority, errors);
+            // why a refused Core certificate was refused, for the log (the certificate's names, never a secret)
+            _tlsProblem = ours ? null : server is not X509Certificate2 seen ? "no_server_certificate"
+                : (errors & System.Net.Security.SslPolicyErrors.RemoteCertificateNameMismatch) != 0 ? $"name_mismatch: the Core's certificate is for '{NamesOf(seen)}', the address is '{new Uri(url).Host}'"
+                : "not_our_authority: the Core's certificate was not issued by FinancialCore:Authority";
+            return ours;
+        };
         _http = new HttpClient(handler) { BaseAddress = new Uri(url.TrimEnd('/') + "/"), Timeout = TimeSpan.FromSeconds(10) };
     }
 
@@ -45,6 +54,11 @@ public sealed class FinancialCoreClient
     }
 
     /// <summary>The Core's certificate must be issued by our own authority (the public CAs of the machine are not trusted for this); the host name must match it.</summary>
+    private volatile string? _tlsProblem;
+
+    private static string NamesOf(X509Certificate2 certificate) =>
+        certificate.Extensions.FirstOrDefault(e => e.Oid?.Value == "2.5.29.17")?.Format(false) ?? certificate.GetNameInfo(X509NameType.SimpleName, false);
+
     internal static bool ServerIsOurs(X509Certificate2 server, X509Certificate2 authority, System.Net.Security.SslPolicyErrors errors)
     {
         if ((errors & System.Net.Security.SslPolicyErrors.RemoteCertificateNameMismatch) != 0) return false;
@@ -83,33 +97,51 @@ public sealed class FinancialCoreClient
         }
         catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested)
         {
-            return new CoreResult(503, JsonSerializer.SerializeToElement(new { error = "unreachable" }));
+            var detail = _tlsProblem ?? (exception is TaskCanceledException ? "timeout" : Innermost(exception));
+            return new CoreResult(503, JsonSerializer.SerializeToElement(new { error = "unreachable", detail }));
         }
     }
+
+    private static string Innermost(Exception exception) { var e = exception; while (e.InnerException is not null) e = e.InnerException; return $"{e.GetType().Name}: {e.Message}"; }
 
     /// <summary>GET /api/v1/admin/economy/core: whether the Core is configured, answers with our certificate, and its books close.</summary>
     internal static async Task<IResult> StatusAsync(HttpContext c, FinancialCoreClient core, CancellationToken ct)
     {
         if (!AdminEndpoints.Admin(c, out _, AdminRoles.EconomyReaders)) return Results.Forbid();
         if (!core.Configured) return Results.Ok(new { configured = false });
-        var who = await core.WhoAmIAsync(ct); if (!who.Ok) return Results.Ok(new { configured = true, reachable = false, error = who.Error });
+        var who = await core.WhoAmIAsync(ct); if (!who.Ok) return Results.Ok(new { configured = true, reachable = false, error = who.Error, detail = who.Detail });
         var books = await core.ReconcileAsync(ct);
         return Results.Ok(new { configured = true, reachable = true, caller = who.Body.GetProperty("caller").GetString(), reconciliation = books.Body });
     }
 }
 
-/// <summary>When the gateway is configured, checks once after the API starts that the Core answers with our certificate and that its books close, and says so in the log (event=financial_core_ok / financial_core_unreachable / financial_core_unbalanced).</summary>
+/// <summary>When the gateway is configured, checks after the API starts, and then every 5 minutes, that the Core answers with our certificate and that its books close; it writes to the log the first result and every change (event=financial_core_ok / financial_core_unreachable with the reason / financial_core_unbalanced).</summary>
 public sealed class FinancialCoreProbe(FinancialCoreClient core, ILogger<FinancialCoreProbe> logger) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         if (!core.Configured) return;
-        try { await Task.Delay(TimeSpan.FromSeconds(5), stoppingToken); } catch (OperationCanceledException) { return; }
-        var who = await core.WhoAmIAsync(stoppingToken);
-        if (!who.Ok) { logger.LogWarning("event=financial_core_unreachable status={Status} error={Error}", who.Status, who.Error); return; }
-        var books = await core.ReconcileAsync(stoppingToken);
+        string? last = null;
+        try
+        {
+            await Task.Delay(TimeSpan.FromSeconds(5), stoppingToken);
+            while (!stoppingToken.IsCancellationRequested)
+            {
+                var now = await CheckAsync(stoppingToken);
+                if (now.Event != last) { if (now.Event == "financial_core_ok") logger.LogInformation("event={Event} {Detail}", now.Event, now.Detail); else logger.LogWarning("event={Event} {Detail}", now.Event, now.Detail); last = now.Event; }
+                await Task.Delay(TimeSpan.FromMinutes(5), stoppingToken);
+            }
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { }
+    }
+
+    private async Task<(string Event, string Detail)> CheckAsync(CancellationToken ct)
+    {
+        var who = await core.WhoAmIAsync(ct);
+        if (!who.Ok) return ("financial_core_unreachable", $"status={who.Status} error={who.Error} detail={who.Detail}");
+        var caller = who.Body.TryGetProperty("caller", out var c) ? c.GetString() : null;
+        var books = await core.ReconcileAsync(ct);
         var ok = books.Ok && books.Body.TryGetProperty("ok", out var balanced) && balanced.GetBoolean();
-        if (ok) logger.LogInformation("event=financial_core_ok caller={Caller}", who.Body.GetProperty("caller").GetString());
-        else logger.LogWarning("event=financial_core_unbalanced status={Status}", books.Status);
+        return ok ? ("financial_core_ok", $"caller={caller}") : ("financial_core_unbalanced", $"status={books.Status}");
     }
 }
