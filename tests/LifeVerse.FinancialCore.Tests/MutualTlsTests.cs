@@ -39,6 +39,32 @@ public sealed class MutualTlsTests
         finally { foreach (var dir in new[] { ours, theirs }) if (Directory.Exists(dir)) Directory.Delete(dir, true); }
     }
 
+    [Fact]
+    public async Task TheCoreAnswersAtItsInternalEasypanelNameWithAnUnderscore()
+    {
+        // Easypanel reaches a service at "<project>_<service>": the server certificate made for that name must pass the host-name check
+        var dir = Path.Combine(Path.GetTempPath(), "lv-fin-" + Guid.NewGuid().ToString("N")); const string host = "lifeverse_financial-core";
+        Certificates.Make(dir, "senha", ["financial-core", host], ["lifeverse-api"]);
+        var port = FreePort();
+        var app = CoreHost.Build([], b => b.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["ConnectionStrings:Financial"] = "Host=localhost;Database=unused", ["FinancialCore:Port"] = port.ToString(), ["FinancialCore:HealthPort"] = "0",
+            ["FinancialCore:Tls:ClientAuthority"] = Path.Combine(dir, "ca.crt"), ["FinancialCore:Tls:ServerCertificate"] = Path.Combine(dir, "server.pfx"), ["FinancialCore:Tls:ServerCertificatePassword"] = "senha",
+        }));
+        await app.StartAsync();
+        try
+        {
+            var authority = X509CertificateLoader.LoadCertificateFromFile(Path.Combine(dir, "ca.crt")); System.Net.Security.SslPolicyErrors seen = default;
+            var handler = new SocketsHttpHandler { ConnectCallback = async (_, ct) => { var socket = new Socket(SocketType.Stream, ProtocolType.Tcp); await socket.ConnectAsync(IPAddress.Loopback, port, ct); return new NetworkStream(socket, true); } };
+            handler.SslOptions.ClientCertificates = [X509CertificateLoader.LoadPkcs12FromFile(Path.Combine(dir, "lifeverse-api.pfx"), "senha")];
+            handler.SslOptions.RemoteCertificateValidationCallback = (_, server, _, errors) => { seen = errors; return server is X509Certificate2 s && LifeVerse.Api.Modules.Economy.FinancialCoreClient.ServerIsOurs(s, authority, errors); };
+            using var client = new HttpClient(handler) { BaseAddress = new Uri($"https://{host}:{port}") };
+            Assert.Equal("lifeverse-api", (await client.GetFromJsonAsync<JsonElement>("/v1/whoami")).GetProperty("caller").GetString());
+            Assert.Equal(System.Net.Security.SslPolicyErrors.None, seen & System.Net.Security.SslPolicyErrors.RemoteCertificateNameMismatch);
+        }
+        finally { await app.StopAsync(); await app.DisposeAsync(); Directory.Delete(dir, true); }
+    }
+
     [PostgresFact]
     public async Task OnlyTheApiWithItsCertificateCanTalkToTheCore()
     {

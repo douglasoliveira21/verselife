@@ -97,3 +97,19 @@ public sealed class FinancialCoreClient
         return Results.Ok(new { configured = true, reachable = true, caller = who.Body.GetProperty("caller").GetString(), reconciliation = books.Body });
     }
 }
+
+/// <summary>When the gateway is configured, checks once after the API starts that the Core answers with our certificate and that its books close, and says so in the log (event=financial_core_ok / financial_core_unreachable / financial_core_unbalanced).</summary>
+public sealed class FinancialCoreProbe(FinancialCoreClient core, ILogger<FinancialCoreProbe> logger) : BackgroundService
+{
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        if (!core.Configured) return;
+        try { await Task.Delay(TimeSpan.FromSeconds(5), stoppingToken); } catch (OperationCanceledException) { return; }
+        var who = await core.WhoAmIAsync(stoppingToken);
+        if (!who.Ok) { logger.LogWarning("event=financial_core_unreachable status={Status} error={Error}", who.Status, who.Error); return; }
+        var books = await core.ReconcileAsync(stoppingToken);
+        var ok = books.Ok && books.Body.TryGetProperty("ok", out var balanced) && balanced.GetBoolean();
+        if (ok) logger.LogInformation("event=financial_core_ok caller={Caller}", who.Body.GetProperty("caller").GetString());
+        else logger.LogWarning("event=financial_core_unbalanced status={Status}", books.Status);
+    }
+}

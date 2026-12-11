@@ -109,35 +109,11 @@ Rodados em 10/12/2026 no PostgreSQL 18 local.
 
 ## Como implantar (sem afetar os jogadores)
 
-Tudo pelo Easypanel. A API continua igual até o passo 5.
-
-1. **Banco:**
-   - crie um serviço **PostgreSQL** novo, `financial-db`, sem porta pública;
-   - rode [sql/fase5-core-banco.sql](sql/fase5-core-banco.sql) nele como `postgres`, trocando as duas senhas.
-2. **Certificados:** no seu computador, na pasta do projeto, rode:
-   ```powershell
-   dotnet run --project financial-core -- --make-certs secrets\financial-core SENHA-DOS-CERTIFICADOS "financial-core,<projeto>_financial-core" lifeverse-api
-   ```
-   - `<projeto>` é o nome do projeto no Easypanel; `<projeto>_financial-core` é o endereço interno do serviço;
-   - a pasta `secrets/` não vai para o git.
-   - Guarde `ca.pfx` fora do servidor: ele só serve para gerar certificados novos.
-3. **Serviço `financial-core`:**
-   - crie um App no mesmo projeto, a partir do repositório, com o Dockerfile `financial-core/Dockerfile` e o contexto na raiz;
-   - **não** dê domínio público;
-   - configure as variáveis:
-     - `ConnectionStrings__Financial`: conexão do `financial_app` no banco `lifeverse_financial`;
-     - `ConnectionStrings__FinancialMigrations`: conexão do `financial_owner`;
-     - `FinancialCore__Tls__ServerCertificateBase64`: o conteúdo de `server.pfx.base64.txt`;
-     - `FinancialCore__Tls__ServerCertificatePassword`: a senha dos certificados;
-     - `FinancialCore__Tls__ClientAuthorityBase64`: o conteúdo de `ca.crt.base64.txt`.
-   - Faça o deploy. O serviço aplica a migração sozinho.
-   - Depois, rode as duas linhas `GRANT UPDATE` do fim do SQL.
-4. **Conferir:** nos logs do `financial-core` não pode haver erro na inicialização.
-5. **Ligar o gateway** no serviço da API e refazer o deploy dela:
-   - `FinancialCore__Url`: `https://<projeto>_financial-core:8443`;
-   - `FinancialCore__AuthorityBase64`: o conteúdo de `ca.crt.base64.txt`;
-   - `FinancialCore__ClientCertificateBase64`: o conteúdo de `lifeverse-api.pfx.base64.txt`;
-   - `FinancialCore__ClientCertificatePassword`: a senha dos certificados.
-6. **Conferir no painel:** `GET /api/v1/admin/economy/core` deve dizer `reachable: true`, `caller: lifeverse-api`, e a conciliação com `ok: true` (o livro do Core ainda está vazio).
+O passo a passo detalhado, para quem não é programador, está em [IMPLANTAR-FASE-5.md](IMPLANTAR-FASE-5.md). Em resumo:
+1. Criar o banco `financial-db` e as duas contas.
+2. Gerar os certificados com `--make-certs`.
+3. Criar o serviço `financial-core`, sem domínio público, com as variáveis do guia.
+4. Ligar o gateway na API.
+5. Conferir no log da API a linha `event=financial_core_ok`.
 
 Para voltar atrás: apagar `FinancialCore__Url` da API. Nada do jogo depende do Core nesta fase.

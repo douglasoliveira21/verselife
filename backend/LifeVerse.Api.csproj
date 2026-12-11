@@ -7,6 +7,7 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="LifeVerse.Api.Tests" />
+    <InternalsVisibleTo Include="LifeVerse.FinancialCore.Tests" />
     <ProjectReference Include="../shared/LifeVerse.Shared.csproj" />
   </ItemGroup>
   <ItemGroup>
