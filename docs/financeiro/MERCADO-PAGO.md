@@ -5,38 +5,41 @@ Este documento explica como a compra de VerseCoin com o Mercado Pago funciona no
 ## Como funciona
 
 1. **O jogador escolhe um pacote** na carteira e confirma.
-   - A API cria o pedido e pede ao Mercado Pago uma página de pagamento (Checkout Pro).
+   - A API cria o pedido e cria uma order no Mercado Pago (Checkout Pro pela **API de Orders**, `POST /v1/orders`). A order traz a página de pagamento (`checkout_url`).
+   - O Mercado Pago exige o e-mail de quem paga: a API manda o e-mail da conta do jogador. O e-mail não fica gravado no pedido.
    - O jogo abre essa página no navegador. O jogo só abre páginas `https` do Mercado Pago.
 2. **O jogador paga na página do Mercado Pago**, por Pix ou cartão.
    - **Nenhum dado de cartão ou de banco passa pelo LifeVerse.**
    - A página vence junto com o pedido.
 3. **O Mercado Pago avisa a API (webhook).** Antes de qualquer coisa, a API confere a assinatura do aviso (`x-signature`) com a assinatura secreta da aplicação.
    - Aviso sem assinatura ou com assinatura errada: é recusado, e o Mercado Pago nem chega a ser consultado.
-4. **A API pergunta ao Mercado Pago como está o pagamento.** Só conta o que o Mercado Pago responde, nunca o que vem no aviso.
-   - `approved`: as moedas entram, uma vez só, e só se o valor pago for exatamente o preço do pacote, em reais.
+4. **A API pergunta ao Mercado Pago como está a order** (`GET /v1/orders/{id}`). Só conta o que o Mercado Pago responde, nunca o que vem no aviso.
+   - `processed`: as moedas entram, uma vez só, e só se o valor pago for exatamente o preço do pacote, em reais.
    - `refunded` ou `charged_back` (estorno ou contestação): as moedas saem. Se parte já foi gasta, a carteira fica em análise.
-   - `rejected` ou `cancelled`: o pedido fica como falhou.
-   - Qualquer outro estado (por exemplo, Pix ainda não pago): a API espera o próximo aviso.
+   - `failed`, `canceled` ou `expired`: o pedido fica como falhou.
+   - Qualquer outro estado (`created`, `action_required`, `processing`, por exemplo Pix ainda não pago): a API espera o próximo aviso.
 5. **Se o Mercado Pago ou o Financial Core não responder**, a API responde 503 e o Mercado Pago manda o aviso de novo depois (a cada 15 minutos, segundo a documentação deles).
 
-**Pagamentos feitos com credenciais de teste** (`live_mode` falso) nunca dão moedas, a não ser que `AcceptTestPayments` esteja ligado.
+**Orders de teste** nunca dão moedas, a não ser que `AcceptTestPayments` esteja ligado. A API reconhece uma order de teste pelo `live_mode` falso ou pelo número começando com `ORDTST` (é assim nos exemplos do Mercado Pago). Isso só se confirma no primeiro teste de verdade.
 
-**De onde veio a regra da assinatura:** a documentação do Mercado Pago não traz a conta exata. Ela foi tirada do código do SDK oficial em .NET (`WebhookSignatureValidator`). A conta é HMAC-SHA256, em hexadecimal minúsculo, sobre `id:{data.id};request-id:{x-request-id};ts:{ts};`.
+**Por que Orders e não Preferences:** o painel do Mercado Pago avisa que a API de Preferences será descontinuada. A documentação não dá data.
+
+**De onde veio a regra da assinatura:** a documentação do Mercado Pago não traz a conta exata, nem para pagamentos nem para orders. Ela foi tirada do código do SDK oficial em .NET (`WebhookSignatureValidator`). A conta é HMAC-SHA256, em hexadecimal minúsculo, sobre `id:{data.id};request-id:{x-request-id};ts:{ts};`.
 
 **O que ainda não está coberto:**
-- **Estorno parcial:** o pagamento continua `approved` e as moedas não saem. Precisa ser resolvido à mão, pelo painel.
+- **Estorno parcial:** a order continua `processed` e as moedas não saem. Precisa ser resolvido à mão, pelo painel.
 - **Conciliação diária com o extrato do Mercado Pago:** ainda não existe.
 
 ## O que você precisa fazer no Mercado Pago
 
 1. Entre em **mercadopago.com.br/developers** com a conta que vai receber, e abra **Suas integrações**.
-2. Crie uma aplicação do tipo **Checkout Pro** (pagamentos on-line).
-3. **Credenciais de teste.** Em **Contas de teste**, crie duas contas: uma vendedora e uma compradora.
-   - O Access Token de teste é o da conta vendedora de teste.
-   - Na conta de teste, o Access Token começa com `APP_USR`. Confira no seu painel.
+2. Crie uma aplicação do tipo **Checkout Pro** (pagamentos on-line) e escolha a **API de Orders**.
+3. **Credenciais.** A API de Orders **não aceita credenciais de teste**. O Mercado Pago manda usar as **credenciais de produção** junto com **usuários de teste**.
+   - Em **Contas de teste**, crie uma conta **compradora** de teste. É com ela que você paga no teste.
+   - O Access Token que vai no Easypanel é o **de produção** da aplicação.
 4. **Webhook.** Em **Webhooks**, depois **Configurar notificações**:
    - URL: `https://<endereço público da API>/api/v1/economy/payment-webhooks/mercadopago`;
-   - evento: **Pagamentos**;
+   - evento: **Order** (não Pagamentos);
    - clique em **Salvar** e copie a **assinatura secreta** que aparece.
 
 **Nunca me mande o Access Token nem a assinatura secreta.** Você mesmo coloca os dois no Easypanel.
@@ -49,7 +52,7 @@ Acrescente estas linhas:
 
 ```
 Economy__Payments__Provider=mercadopago
-Economy__Payments__MercadoPago__AccessToken=<o Access Token>
+Economy__Payments__MercadoPago__AccessToken=<o Access Token de produção>
 Economy__Payments__MercadoPago__WebhookSecret=<a assinatura secreta>
 Economy__Payments__MercadoPago__AcceptTestPayments=true
 ```
@@ -61,7 +64,7 @@ Clique em **Save** e depois em **Deploy**.
 ## Testar
 
 1. No jogo, entre com a **sua** conta, abra a carteira e compre o pacote mais barato.
-2. A página do Mercado Pago abre. Entre com a **conta compradora de teste** e pague, com Pix ou com um cartão de teste do Mercado Pago.
+2. A página do Mercado Pago abre. Entre com a **conta compradora de teste** e pague com um cartão de teste do Mercado Pago.
 3. As moedas devem aparecer na carteira em alguns segundos.
 4. Me avise "comprei no Mercado Pago, conferir". Eu olho no log a linha `financial_core_moved path=Coins` (se a chave das moedas estiver ligada) e se os livros continuam `in_sync`.
 5. Depois do teste:
@@ -70,11 +73,8 @@ Clique em **Save** e depois em **Deploy**.
 
 ## Ir para produção
 
-1. No painel do Mercado Pago, ative as **credenciais de produção**. O Mercado Pago pode pedir dados da conta para isso.
-2. No Easypanel:
-   - troque o Access Token pelo de produção;
-   - troque a assinatura secreta pela do webhook de produção;
-   - deixe `AcceptTestPayments=false`.
-3. Faça uma compra real pequena e confira.
+O Access Token já é o de produção. Falta:
+1. no Easypanel, deixar `AcceptTestPayments=false`;
+2. fazer uma compra real pequena, com uma conta de verdade, e conferir.
 
 **Para desligar:** apague a linha `Economy__Payments__Provider`. A carteira passa a mostrar que a compra não está ligada.

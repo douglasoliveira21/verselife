@@ -11,13 +11,16 @@ namespace LifeVerse.Api.Modules.Economy;
 public sealed class PaymentProviderException(string message) : Exception(message);
 
 /// <summary>
-/// Mercado Pago, with Checkout Pro (phase 8). An order becomes a payment preference whose page (<c>init_point</c>) the game opens in the browser: the person pays there,
-/// by Pix or card, and no card or bank detail ever reaches LifeVerse. The order's id is the preference's <c>external_reference</c> and the order's reference here.
-/// A webhook only names a payment: its <c>x-signature</c> is checked with the application's secret (HMAC-SHA256 over <c>id:{data.id};request-id:{x-request-id};ts:{ts};</c>,
-/// lowercase hex, as Mercado Pago's own .NET SDK does), then the payment is asked of Mercado Pago with the access token, and only what Mercado Pago answers counts:
-/// approved is paid, refunded or charged_back is a refund, rejected or cancelled is a failure, anything else is waited for.
-/// Settings (Economy:Payments:MercadoPago): AccessToken, WebhookSecret, AcceptTestPayments (a payment made with test credentials, live_mode false, credits coins only when true),
-/// ApiBase (https://api.mercadopago.com). The webhook URL is set in Mercado Pago's panel (Suas integrações, Webhooks, event Pagamentos): /api/v1/economy/payment-webhooks/mercadopago.
+/// Mercado Pago, with Checkout Pro through the Orders API (phase 8; the Preferences API is being retired). An order of coins becomes a Mercado Pago order
+/// (<c>POST /v1/orders</c>, type online, processing_mode manual) whose page (<c>checkout_url</c>) the game opens in the browser: the person pays there, by Pix or card,
+/// and no card or bank detail ever reaches LifeVerse. The order's id is the Mercado Pago order's <c>external_reference</c> and the order's reference here.
+/// A webhook (topic order) only names a Mercado Pago order: its <c>x-signature</c> is checked with the application's secret (HMAC-SHA256 over
+/// <c>id:{data.id};request-id:{x-request-id};ts:{ts};</c>, lowercase hex, as Mercado Pago's own .NET SDK does), then the order is asked of Mercado Pago
+/// (<c>GET /v1/orders/{id}</c>) and only what Mercado Pago answers counts: processed is paid, refunded or charged_back is a refund, failed, canceled or expired is a
+/// failure, anything else is waited for.
+/// Settings (Economy:Payments:MercadoPago): AccessToken (the production one: the Orders API takes no test credentials; tests use test users),
+/// WebhookSecret, AcceptTestPayments (an order Mercado Pago marks as a test one, live_mode false or an id starting with ORDTST, credits coins only when true),
+/// ApiBase (https://api.mercadopago.com). The webhook URL is set in Mercado Pago's panel (Webhooks, event Order): /api/v1/economy/payment-webhooks/mercadopago.
 /// </summary>
 public sealed class MercadoPagoProvider(HttpMessageHandler? handler = null) : IPaymentProvider
 {
@@ -37,20 +40,27 @@ public sealed class MercadoPagoProvider(HttpMessageHandler? handler = null) : IP
     public async Task<string> CreateChargeAsync(CoinOrder order, CancellationToken ct)
     {
         var token = Setting("AccessToken"); if (string.IsNullOrWhiteSpace(token)) throw new PaymentProviderException("mercadopago_not_configured");
+        if (string.IsNullOrWhiteSpace(order.PayerEmail)) throw new PaymentProviderException("mercadopago_no_payer_email"); // Checkout Pro asks for the buyer's e-mail on every order
         var reference = order.Id.ToString("N");
-        var preference = new
+        var amount = (order.PriceCents / 100m).ToString("0.00", CultureInfo.InvariantCulture);
+        var minutes = Math.Max(30, (int)Math.Ceiling((order.ExpiresAt - order.CreatedAt).TotalMinutes));
+        var body = new
         {
-            items = new[] { new { id = order.PackageId, title = $"{EconomyEndpoints.Coins(order.Coins)} (LifeVerse)", quantity = 1, currency_id = "BRL", unit_price = order.PriceCents / 100m } },
+            type = "online",
+            processing_mode = "manual",
+            capture_mode = "automatic_async",
             external_reference = reference,
-            statement_descriptor = "LIFEVERSE",
-            expires = true,
-            expiration_date_to = order.ExpiresAt.ToString("yyyy-MM-dd'T'HH:mm:ss.fffzzz", CultureInfo.InvariantCulture),
+            total_amount = amount,
+            description = $"{EconomyEndpoints.Coins(order.Coins)} (LifeVerse)",
+            expiration_time = $"PT{minutes}M",
+            payer = new { email = order.PayerEmail },
+            items = new[] { new { title = $"{EconomyEndpoints.Coins(order.Coins)} (LifeVerse)", quantity = 1, unit_price = amount } },
         };
-        using var request = new HttpRequestMessage(HttpMethod.Post, Api("checkout/preferences")) { Content = JsonContent(preference) };
+        using var request = new HttpRequestMessage(HttpMethod.Post, Api("v1/orders")) { Content = JsonContent(body) };
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-        request.Headers.Add("X-Idempotency-Key", "lifeverse-order-" + reference); // the same order never makes two preferences
+        request.Headers.Add("X-Idempotency-Key", "lifeverse-order-" + reference); // the same order never makes two at Mercado Pago
         using var root = await SendAsync(request, ct);
-        if (!root.RootElement.TryGetProperty("init_point", out var page) || page.GetString() is not { Length: > 0 } url || !url.StartsWith("https://", StringComparison.Ordinal))
+        if (!root.RootElement.TryGetProperty("checkout_url", out var page) || page.ValueKind != JsonValueKind.String || page.GetString() is not { Length: > 0 } url || !url.StartsWith("https://", StringComparison.Ordinal))
             throw new PaymentProviderException("mercadopago_no_checkout");
         order.CheckoutUrl = url.Length > 512 ? throw new PaymentProviderException("mercadopago_checkout_too_long") : url;
         return reference;
@@ -79,28 +89,29 @@ public sealed class MercadoPagoProvider(HttpMessageHandler? handler = null) : IP
         var dataId = request.Query["data.id"].FirstOrDefault() ?? bodyId;
         if (!SignatureOk(request.Headers["x-signature"].FirstOrDefault(), request.Headers["x-request-id"].FirstOrDefault(), dataId, Setting("WebhookSecret"))) return new WebhookRead(false, null);
         type ??= request.Query["type"].FirstOrDefault() ?? request.Query["topic"].FirstOrDefault();
-        if (type != "payment" || string.IsNullOrWhiteSpace(dataId) || !dataId.All(char.IsAsciiLetterOrDigit)) return new WebhookRead(true, null, Ignore: true); // only payments are acted on
-        var evt = await PaymentAsync(dataId, ct);
+        if (type is not ("order" or "orders") || string.IsNullOrWhiteSpace(dataId) || dataId.Length > 64 || !dataId.All(char.IsAsciiLetterOrDigit)) return new WebhookRead(true, null, Ignore: true); // only orders are acted on
+        var evt = await OrderAsync(dataId, ct);
         return new WebhookRead(true, evt, Ignore: evt is null);
     }
 
-    /// <summary>The payment as Mercado Pago tells it now, as an event for <see cref="CoinPurchases.ApplyAsync"/>; null when there is nothing to do yet (or nothing of ours).</summary>
-    private async Task<WebhookEvent?> PaymentAsync(string paymentId, CancellationToken ct)
+    /// <summary>The Mercado Pago order as Mercado Pago tells it now, as an event for <see cref="CoinPurchases.ApplyAsync"/>; null when there is nothing to do yet (or nothing of ours).</summary>
+    private async Task<WebhookEvent?> OrderAsync(string orderId, CancellationToken ct)
     {
         var token = Setting("AccessToken"); if (string.IsNullOrWhiteSpace(token)) throw new PaymentProviderException("mercadopago_not_configured");
-        using var request = new HttpRequestMessage(HttpMethod.Get, Api("v1/payments/" + paymentId)); request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        using var request = new HttpRequestMessage(HttpMethod.Get, Api("v1/orders/" + orderId)); request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         using var root = await SendAsync(request, ct, notFoundIsNull: true);
         if (root is null) return null;
-        var p = root.RootElement;
-        var reference = p.TryGetProperty("external_reference", out var e) && e.ValueKind == JsonValueKind.String ? e.GetString() : null;
-        if (reference is null || reference.Length != 32 || !Guid.TryParseExact(reference, "N", out _)) return null; // not a payment of a LifeVerse order
-        var live = !p.TryGetProperty("live_mode", out var l) || l.ValueKind != JsonValueKind.False;
-        if (!live && !string.Equals(Setting("AcceptTestPayments"), "true", StringComparison.OrdinalIgnoreCase)) return null; // made with test credentials: never coins, unless the owner allowed it for a test
-        var status = p.TryGetProperty("status", out var s) ? s.GetString() : null;
-        var mapped = status switch { "approved" => "paid", "refunded" or "charged_back" => "refunded", "rejected" or "cancelled" => "failed", _ => null };
-        if (mapped is null) return null; // pending, in_process, authorized, in_mediation: wait for the next notification
-        var currency = p.TryGetProperty("currency_id", out var c) ? c.GetString() : null;
-        var cents = p.TryGetProperty("transaction_amount", out var a) && a.TryGetDecimal(out var amount) && currency == "BRL" ? (long)Math.Round(amount * 100m, MidpointRounding.AwayFromZero) : -1; // another currency never matches an order
+        var o = root.RootElement;
+        string? Text(string name) => o.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+        var reference = Text("external_reference");
+        if (reference is null || reference.Length != 32 || !Guid.TryParseExact(reference, "N", out _)) return null; // not an order of LifeVerse
+        var test = o.TryGetProperty("live_mode", out var l) && l.ValueKind == JsonValueKind.False || (Text("id") ?? orderId).StartsWith("ORDTST", StringComparison.Ordinal);
+        if (test && !string.Equals(Setting("AcceptTestPayments"), "true", StringComparison.OrdinalIgnoreCase)) return null; // a test order: never coins, unless the owner allowed it for a test
+        var mapped = Text("status") switch { "processed" => "paid", "refunded" or "charged_back" => "refunded", "failed" or "canceled" or "cancelled" or "expired" => "failed", _ => null };
+        if (mapped is null) return null; // created, action_required, processing: wait for the next notification
+        var currency = Text("currency");
+        var paid = Text("total_paid_amount") ?? Text("total_amount");
+        var cents = (currency is null or "BRL") && decimal.TryParse(paid, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var amount) ? (long)Math.Round(amount * 100m, MidpointRounding.AwayFromZero) : -1; // another currency never matches an order
         return new WebhookEvent(reference, mapped, cents);
     }
 

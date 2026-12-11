@@ -43,11 +43,11 @@ A moeda se chama **VerseCoin** (símbolo **VC$**; no código e no banco continua
 
 ## Mercado Pago (Fase 8, 11/12/2026)
 
-O provedor `mercadopago` usa o Checkout Pro. O pedido vira uma página de pagamento do Mercado Pago, e o jogo abre essa página no navegador.
+O provedor `mercadopago` usa o Checkout Pro pela API de Orders. O pedido vira uma order do Mercado Pago com página de pagamento (`checkout_url`), e o jogo abre essa página no navegador.
 
 O webhook do Mercado Pago não segue a regra do `X-Signature` sobre o corpo:
 - a assinatura `x-signature` é conferida pela regra do próprio Mercado Pago;
-- em seguida a API consulta o pagamento em `GET /v1/payments/{id}`;
+- em seguida a API consulta a order em `GET /v1/orders/{id}`;
 - só a resposta do Mercado Pago conta.
 
 Os detalhes estão em [financeiro/MERCADO-PAGO.md](financeiro/MERCADO-PAGO.md).

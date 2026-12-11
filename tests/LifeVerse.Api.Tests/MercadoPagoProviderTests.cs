@@ -13,8 +13,8 @@ using Xunit;
 namespace LifeVerse.Api.Tests;
 
 /// <summary>
-/// Mercado Pago (phase 8), against a stand-in for Mercado Pago's API (no network): the order becomes a Checkout Pro preference whose page the game opens, a webhook counts only
-/// when its x-signature is right, and the payment's status and amount come from asking Mercado Pago, never from the webhook's body.
+/// Mercado Pago (phase 8, Checkout Pro through the Orders API), against a stand-in for Mercado Pago's API (no network): the order becomes a Mercado Pago order whose page
+/// the game opens, a webhook counts only when its x-signature is right, and the order's status and amount come from asking Mercado Pago, never from the webhook's body.
 /// </summary>
 public sealed class MercadoPagoProviderTests : IDisposable
 {
@@ -24,6 +24,12 @@ public sealed class MercadoPagoProviderTests : IDisposable
     private readonly DateTimeOffset _now = new(2026, 12, 11, 12, 0, 0, TimeSpan.Zero);
     private readonly Guid _user = Guid.NewGuid();
     private static readonly CoinPackage Pack = CoinPackages.Defaults.Single(p => p.Id == "intermediario");
+
+    public MercadoPagoProviderTests()
+    {
+        _db.Users.Add(new User { Id = _user, Username = "ana", NormalizedUsername = "ANA", Email = "ana@t.l", NormalizedEmail = "ANA@T.L", PasswordHash = "x", CreatedAt = _now.AddDays(-1), UpdatedAt = _now });
+        _db.SaveChanges();
+    }
 
     public void Dispose() => _db.Dispose();
 
@@ -45,13 +51,13 @@ public sealed class MercadoPagoProviderTests : IDisposable
     }
 
     /// <summary>A webhook delivery as Mercado Pago sends it: the payment's id in the query and in the body, signed (or not).</summary>
-    private static (HttpRequest Request, string Body) Delivery(string paymentId, string? signature, string type = "payment")
+    private static (HttpRequest Request, string Body) Delivery(string paymentId, string? signature, string type = "order")
     {
         var context = new DefaultHttpContext();
         context.Request.QueryString = new QueryString($"?data.id={paymentId}&type={type}");
         context.Request.Headers["x-request-id"] = "req-0001";
         if (signature is not null) context.Request.Headers["x-signature"] = signature;
-        return (context.Request, JsonSerializer.Serialize(new { action = "payment.updated", type, data = new { id = paymentId } }));
+        return (context.Request, JsonSerializer.Serialize(new { action = "order.processed", type, data = new { id = paymentId } }));
     }
 
     private async Task<CoinOrder> Order(MercadoPagoProvider provider, string key = "order-key-0001") => (await CoinPurchases.CreateAsync(_db, provider, _user, Pack, "pix", key, _now, default)).Order;
@@ -80,18 +86,29 @@ public sealed class MercadoPagoProviderTests : IDisposable
     }
 
     [Fact]
-    public async Task AnOrderBecomesAPreferenceWhosePageTheGameOpens()
+    public async Task AnOrderBecomesAMercadoPagoOrderWhosePageTheGameOpens()
     {
         var order = await Order(Provider());
         Assert.Equal(order.Id.ToString("N"), order.ProviderRef);
-        Assert.Equal("https://www.mercadopago.com.br/checkout/v1/redirect?pref_id=pref-1", order.CheckoutUrl);
-        var sent = Assert.Single(_api.Requests, r => r.Path == "/checkout/preferences");
+        Assert.Equal("https://www.mercadopago.com.br/checkout/v1/redirect?order_id=ORD01TESTE", order.CheckoutUrl);
+        var sent = Assert.Single(_api.Requests, r => r.Path == "/v1/orders");
         Assert.Equal("Bearer APP_USR-token-de-teste", sent.Authorization);
         Assert.Equal("lifeverse-order-" + order.Id.ToString("N"), sent.IdempotencyKey);
-        using var body = JsonDocument.Parse(sent.Body!); var item = body.RootElement.GetProperty("items")[0];
-        Assert.Equal((25.00m, "BRL", 1), (item.GetProperty("unit_price").GetDecimal(), item.GetProperty("currency_id").GetString(), item.GetProperty("quantity").GetInt32()));
-        Assert.Equal(order.Id.ToString("N"), body.RootElement.GetProperty("external_reference").GetString());
-        Assert.True(body.RootElement.GetProperty("expires").GetBoolean());
+        using var body = JsonDocument.Parse(sent.Body!); var root = body.RootElement; var item = root.GetProperty("items")[0];
+        Assert.Equal(("online", "manual", "25.00"), (root.GetProperty("type").GetString(), root.GetProperty("processing_mode").GetString(), root.GetProperty("total_amount").GetString()));
+        Assert.Equal(("25.00", 1), (item.GetProperty("unit_price").GetString(), item.GetProperty("quantity").GetInt32()));
+        Assert.Equal(order.Id.ToString("N"), root.GetProperty("external_reference").GetString());
+        Assert.Equal("ana@t.l", root.GetProperty("payer").GetProperty("email").GetString());
+        Assert.Equal("PT30M", root.GetProperty("expiration_time").GetString());
+        Assert.Null((await _db.CoinOrders.AsNoTracking().SingleAsync()).PayerEmail); // the e-mail is never stored
+    }
+
+    [Fact]
+    public async Task WithoutTheBuyersEmailNoOrderIsMade()
+    {
+        var stranger = Guid.NewGuid(); // no account row, so no e-mail
+        await Assert.ThrowsAsync<PaymentProviderException>(() => CoinPurchases.CreateAsync(_db, Provider(), stranger, Pack, "pix", "order-key-0009", _now, default));
+        Assert.Empty(_api.Requests);
     }
 
     [Fact]
@@ -106,15 +123,15 @@ public sealed class MercadoPagoProviderTests : IDisposable
     public async Task AnApprovedPaymentCreditsOnceAndARefundTakesTheCoinsBack()
     {
         var settings = Settings(); var provider = Provider(); var order = await Order(provider);
-        _api.Payments["111"] = new(order.Id.ToString("N"), "pending", 25.00m, Live: true);
-        Assert.Equal(PaymentOutcome.Ignored, await Notify(provider, "111", settings)); // still pending: nothing yet
-        _api.Payments["111"] = _api.Payments["111"] with { Status = "approved" };
-        Assert.Equal(PaymentOutcome.Credited, await Notify(provider, "111", settings));
+        _api.Payments["ORD111"] = new(order.Id.ToString("N"), "action_required", 25.00m, Live: true);
+        Assert.Equal(PaymentOutcome.Ignored, await Notify(provider, "ORD111", settings)); // still pending: nothing yet
+        _api.Payments["ORD111"] = _api.Payments["ORD111"] with { Status = "processed" };
+        Assert.Equal(PaymentOutcome.Credited, await Notify(provider, "ORD111", settings));
         Assert.Equal(Pack.TotalCoins, await Balance());
-        Assert.Equal(PaymentOutcome.AlreadyApplied, await Notify(provider, "111", settings)); // Mercado Pago sends again: once
+        Assert.Equal(PaymentOutcome.AlreadyApplied, await Notify(provider, "ORD111", settings)); // Mercado Pago sends again: once
         Assert.Equal(Pack.TotalCoins, await Balance());
-        _api.Payments["111"] = _api.Payments["111"] with { Status = "refunded" };
-        Assert.Equal(PaymentOutcome.Refunded, await Notify(provider, "111", settings));
+        _api.Payments["ORD111"] = _api.Payments["ORD111"] with { Status = "refunded" };
+        Assert.Equal(PaymentOutcome.Refunded, await Notify(provider, "ORD111", settings));
         Assert.Equal(0, await Balance());
     }
 
@@ -122,10 +139,10 @@ public sealed class MercadoPagoProviderTests : IDisposable
     public async Task AChargebackTakesTheCoinsBackToo()
     {
         var settings = Settings(); var provider = Provider(); var order = await Order(provider);
-        _api.Payments["222"] = new(order.Id.ToString("N"), "approved", 25.00m, Live: true);
-        Assert.Equal(PaymentOutcome.Credited, await Notify(provider, "222", settings));
-        _api.Payments["222"] = _api.Payments["222"] with { Status = "charged_back" };
-        Assert.Equal(PaymentOutcome.Refunded, await Notify(provider, "222", settings));
+        _api.Payments["ORD222"] = new(order.Id.ToString("N"), "processed", 25.00m, Live: true);
+        Assert.Equal(PaymentOutcome.Credited, await Notify(provider, "ORD222", settings));
+        _api.Payments["ORD222"] = _api.Payments["ORD222"] with { Status = "charged_back" };
+        Assert.Equal(PaymentOutcome.Refunded, await Notify(provider, "ORD222", settings));
         Assert.Equal(0, await Balance());
     }
 
@@ -133,17 +150,17 @@ public sealed class MercadoPagoProviderTests : IDisposable
     public async Task OnlyWhatMercadoPagoSaysCountsNotTheWebhookBody()
     {
         var settings = Settings(); var provider = Provider(); var order = await Order(provider);
-        _api.Payments["333"] = new(order.Id.ToString("N"), "approved", 1.00m, Live: true); // paid less than the package costs
-        Assert.Equal(PaymentOutcome.AmountMismatch, await Notify(provider, "333", settings));
+        _api.Payments["ORD333"] = new(order.Id.ToString("N"), "processed", 1.00m, Live: true); // paid less than the package costs
+        Assert.Equal(PaymentOutcome.AmountMismatch, await Notify(provider, "ORD333", settings));
         Assert.Equal(0, await Balance());
 
         var other = await Order(provider, "order-key-0002");
-        _api.Payments["444"] = new(other.Id.ToString("N"), "approved", 25.00m, Live: true, Currency: "USD"); // another currency never matches
-        Assert.Equal(PaymentOutcome.AmountMismatch, await Notify(provider, "444", settings));
+        _api.Payments["ORD444"] = new(other.Id.ToString("N"), "processed", 25.00m, Live: true, Currency: "USD"); // another currency never matches
+        Assert.Equal(PaymentOutcome.AmountMismatch, await Notify(provider, "ORD444", settings));
 
-        _api.Payments["555"] = new("not-ours", "approved", 25.00m, Live: true); // a payment that is not a LifeVerse order
-        Assert.Equal(PaymentOutcome.Ignored, await Notify(provider, "555", settings));
-        Assert.Equal(PaymentOutcome.Ignored, await Notify(provider, "999", settings)); // Mercado Pago does not know it
+        _api.Payments["ORD555"] = new("not-ours", "processed", 25.00m, Live: true); // a payment that is not a LifeVerse order
+        Assert.Equal(PaymentOutcome.Ignored, await Notify(provider, "ORD555", settings));
+        Assert.Equal(PaymentOutcome.Ignored, await Notify(provider, "ORD999", settings)); // Mercado Pago does not know it
         Assert.Equal(0, await Balance());
     }
 
@@ -151,11 +168,11 @@ public sealed class MercadoPagoProviderTests : IDisposable
     public async Task AnUnsignedOrBadlySignedWebhookIsRefusedBeforeMercadoPagoIsAsked()
     {
         var settings = Settings(); var provider = Provider(); var order = await Order(provider);
-        _api.Payments["666"] = new(order.Id.ToString("N"), "approved", 25.00m, Live: true);
+        _api.Payments["ORD666"] = new(order.Id.ToString("N"), "processed", 25.00m, Live: true);
         var before = _api.Requests.Count;
-        foreach (var signature in new[] { null, Sign("666", "req-0001", "1765454400", "segredo-errado"), Sign("777", "req-0001", "1765454400") })
+        foreach (var signature in new[] { null, Sign("ORD666", "req-0001", "1765454400", "segredo-errado"), Sign("ORD777", "req-0001", "1765454400") })
         {
-            var (request, body) = Delivery("666", signature);
+            var (request, body) = Delivery("ORD666", signature);
             Assert.False((await provider.ReadWebhookAsync(request, body, settings, default)).Signed);
         }
         Assert.Equal(before, _api.Requests.Count);
@@ -165,7 +182,7 @@ public sealed class MercadoPagoProviderTests : IDisposable
     [Fact]
     public async Task OtherTopicsAreAnsweredAndLeftAlone()
     {
-        var (request, body) = Delivery("888", Sign("888", "req-0001", "1765454400"), type: "merchant_order");
+        var (request, body) = Delivery("ORD888", Sign("ORD888", "req-0001", "1765454400"), type: "payment");
         var read = await Provider().ReadWebhookAsync(request, body, Settings(), default);
         Assert.True(read.Signed); Assert.True(read.Ignore); Assert.Null(read.Event);
     }
@@ -174,11 +191,11 @@ public sealed class MercadoPagoProviderTests : IDisposable
     public async Task ATestPaymentNeverGivesCoinsUnlessTheOwnerAllowedIt()
     {
         var provider = Provider(); var order = await Order(provider);
-        _api.Payments["121"] = new(order.Id.ToString("N"), "approved", 25.00m, Live: false);
-        Assert.Equal(PaymentOutcome.Ignored, await Notify(provider, "121", Settings()));
+        _api.Payments["ORDTST121"] = new(order.Id.ToString("N"), "processed", 25.00m, Live: null); // Mercado Pago's test orders start with ORDTST
+        Assert.Equal(PaymentOutcome.Ignored, await Notify(provider, "ORDTST121", Settings()));
         Assert.Equal(0, await Balance());
         var allowing = Provider(acceptTest: true);
-        Assert.Equal(PaymentOutcome.Credited, await Notify(allowing, "121", Settings(acceptTest: true)));
+        Assert.Equal(PaymentOutcome.Credited, await Notify(allowing, "ORDTST121", Settings(acceptTest: true)));
         Assert.Equal(Pack.TotalCoins, await Balance());
     }
 
@@ -186,14 +203,14 @@ public sealed class MercadoPagoProviderTests : IDisposable
     public async Task WhenMercadoPagoCannotBeAskedTheWebhookIsSentAgainLater()
     {
         var settings = Settings(); var provider = Provider(); var order = await Order(provider);
-        _api.Payments["131"] = new(order.Id.ToString("N"), "approved", 25.00m, Live: true);
+        _api.Payments["ORD131"] = new(order.Id.ToString("N"), "processed", 25.00m, Live: true);
         _api.Down = true;
-        var (request, body) = Delivery("131", Sign("131", "req-0001", "1765454400"));
+        var (request, body) = Delivery("ORD131", Sign("ORD131", "req-0001", "1765454400"));
         await Assert.ThrowsAsync<PaymentProviderException>(() => provider.ReadWebhookAsync(request, body, settings, default)); // the endpoint answers 503
         Assert.Equal("pending", (await _db.CoinOrders.SingleAsync()).Status);
     }
 
-    private sealed record Payment(string Reference, string Status, decimal Amount, bool Live, string Currency = "BRL");
+    private sealed record Payment(string Reference, string Status, decimal Amount, bool? Live, string Currency = "BRL");
     private sealed record Seen(string Path, string? Authorization, string? IdempotencyKey, string? Body);
 
     /// <summary>Answers like Mercado Pago's API: preferences are made, payments are read.</summary>
@@ -208,13 +225,19 @@ public sealed class MercadoPagoProviderTests : IDisposable
             if (Down) throw new HttpRequestException("down");
             var path = request.RequestUri!.AbsolutePath;
             Requests.Add(new(path, request.Headers.Authorization?.ToString(), request.Headers.TryGetValues("X-Idempotency-Key", out var k) ? k.Single() : null, request.Content is null ? null : await request.Content.ReadAsStringAsync(ct)));
-            if (request.Method == HttpMethod.Post && path == "/checkout/preferences")
-                return Json(new { id = "pref-1", init_point = "https://www.mercadopago.com.br/checkout/v1/redirect?pref_id=pref-1", sandbox_init_point = "https://sandbox.mercadopago.com.br/checkout/v1/redirect?pref_id=pref-1" });
-            if (request.Method == HttpMethod.Get && path.StartsWith("/v1/payments/", StringComparison.Ordinal) && Payments.TryGetValue(path["/v1/payments/".Length..], out var p))
-                return Json(new { id = long.Parse(path["/v1/payments/".Length..]), status = p.Status, status_detail = "accredited", transaction_amount = p.Amount, currency_id = p.Currency, external_reference = p.Reference, live_mode = p.Live });
-            return new HttpResponseMessage(HttpStatusCode.NotFound) { Content = new StringContent("{\"message\":\"Payment not found\"}") };
+            if (request.Method == HttpMethod.Post && path == "/v1/orders")
+                return Json(new { id = "ORD01TESTE", status = "created", checkout_url = "https://www.mercadopago.com.br/checkout/v1/redirect?order_id=ORD01TESTE" }, HttpStatusCode.Created);
+            if (request.Method == HttpMethod.Get && path.StartsWith("/v1/orders/", StringComparison.Ordinal) && Payments.TryGetValue(path["/v1/orders/".Length..], out var p))
+            {
+                var amount = p.Amount.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture);
+                object order = p.Live is { } live
+                    ? new { id = path["/v1/orders/".Length..], status = p.Status, status_detail = "accredited", total_amount = amount, total_paid_amount = amount, currency = p.Currency, external_reference = p.Reference, live_mode = live }
+                    : new { id = path["/v1/orders/".Length..], status = p.Status, status_detail = "accredited", total_amount = amount, total_paid_amount = amount, currency = p.Currency, external_reference = p.Reference };
+                return Json(order);
+            }
+            return new HttpResponseMessage(HttpStatusCode.NotFound) { Content = new StringContent("{\"message\":\"Order not found\"}") };
         }
 
-        private static HttpResponseMessage Json(object value) => new(HttpStatusCode.OK) { Content = new StringContent(JsonSerializer.Serialize(value), Encoding.UTF8, "application/json") };
+        private static HttpResponseMessage Json(object value, HttpStatusCode status = HttpStatusCode.OK) => new(status) { Content = new StringContent(JsonSerializer.Serialize(value), Encoding.UTF8, "application/json") };
     }
 }

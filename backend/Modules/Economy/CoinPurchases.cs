@@ -73,6 +73,7 @@ public static class CoinPurchases
         var existing = await db.CoinOrders.SingleOrDefaultAsync(x => x.UserId == userId && x.IdempotencyKey == key, ct);
         if (existing is not null) return (existing, true);
         var order = new CoinOrder { Id = Guid.NewGuid(), UserId = userId, PackageId = pack.Id, Coins = pack.TotalCoins, PriceCents = pack.PriceCents, Method = method, Provider = provider.Name, Status = "pending", IdempotencyKey = key, CreatedAt = now, ExpiresAt = now + OrderLife };
+        order.PayerEmail = await db.Users.AsNoTracking().Where(u => u.Id == userId).Select(u => u.Email).SingleOrDefaultAsync(ct);
         order.ProviderRef = await provider.CreateChargeAsync(order, ct);
         db.CoinOrders.Add(order); await db.SaveChangesAsync(ct);
         return (order, false);
