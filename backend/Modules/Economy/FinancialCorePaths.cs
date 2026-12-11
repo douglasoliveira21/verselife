@@ -11,7 +11,7 @@ namespace LifeVerse.Api.Modules.Economy;
 /// </summary>
 public static class FinancialCorePaths
 {
-    public const string Transfer = "Transfer", Adjust = "Adjust", Scripts = "Scripts", Market = "Market", Land = "Land", Groups = "Groups";
+    public const string Transfer = "Transfer", Adjust = "Adjust", Scripts = "Scripts", Market = "Market", Land = "Land", Groups = "Groups", Coins = "Coins";
 
     /// <summary>The platform's fee account of the API (treasury) as the Core knows it: the escrow account named after it, the same one the copy of phase 7a uses.</summary>
     public static FinancialCoreClient.Account Fees => new("escrow", FinancialCoreMirror.NameGuid("api:treasury"));
@@ -132,8 +132,10 @@ public static class FinancialCorePaths
     /// When the Core says no, nothing is saved and its error is returned (the caller answers it). When the save fails after the Core moved, every movement is given back in
     /// the Core and the save's exception goes on to the caller as before. Each movement carries the id of its API transaction, so the same key can only ever repeat the same
     /// attempt. With the path off it is a plain save.
+    /// With <paramref name="repeatable"/> (the purchase of coins, whose gateway sends the same webhook until it is answered) nothing is given back and the movement does
+    /// not carry the attempt: the next delivery asks the Core for exactly the same movement, gets the one already made, and the API writes it then.
     /// </summary>
-    public static async Task<string?> SaveWithCoreAsync(LifeVerseDbContext db, string path, CancellationToken ct)
+    public static async Task<string?> SaveWithCoreAsync(LifeVerseDbContext db, string path, CancellationToken ct, bool repeatable = false)
     {
         var services = ServicesOf(db); var core = services?.GetService<FinancialCoreClient>(); var configuration = services?.GetService<IConfiguration>();
         if (services is null || configuration is null || !UsesCore(configuration, core, path)) { await db.SaveChangesAsync(ct); return null; }
@@ -148,17 +150,23 @@ public static class FinancialCorePaths
             FinancialCoreClient.Account? from = debits.Count == 1 && debits[0].Credit == 0 ? await CoreAccountAsync(db, debits[0].AccountId, ct) : null;
             var legs = new List<(FinancialCoreClient.Account To, long Amount)>();
             foreach (var credit in credits) { if (await CoreAccountAsync(db, credit.AccountId, ct) is { } to) legs.Add((to, credit.Credit)); else { legs.Clear(); break; } }
-            if (from is null || legs.Count == 0 || legs.Count > 8 || legs.Count != credits.Count) { await UndoAllAsync(services, core!, path, done); return "core_refused"; } // a shape the Core does not move: nothing is written
+            if (from is null || legs.Count == 0 || legs.Count > 8 || legs.Count != credits.Count) { if (!repeatable) await UndoAllAsync(services, core!, path, done); return "core_refused"; } // a shape the Core does not move: nothing is written
             var key = "api:" + transaction.IdempotencyKey; if (key.Length > 200) key = "api:" + FinancialCoreMirror.NameGuid(transaction.IdempotencyKey).ToString("N");
             var kind = FinancialCoreMirror.KindOf(transaction.Type); var sent = legs.Select(l => new FinancialCoreClient.Leg(l.To, l.Amount)).ToList();
-            var answer = await CallAsync(services, core!, clock, () => core!.TransferAsync(key, from, sent, kind, transaction.InitiatorUserId, "api:" + transaction.Id.ToString("N"), ct), ct);
+            var memo = repeatable ? "api" : "api:" + transaction.Id.ToString("N");
+            // coins created (a purchase of VerseCoin: from the issuance account) or destroyed (a refund: to the burn account) are an issuance or a burn in the Core, never a transfer
+            Func<Task<FinancialCoreClient.CoreResult>> call =
+                from.Type == Ledger.Issuance && legs.Count == 1 ? () => core!.IssueAsync(key, legs[0].To, legs[0].Amount, kind + " " + memo, transaction.InitiatorUserId, null, ct)
+                : legs.Count == 1 && legs[0].To.Type == Ledger.Burn ? () => core!.BurnAsync(key, from, legs[0].Amount, kind + " " + memo, transaction.InitiatorUserId, null, ct)
+                : () => core!.TransferAsync(key, from, sent, kind, transaction.InitiatorUserId, memo, ct);
+            var answer = await CallAsync(services, core!, clock, call, ct);
             Log(services, path, kind, legs.Sum(l => l.Amount), answer);
-            if (!answer.Ok) { await UndoAllAsync(services, core!, path, done); return answer.Error ?? $"status_{answer.Status}"; }
+            if (!answer.Ok) { if (!repeatable) await UndoAllAsync(services, core!, path, done); return answer.Error ?? $"status_{answer.Status}"; }
             done.Add(new(key, from, legs, kind, transaction.InitiatorUserId));
             db.CoreMirror.Add(new CoreMirrorRecord { TransactionId = transaction.Id, Status = FinancialCoreMirror.Native, CoreTransactionId = TransactionOf(answer), Attempts = 1, UpdatedAt = clock.GetUtcNow() });
         }
         try { await db.SaveChangesAsync(ct); return null; }
-        catch { await UndoAllAsync(services, core!, path, done); throw; }
+        catch { if (!repeatable) await UndoAllAsync(services, core!, path, done); throw; }
     }
 
     private static async Task<FinancialCoreClient.Account?> CoreAccountAsync(LifeVerseDbContext db, Guid id, CancellationToken ct)
@@ -175,7 +183,10 @@ public static class FinancialCorePaths
             for (var i = 0; i < move.Legs.Count; i++)
             {
                 var (to, amount) = move.Legs[i];
-                var answer = await core.TransferAsync($"undo:{move.Key}:{i}", to, [new(move.From, amount)], move.Kind + "_undo", move.Actor, "undo", CancellationToken.None);
+                var undoKey = $"undo:{move.Key}:{i}";
+                var answer = move.From.Type == Ledger.Issuance ? await core.BurnAsync(undoKey, to, amount, move.Kind + " undo", move.Actor, null, CancellationToken.None) // coins created for nothing are destroyed again
+                    : to.Type == Ledger.Burn ? await core.IssueAsync(undoKey, move.From, amount, move.Kind + " undo", move.Actor, null, CancellationToken.None) // coins destroyed for nothing come back
+                    : await core.TransferAsync(undoKey, to, [new(move.From, amount)], move.Kind + "_undo", move.Actor, "undo", CancellationToken.None);
                 if (answer.Ok) logger?.LogWarning("event=financial_core_undone path={Path} kind={Kind} leg={Leg} amount={Amount} core_transaction={CoreTransaction}", path, move.Kind, i, amount, TransactionOf(answer));
                 else logger?.LogError("event=financial_core_undo_failed path={Path} kind={Kind} leg={Leg} amount={Amount} error={Error}", path, move.Kind, i, amount, answer.Error ?? $"status_{answer.Status}");
             }

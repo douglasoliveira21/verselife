@@ -15,11 +15,11 @@ Começada em 10/12/2026. Cada caminho tem a **sua própria chave**, `FinancialCo
 |---|---|---|---|
 | 1 | Transferência entre jogadores | `FinancialCore__Paths__Transfer=core` | **Ligado em produção** em 11/12/2026, testado ao vivo pelo perfil (0.9.20) |
 | 6 | Ajuste do administrador (crédito e débito, direto ou com aprovação) | `FinancialCore__Paths__Adjust=core` | **Ligado em produção** em 11/12/2026, crédito testado ao vivo pelo painel |
-| 4, 5 | Compra e estorno de VerseCoin | | a fazer, junto com a Fase 8 |
+| 4, 5 | Compra e estorno de VerseCoin | `FinancialCore__Paths__Coins=core` | **Pronto e testado** (11/12/2026), desligado até o dono ligar |
 | 7, 8 | Pagamentos de script (o jogador paga o objeto; o objeto paga alguém) | `FinancialCore__Paths__Scripts=core` | **Ligado em produção** em 11/12/2026; falta o teste ao vivo |
 | 2, 3 | Compra no mercado e compra de objeto no mundo | `FinancialCore__Paths__Market=core` | **Ligado em produção** em 11/12/2026; falta o teste ao vivo |
 | 9, 10, 11 | Terreno, ilha e hospedagem (venda, aluguel, renovação, caução, plano) | `FinancialCore__Paths__Land=core` | **Ligado em produção** em 11/12/2026; falta o teste ao vivo |
-| Leitura | Saldo do jogador e do painel lido do Core | `FinancialCore__Reads__Balance=core` | **Pronto e testado** (11/12/2026), desligado até o dono ligar |
+| Leitura | Saldo do jogador e do painel lido do Core | `FinancialCore__Reads__Balance=core` | **Ligado em produção** em 11/12/2026; falta abrir a Carteira ao vivo |
 | 12 | Cofre do grupo (depósito, retirada, taxa de entrada) | `FinancialCore__Paths__Groups=core` | **Ligado em produção** em 11/12/2026; falta o teste ao vivo |
 
 ## A transferência pelo Core (caminho 1)
@@ -293,13 +293,57 @@ A chave é `FinancialCore__Reads__Balance=core`. Ela vale para três lugares:
 
 **O extrato continua vindo da API.** Ele tem os nomes, os itens e as notas que o Core não guarda. Os movimentos são os mesmos nos dois livros, e a comparação confere isso a cada minuto.
 
-**O que fica para depois:** `AcceptMirror=false` (fechar a cópia) só pode ser ligado quando a compra e o estorno de VerseCoin também forem do Core, na Fase 8. Até lá, a cópia leva esses dois para o Core.
+**Fechar a cópia** (`AcceptMirror=false`) só pode ser feito com a compra e o estorno de VerseCoin também passando pelo Core. Eles estão prontos (caminhos 4 e 5, abaixo).
 
 **Teste** (11/12/2026, no PostgreSQL com o Core de verdade):
 - com os livros iguais, o saldo vem do Core (`source=core`);
 - uma compra de moedas que o Core ainda não conhecia é copiada na hora da leitura, e o saldo mostrado já a inclui, sem aviso de diferença;
 - com a chave desligada, o Core não é consultado (`source=api`);
 - com o Core fora do ar, aparece o número da API marcado `api_fallback`, com o aviso `financial_core_read_unavailable` no log.
+
+**Suítes completas desta rodada:**
+- os testes do Financial Core passaram (19 de 19);
+- os da API deram 3075 de 3076;
+- a falha foi o teste de busca com 8000 itens, que mede tempo e rodou junto com outro teste pesado. Sozinho, ele passou.
+
+## A compra e o estorno de VerseCoin pelo Core (caminhos 4 e 5)
+
+A chave é `FinancialCore__Paths__Coins=core`. Ela vale para o momento em que o provedor de pagamento confirma ou estorna uma compra de VerseCoin.
+
+**Como funciona:**
+- **Pagamento confirmado:** as moedas são **criadas no Core** (uma emissão), e só depois a API grava, marca `native` e escreve no log `event=financial_core_moved path=Coins kind=coin_purchase`.
+- **Estorno:** as moedas que ainda estão na carteira são **destruídas no Core** (uma queima, `kind=coin_refund`). A regra de sempre continua: se parte já foi gasta, a carteira fica em análise.
+- **A API continua conferindo tudo:**
+  - a assinatura do webhook;
+  - o pedido;
+  - o valor pago;
+  - a repetição.
+- **Se o Core não pode receber agora** (fora do ar, por exemplo), nada é gravado e o webhook responde **503**, para o provedor mandar de novo mais tarde. O pedido continua pendente.
+
+**Diferente dos outros caminhos, aqui o Core não desfaz nada.** O provedor manda o mesmo aviso até receber resposta, e a chave é sempre a do pedido:
+- se o Core criou as moedas e a resposta da API se perdeu, o próximo aviso pede ao Core exatamente o mesmo movimento;
+- o Core devolve o que já fez, sem criar moedas de novo, e a API grava.
+
+Desfazer travaria o pedido, porque o mesmo aviso nunca mais passaria. Até o próximo aviso chegar, a comparação mostra a diferença.
+
+**Limite:** um estorno cujo valor mude entre duas entregas (a pessoa gastou parte entre elas, depois de o Core já ter queimado) fica recusado (`idempotency_conflict`) e o webhook segue pedindo para mandar de novo. É um caso raro, que precisa de alguém olhando, e aparece no log.
+
+**Teste** (11/12/2026, no PostgreSQL com o Core de verdade, com o provedor de teste):
+- a compra confirmada cria as moedas no Core e na API, com a linha no log;
+- o mesmo aviso de novo não cria outra vez;
+- o estorno queima as moedas nos dois livros;
+- quando o Core já tinha criado as moedas e a resposta se perdeu, o aviso seguinte grava a compra sem criar moedas a mais;
+- os 3 movimentos ficam `native` e os livros batem;
+- com o Core fora do ar, o webhook pede para mandar de novo (503) e o pedido continua pendente.
+
+**Suítes completas com este caminho:**
+- os testes do Financial Core passaram (19 de 19);
+- os da API deram 3075 de 3076;
+- a falha foi de novo o teste de busca com 8000 itens, que mede tempo. Rodado sozinho antes, ele passou.
+
+**O provedor escolhido foi o Mercado Pago** (11/12/2026). Como funciona e como ligar está em [MERCADO-PAGO.md](MERCADO-PAGO.md).
+
+**Depois disto:** com as sete chaves ligadas e sem nada pendente de cópia, a cópia pode ser fechada com `FinancialCore__Ledger__AcceptMirror=false` no Core. O provedor de pagamento de verdade (Mercado Pago ou Asaas) ainda depende de você escolher e ter as chaves de teste.
 
 ## Também nesta rodada: a cópia não para mais numa recusa
 

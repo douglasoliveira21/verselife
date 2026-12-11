@@ -26,6 +26,8 @@ public sealed class CoinOrder
     public required string Method { get; set; }
     public required string Provider { get; set; }
     public string? ProviderRef { get; set; }
+    /// <summary>The gateway's own payment page for this order (Mercado Pago's checkout), opened by the game in the browser; null for a gateway without one.</summary>
+    public string? CheckoutUrl { get; set; }
     /// <summary>pending, paid, failed, expired, refunded or chargeback_review (paid, then taken back with the coins already spent: the wallet is held for review).</summary>
     public required string Status { get; set; }
     public required string IdempotencyKey { get; set; }

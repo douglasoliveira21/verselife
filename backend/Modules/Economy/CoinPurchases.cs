@@ -10,6 +10,9 @@ namespace LifeVerse.Api.Modules.Economy;
 /// <summary>What a gateway says about a charge: the reference it gave, "paid" / "refunded" / "failed", and the amount it really received, in centavos.</summary>
 public sealed record WebhookEvent(string ProviderRef, string Status, long AmountCents);
 
+/// <summary>What a webhook delivery turned out to be: not signed (refused), understood (the event), or nothing to act on (Ignore: answered 200 so the gateway stops sending).</summary>
+public sealed record WebhookRead(bool Signed, WebhookEvent? Event, bool Ignore = false);
+
 /// <summary>A payment gateway. Real ones (Mercado Pago, Asaas, PagBank) implement this and are registered in <see cref="CoinPayments.Providers"/>; the coins never come from the client, only from <see cref="CoinPurchases.ApplyAsync"/> after <see cref="Verify"/>.</summary>
 public interface IPaymentProvider
 {
@@ -17,8 +20,11 @@ public interface IPaymentProvider
     /// <summary>Whether the call really comes from the gateway (a signature over the raw body).</summary>
     bool Verify(string body, string? signature, IConfiguration configuration);
     WebhookEvent? Parse(string body);
-    /// <summary>Creates the charge at the gateway and returns the reference it uses for it.</summary>
+    /// <summary>Creates the charge at the gateway and returns the reference it uses for it (a gateway with a payment page also fills <see cref="CoinOrder.CheckoutUrl"/>).</summary>
     Task<string> CreateChargeAsync(CoinOrder order, CancellationToken ct);
+    /// <summary>Reads a webhook delivery. By default: the signature over the raw body (header X-Signature), then the body. A gateway whose webhook only names the payment (Mercado Pago) asks the gateway for it here.</summary>
+    Task<WebhookRead> ReadWebhookAsync(HttpRequest request, string body, IConfiguration configuration, CancellationToken ct) =>
+        Task.FromResult(Verify(body, request.Headers["X-Signature"].FirstOrDefault(), configuration) ? new WebhookRead(true, Parse(body)) : new WebhookRead(false, null));
 }
 
 /// <summary>A provider for development and tests: no money moves, but the whole path (order, signed webhook, credit once, refund) runs exactly as with a real gateway. Never enabled in production.</summary>
@@ -42,18 +48,20 @@ public sealed class TestPaymentProvider : IPaymentProvider
 
 public static class CoinPayments
 {
-    public static readonly IReadOnlyList<IPaymentProvider> Providers = [new TestPaymentProvider()];
+    public static readonly IReadOnlyList<IPaymentProvider> Providers = [new TestPaymentProvider(), new MercadoPagoProvider()];
     /// <summary>The provider the configuration chose, if it exists and may be used here (the test one never in production).</summary>
     public static IPaymentProvider? Active(IConfiguration configuration, IHostEnvironment environment)
     {
         var name = configuration["Economy:Payments:Provider"]; if (string.IsNullOrWhiteSpace(name)) return null;
         var provider = Providers.FirstOrDefault(p => p.Name == name); if (provider is null) return null;
+        if (provider is MercadoPagoProvider mercadoPago) mercadoPago.Use(configuration);
         return provider.Name == "test" && environment.IsProduction() ? null : provider;
     }
     public static IPaymentProvider? Named(string name, IConfiguration configuration, IHostEnvironment environment) => Active(configuration, environment) is { } p && p.Name == name ? p : null;
 }
 
-public enum PaymentOutcome { Credited, AlreadyApplied, Refunded, HeldForReview, AmountMismatch, Failed, UnknownOrder, Ignored }
+/// <summary>TryLater: the Financial Core could not take the movement now (phase 7b, paths 4 and 5); nothing was written and the gateway is asked to send the webhook again.</summary>
+public enum PaymentOutcome { Credited, AlreadyApplied, Refunded, HeldForReview, AmountMismatch, Failed, UnknownOrder, Ignored, TryLater }
 
 /// <summary>The money side of buying VerseCoin: the order, and what a confirmed payment does to the wallet. Every step is one database transaction, repeated webhooks change nothing, and a payment whose amount is not the order's credits nothing.</summary>
 public static class CoinPurchases
@@ -100,7 +108,12 @@ public static class CoinPurchases
                 if (order.Status != "pending") return PaymentOutcome.AlreadyApplied; order.Status = "failed"; order.Reason = "gateway_failed"; result = PaymentOutcome.Failed; break;
             default: return PaymentOutcome.Ignored;
         }
-        try { await db.SaveChangesAsync(ct); await tx.CommitAsync(ct); }
+        try
+        {
+            // phase 7b, paths 4 and 5: with FinancialCore:Paths:Coins = core the coins are created (purchase) or destroyed (refund) in the Core first
+            if (await FinancialCorePaths.SaveWithCoreAsync(db, FinancialCorePaths.Coins, ct, repeatable: true) is not null) { await tx.RollbackAsync(CancellationToken.None); db.ChangeTracker.Clear(); return PaymentOutcome.TryLater; }
+            await tx.CommitAsync(ct);
+        }
         catch (DbUpdateConcurrencyException) { return PaymentOutcome.AlreadyApplied; }      // another delivery of the same webhook got there first
         catch (DbUpdateException) when (result == PaymentOutcome.Credited) { return PaymentOutcome.AlreadyApplied; }
         return result;

@@ -210,3 +210,27 @@ Para o jogador nada muda.
 2. Me avise "abri a carteira, conferir". No log não deve aparecer `financial_core_read_differs` nem `financial_core_read_unavailable`.
 
 **Para voltar ao caminho antigo:** apague a linha `FinancialCore__Reads__Balance=core`, clique em **Save** e depois em **Deploy**.
+
+---
+
+# Compra e estorno de VerseCoin pelo Core (caminhos 4 e 5)
+
+**O que muda:** quando o provedor confirma ou estorna uma compra de VerseCoin, as moedas são criadas ou destruídas no Financial Core. Para o jogador nada muda.
+
+**Antes de começar:** faça o deploy desta versão só na **app**. O Core e a ilha não mudaram.
+
+## Passo A: ligar
+
+1. No serviço **app**, em **Environment**, acrescente no fim:
+   ```
+   FinancialCore__Paths__Coins=core
+   ```
+2. Clique em **Save** e depois em **Deploy**.
+
+## Passo B: testar
+
+Hoje não há provedor de pagamento de verdade ligado em produção. Por isso não existe compra de verdade para testar.
+
+Para conferir, me avise "liguei as moedas, conferir". Eu olho no log se a API subiu sem erro e se os livros continuam `in_sync`. O teste de verdade vem quando o provedor for ligado.
+
+**Para voltar ao caminho antigo:** apague a linha `FinancialCore__Paths__Coins=core`, clique em **Save** e depois em **Deploy**.

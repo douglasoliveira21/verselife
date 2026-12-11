@@ -40,3 +40,14 @@ A moeda se chama **VerseCoin** (símbolo **VC$**; no código e no banco continua
 - **Aluguel recorrente**: já existia (terrenos e ilhas): o locatário autoriza a renovação automática (`AutoRenew`, só onde o dono permite), o servidor cobra um período por minuto-checagem com chave de idempotência por vencimento, e se o saldo não der avisa a falha ("renewal_failed") e os avisos de vencimento (3 dias e 1 dia).
 - **Pagamento de saída por script** (`economy.pay(avatarId, valor)`, `ScriptPayouts.cs`): o script paga um avatar com o dinheiro do **dono** do objeto, e só se o dono autorizou aquele script: valor máximo por pagamento, máximo por dia (UTC) e data de validade (até 90 dias), tudo revogável a qualquer hora (`GET/PUT/DELETE /api/v1/scripting/payout-authorizations[/{scriptId}]`, tabela `script_payout_authorizations`, migração `Phase103ScriptPayouts`). Quem decide é o backend (`POST /platform/servers/{id}/script-payout`, chave de serviço da ilha): lê o dono do banco, confere autorização, limites, carteira bloqueada e saldo, e move o dinheiro numa transação com chave de idempotência (`script_payout` no livro-razão, aviso para quem recebeu). O script nunca escolhe de quem sai o dinheiro nem lê o saldo, e ouve o resultado em `on_payout` / `on_payout_failed` (motivos: not_authorized, over_payment_limit, over_daily_limit, insufficient_balance, wallet_blocked, own_object, unavailable). No script: 10 pagamentos por minuto e 5 esperando.
 - Ainda não existem: tela no jogo para o dono autorizar (por enquanto só pela API), `economy.getBalance`, gateways reais, conciliação com extrato do provedor, antifraude automático (hoje só a lista para revisão e os limites), aluguel recorrente com autorização.
+
+## Mercado Pago (Fase 8, 11/12/2026)
+
+O provedor `mercadopago` usa o Checkout Pro. O pedido vira uma página de pagamento do Mercado Pago, e o jogo abre essa página no navegador.
+
+O webhook do Mercado Pago não segue a regra do `X-Signature` sobre o corpo:
+- a assinatura `x-signature` é conferida pela regra do próprio Mercado Pago;
+- em seguida a API consulta o pagamento em `GET /v1/payments/{id}`;
+- só a resposta do Mercado Pago conta.
+
+Os detalhes estão em [financeiro/MERCADO-PAGO.md](financeiro/MERCADO-PAGO.md).

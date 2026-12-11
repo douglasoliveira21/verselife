@@ -1218,6 +1218,11 @@ namespace LifeVerse.Api.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<string>("CheckoutUrl")
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)")
+                        .HasColumnName("checkout_url");
+
                     b.Property<long>("Coins")
                         .HasColumnType("bigint")
                         .HasColumnName("coins");

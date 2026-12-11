@@ -51,7 +51,7 @@ public static class CoinPackages
         return economy;
     }
 
-    private static object Describe(CoinOrder o) => new { o.Id, o.PackageId, o.Coins, o.PriceCents, o.Method, o.Status, o.CreatedAt, o.ExpiresAt, o.PaidAt };
+    private static object Describe(CoinOrder o) => new { o.Id, o.PackageId, o.Coins, o.PriceCents, o.Method, o.Status, o.CreatedAt, o.ExpiresAt, o.PaidAt, checkoutUrl = o.Status == "pending" ? o.CheckoutUrl : null };
 
     private static async Task<IResult> CreateOrderAsync([FromBody] CoinOrderRequest request, HttpContext context, LifeVerseDbContext db, IConfiguration configuration, IHostEnvironment environment, TimeProvider clock, CancellationToken ct)
     {
@@ -60,7 +60,9 @@ public static class CoinPackages
         var pack = For(configuration).FirstOrDefault(p => p.Id == request.PackageId); if (pack is null) return Results.NotFound(new { error = "package_not_found" });
         if (CoinPayments.Active(configuration, environment) is not { } provider) return Results.Json(new { error = "payments_not_configured" }, statusCode: StatusCodes.Status503ServiceUnavailable);
         var wallet = await EconomyEndpoints.EnsureWallet(db, me, ct); if (wallet.IsBlocked) return Results.Conflict(new { error = "wallet_blocked" });
-        var (order, existed) = await CoinPurchases.CreateAsync(db, provider, me, pack, request.Method, request.IdempotencyKey, clock.GetUtcNow(), ct);
+        CoinOrder order; bool existed;
+        try { (order, existed) = await CoinPurchases.CreateAsync(db, provider, me, pack, request.Method, request.IdempotencyKey, clock.GetUtcNow(), ct); }
+        catch (PaymentProviderException) { return Results.Json(new { error = "payment_provider_unavailable" }, statusCode: StatusCodes.Status502BadGateway); } // the gateway did not make the charge: no order was kept
         return existed ? Results.Ok(Describe(order)) : Results.Created($"/api/v1/economy/coin-orders/{order.Id}", Describe(order));
     }
 
@@ -71,10 +73,15 @@ public static class CoinPackages
         {
             if (CoinPayments.Named(provider, configuration, environment) is not { } gateway) return Results.NotFound();
             using var reader = new StreamReader(context.Request.Body, System.Text.Encoding.UTF8); var body = await reader.ReadToEndAsync(ct);
-            if (!gateway.Verify(body, context.Request.Headers["X-Signature"].FirstOrDefault(), configuration)) return Results.Unauthorized();
-            if (gateway.Parse(body) is not { } evt) return Results.BadRequest();
+            WebhookRead read;
+            try { read = await gateway.ReadWebhookAsync(context.Request, body, configuration, ct); }
+            catch (PaymentProviderException) { return Results.Json(new { outcome = "TryLater" }, statusCode: StatusCodes.Status503ServiceUnavailable); } // the gateway could not be asked about the payment now: it sends again
+            if (!read.Signed) return Results.Unauthorized();
+            if (read.Ignore) return Results.Ok(new { outcome = PaymentOutcome.Ignored.ToString() });
+            if (read.Event is not { } evt) return Results.BadRequest();
             var outcome = await CoinPurchases.ApplyAsync(db, gateway, evt, clock.GetUtcNow(), ct);
             if (outcome is PaymentOutcome.Credited or PaymentOutcome.Refunded or PaymentOutcome.HeldForReview && await db.CoinOrders.AsNoTracking().Where(o => o.Provider == gateway.Name && o.ProviderRef == evt.ProviderRef).Select(o => (Guid?)o.UserId).SingleOrDefaultAsync(ct) is { } buyer) await EconomyPush.WalletChangedAsync(context.RequestServices, db, ct, buyer);
+            if (outcome == PaymentOutcome.TryLater) return Results.Json(new { outcome = outcome.ToString() }, statusCode: StatusCodes.Status503ServiceUnavailable); // the gateway sends it again later
             return outcome == PaymentOutcome.UnknownOrder ? Results.NotFound() : Results.Ok(new { outcome = outcome.ToString() });
         }).AllowAnonymous();
         return endpoints;

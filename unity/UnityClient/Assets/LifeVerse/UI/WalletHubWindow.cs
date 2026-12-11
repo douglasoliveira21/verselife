@@ -113,9 +113,17 @@ namespace LifeVerse.Unity.UI
             this.Then(_c.Api.ApiAsync("POST", E + "/coin-orders", JsonSerializer.Serialize(new { packageId = package, method, idempotencyKey = Guid.NewGuid().ToString("N") }, Options)), r =>
             {
                 if (r.Status < 200 || r.Status >= 300) { Say(Words(r.Status, r.Body), true); return; }
-                try { using var d = JsonDocument.Parse(r.Body); LastOrder = G(d.RootElement, "id"); Say("Pedido feito: " + Coins(I(d.RootElement, "coins")) + " por " + Reais(I(d.RootElement, "priceCents")) + " · " + StatusWords(S(d.RootElement, "status")) + (Has(d.RootElement, "expiresAt") ? " · vale até " + When(Date(d.RootElement, "expiresAt")) : "") + ".", false); }
+                try { using var d = JsonDocument.Parse(r.Body); LastOrder = G(d.RootElement, "id"); OpenCheckout(S(d.RootElement, "checkoutUrl")); Say("Pedido feito: " + Coins(I(d.RootElement, "coins")) + " por " + Reais(I(d.RootElement, "priceCents")) + " · " + StatusWords(S(d.RootElement, "status")) + (Has(d.RootElement, "expiresAt") ? " · vale até " + When(Date(d.RootElement, "expiresAt")) : "") + ".", false); }
                 catch (JsonException) { Say("Pedido feito.", false); }
             });
+        }
+
+        /// <summary>The gateway's payment page (Mercado Pago) opens in the browser: the person pays there, the game never sees card or bank details. Only https pages of Mercado Pago are opened.</summary>
+        private static void OpenCheckout(string url)
+        {
+            if (string.IsNullOrEmpty(url) || !Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme != "https") return;
+            var host = uri.Host.ToLowerInvariant();
+            if (host == "mercadopago.com.br" || host.EndsWith(".mercadopago.com.br", StringComparison.Ordinal) || host == "mercadopago.com" || host.EndsWith(".mercadopago.com", StringComparison.Ordinal)) Application.OpenURL(uri.AbsoluteUri);
         }
 
         public void OrderStatus(Guid id) => Get(E + "/coin-orders/" + id, o => Say("Pedido de " + Coins(I(o, "coins")) + ": " + StatusWords(S(o, "status")) + (Has(o, "paidAt") ? " em " + When(Date(o, "paidAt")) : "") + ".", false));
