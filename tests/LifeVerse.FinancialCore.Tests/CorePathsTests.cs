@@ -8,6 +8,7 @@ using LifeVerse.Api.Modules.Scripting;
 using LifeVerse.Api.Modules.Worlds;
 using LifeVerse.Api.Modules.Platform;
 using LifeVerse.Api.Modules.Land;
+using LifeVerse.Api.Modules.Groups;
 using TransferRequest = LifeVerse.Api.Modules.Economy.TransferRequest;
 using System.Text.Json;
 using LifeVerse.FinancialCore.Security;
@@ -45,7 +46,7 @@ public sealed class CorePathsTests
     }
 
     [PostgresFact]
-    public async Task TransfersAdjustmentsScriptsPurchasesAndLandThroughTheCoreMoveTheMoneyThereAndTheTwoBooksStillAgree()
+    public async Task EveryPathThroughTheCoreMovesTheMoneyThereAndTheTwoBooksStillAgree()
     {
         await using var d = await CoreDatabase.CreateAsync();
         var admin = Environment.GetEnvironmentVariable("LIFEVERSE_TEST_PG")!; var apiName = "lifeverse_p_" + Guid.NewGuid().ToString("N")[..12];
@@ -66,7 +67,7 @@ public sealed class CorePathsTests
             {
                 ["FinancialCore:Url"] = $"https://localhost:{port}", ["FinancialCore:AuthorityBase64"] = File.ReadAllText(Path.Combine(dir, "ca.crt.base64.txt")),
                 ["FinancialCore:ClientCertificateBase64"] = File.ReadAllText(Path.Combine(dir, "lifeverse-api.pfx.base64.txt")), ["FinancialCore:ClientCertificatePassword"] = "senha",
-                ["FinancialCore:Mirror:Enabled"] = "true", ["FinancialCore:Paths:Transfer"] = "core", ["FinancialCore:Paths:Adjust"] = "core", ["FinancialCore:Paths:Scripts"] = "core", ["FinancialCore:Paths:Market"] = "core", ["FinancialCore:Paths:Land"] = "core", ["IslandServer:SharedKey"] = IslandKey,
+                ["FinancialCore:Mirror:Enabled"] = "true", ["FinancialCore:Paths:Transfer"] = "core", ["FinancialCore:Paths:Adjust"] = "core", ["FinancialCore:Paths:Scripts"] = "core", ["FinancialCore:Paths:Market"] = "core", ["FinancialCore:Paths:Land"] = "core", ["FinancialCore:Paths:Groups"] = "core", ["IslandServer:SharedKey"] = IslandKey,
             };
             var configuration = new ConfigurationBuilder().AddInMemoryCollection(settings).Build();
             var core = new FinancialCoreClient(configuration); var lines = new Lines();
@@ -287,6 +288,28 @@ public sealed class CorePathsTests
             }
             await AssertBooksAgree();
 
+            // path 12, a group's chest: Caio founds a group, puts coins in and takes some out; the chest is the group's own account in the Core
+            async Task<GroupResult> Group(Func<LifeVerseDbContext, Task<GroupResult>> operation) { using var scope = services.CreateScope(); return await operation(scope.ServiceProvider.GetRequiredService<LifeVerseDbContext>()); }
+            var founded = await Group(db => GroupService.CreateAsync(db, Caio, new GroupProfileRequest("Os Comerciantes", "", null, null, null, null, null, null, null), clock.GetUtcNow(), default)); Assert.True(founded.Ok, founded.Error);
+            var group = JsonSerializer.SerializeToElement(founded.Data).GetProperty("id").GetGuid();
+            async Task<long> CoreChest() => (await core.BalanceAsync(new("group", group), default)).Body.GetProperty("balance").GetInt64();
+            var caio4 = await Balance(Caio);
+            var given = await Group(db => GroupService.ContributeAsync(db, Caio, group, 100, "caixa", "chest-in-0001", clock.GetUtcNow(), null, default)); Assert.True(given.Ok, given.Error);
+            Assert.Equal((caio4.Api - 100, caio4.Core - 100), await Balance(Caio)); Assert.Equal(100, await CoreChest());
+            Assert.Contains(lines.All, l => l.StartsWith("event=financial_core_moved path=Groups kind=group_contribution amount=100 core_transaction=", StringComparison.Ordinal));
+            Assert.True((await Group(db => GroupService.ContributeAsync(db, Caio, group, 100, "caixa", "chest-in-0001", clock.GetUtcNow(), null, default))).Ok); Assert.Equal(100, await CoreChest()); // the same key: once
+            var taken = await Group(db => GroupService.WithdrawAsync(db, Caio, group, 30, null, "reembolso", "chest-out-0001", clock.GetUtcNow(), null, default)); Assert.True(taken.Ok, taken.Error);
+            Assert.Equal((caio4.Api - 70, caio4.Core - 70), await Balance(Caio)); Assert.Equal(70, await CoreChest());
+            Assert.Contains(lines.All, l => l.StartsWith("event=financial_core_moved path=Groups kind=group_withdrawal amount=30 core_transaction=", StringComparison.Ordinal));
+            Assert.Equal("insufficient_funds", (await Group(db => GroupService.WithdrawAsync(db, Caio, group, 500, null, "reembolso", "chest-out-0002", clock.GetUtcNow(), null, default))).Error); // the API's own check of the chest
+            await using (var db = Open())
+            {
+                var chest = await db.LedgerTransactions.Where(t => t.Type.StartsWith("group_")).Select(t => t.Id).ToListAsync();
+                Assert.Equal(2, chest.Count); Assert.Equal(2, await db.CoreMirror.CountAsync(m => chest.Contains(m.TransactionId) && m.Status == FinancialCoreMirror.Native));
+                Assert.Equal(70, await db.GroupTreasuries.Where(t => t.GroupId == group).Select(t => t.Balance).SingleAsync());
+            }
+            await AssertBooksAgree();
+
             // the path turned off: the API's own ledger as before, and the copy brings it to the Core
             var off = new ConfigurationBuilder().AddInMemoryCollection(settings.Where(kv => kv.Key != "FinancialCore:Paths:Transfer")).Build();
             await using (var db = Open()) Assert.Equal((200, (string?)null), await Result(await EconomyEndpoints.TransferAsync(new TransferRequest(Bia, 50, "transfer-0005"), As(Ana, services), db, off, clock, default)));
@@ -302,6 +325,9 @@ public sealed class CorePathsTests
             Assert.Equal((503, "core_unavailable"), await Buy(Ana, "market-buy-0002"));
             await using (var db = Open()) Assert.Equal(0, await db.InventoryItems.CountAsync(i => i.OwnerUserId == Ana && i.DisplayName == "Cadeira")); // nothing delivered
             Assert.True((await Land(db => IslandCommerce.OfferForRentAsync(db, praca, Bia, new RentOffer(50, 10, 1, 6, 20, 2, false), clock, default))).Ok); // no money moves in an offer
+            var chestIn = await Group(db => GroupService.ContributeAsync(db, Caio, group, 10, "caixa", "chest-in-0002", clock.GetUtcNow(), null, default));
+            Assert.Equal("core_unavailable", chestIn.Error); Assert.Equal(503, ((IStatusCodeHttpResult)GroupEndpoints.Answer(chestIn)).StatusCode);
+            await using (var db = Open()) Assert.Equal(70, await db.GroupTreasuries.Where(t => t.GroupId == group).Select(t => t.Balance).SingleAsync());
             var renting = await Land(db => IslandCommerce.RentAsync(db, praca, Ana, 1, "island-rent-0002", 50, clock, default));
             Assert.Equal("core_unavailable", renting.Error); Assert.Equal(503, ((IStatusCodeHttpResult)LandEndpoints.Answer(renting)).StatusCode);
             await using (var db = Open()) { Assert.Equal(0, await db.PaymentHolds.CountAsync(h => h.PayerUserId == Ana)); Assert.Equal(0, await db.IslandLeases.CountAsync(l => l.TenantUserId == Ana)); } // nothing held, nothing rented

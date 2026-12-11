@@ -162,6 +162,7 @@ public static class GroupEndpoints
         "invites_closed" => Results.Json(new { error = result.Error, message = "Essa pessoa não aceita convites de grupo de você (privacidade)." }, statusCode: 403),
         "forbidden" or "outranked" or "cannot_grant" or "muted" or "blocked" or "friend_permission" or "chat_locked" or "chat_staff_only" => Results.Json(new { error = result.Error }, statusCode: 403),
         "rate_limited" => Results.Json(new { error = result.Error }, statusCode: 429),
+        "core_unavailable" => Results.Json(new { error = result.Error }, statusCode: 503), // phase 7b: the Financial Core is out of reach, nothing moved
         var e when e is not null && (e.StartsWith("bad_", StringComparison.Ordinal) || e is "confirmation_needed") => Results.BadRequest(new { error = e }),
         _ => Results.Conflict(new { error = result.Error, detail = result.Data })
     };

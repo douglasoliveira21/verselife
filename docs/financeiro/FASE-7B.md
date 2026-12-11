@@ -18,8 +18,8 @@ Começada em 10/12/2026. Cada caminho tem a **sua própria chave**, `FinancialCo
 | 4, 5 | Compra e estorno de VerseCoin | | a fazer, junto com a Fase 8 |
 | 7, 8 | Pagamentos de script (o jogador paga o objeto; o objeto paga alguém) | `FinancialCore__Paths__Scripts=core` | **Ligado em produção** em 11/12/2026; falta o teste ao vivo |
 | 2, 3 | Compra no mercado e compra de objeto no mundo | `FinancialCore__Paths__Market=core` | **Ligado em produção** em 11/12/2026; falta o teste ao vivo |
-| 9, 10, 11 | Terreno, ilha e hospedagem (venda, aluguel, renovação, caução, plano) | `FinancialCore__Paths__Land=core` | **Pronto e testado** (11/12/2026), desligado até o dono ligar |
-| 12 | Cofre do grupo | | a fazer |
+| 9, 10, 11 | Terreno, ilha e hospedagem (venda, aluguel, renovação, caução, plano) | `FinancialCore__Paths__Land=core` | **Ligado em produção** em 11/12/2026; falta o teste ao vivo |
+| 12 | Cofre do grupo (depósito, retirada, taxa de entrada) | `FinancialCore__Paths__Groups=core` | **Pronto e testado** (11/12/2026), desligado até o dono ligar |
 
 ## A transferência pelo Core (caminho 1)
 
@@ -239,6 +239,38 @@ Uma chave só liga os três: `FinancialCore__Paths__Land=core`. Ela vale para tu
 - com o Core fora do ar, o aluguel é recusado (`core_unavailable`, HTTP 503) e nada fica reservado nem alugado.
 
 **Limite deste teste:** o caso "a gravação da API falha depois que o Core moveu" não foi provocado nesta área. A devolução foi testada nas compras (caminhos 2 e 3), e aqui ela é feita pelo mesmo tipo de código, mas numa função própria.
+
+**Suítes completas desta rodada:** os testes do Financial Core passaram (19 de 19) e os da API também (3076 de 3076).
+
+## O cofre do grupo pelo Core (caminho 12)
+
+A chave é `FinancialCore__Paths__Groups=core`. Ela vale para tudo o que entra ou sai do cofre de um grupo:
+- o depósito de um membro;
+- a retirada para um membro;
+- a taxa de entrada de um grupo aberto.
+
+O cofre é a conta do próprio grupo no Core (tipo `group`), a mesma que a cópia da 7a já usa. A venda de um produto do grupo no mercado já passa pelo Core no caminho 2, direto para essa conta.
+
+**Como funciona:** do mesmo jeito que terreno e ilha.
+1. **A API continua conferindo tudo:**
+   - quem é membro e o cargo;
+   - os limites de retirada por dia e a parte do cofre por dia;
+   - o cofre congelado;
+   - o saldo da carteira e do cofre.
+2. **Na gravação, o Core move primeiro.**
+3. **Depois a API grava**, marca o movimento `native` e escreve no log `event=financial_core_moved path=Groups kind=group_contribution` (ou `group_withdrawal`, `group_join_fee`).
+
+**Quando algo não dá certo:**
+- **O Core recusa:** nada é gravado. A resposta é `insufficient_funds`, `wallet_blocked`, `conflict` ou `core_refused`; com o Core fora do ar, `core_unavailable` (HTTP 503).
+- **A gravação da API falha depois do Core:** o Core desfaz o movimento.
+
+**Teste** (11/12/2026, no PostgreSQL com o Core de verdade):
+- um depósito de 100 no cofre passa pelo Core, e o cofre no Core fica com 100;
+- a mesma chave de novo não cobra outra vez;
+- a retirada de 30 passa pelo Core, e o cofre fica com 70 nos dois livros;
+- a retirada maior que o cofre é recusada pela API;
+- os 2 movimentos ficam `native` e os livros batem;
+- com o Core fora do ar, o depósito é recusado (`core_unavailable`, HTTP 503) e o cofre não muda.
 
 ## Também nesta rodada: a cópia não para mais numa recusa
 

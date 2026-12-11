@@ -11,7 +11,7 @@ namespace LifeVerse.Api.Modules.Economy;
 /// </summary>
 public static class FinancialCorePaths
 {
-    public const string Transfer = "Transfer", Adjust = "Adjust", Scripts = "Scripts", Market = "Market", Land = "Land";
+    public const string Transfer = "Transfer", Adjust = "Adjust", Scripts = "Scripts", Market = "Market", Land = "Land", Groups = "Groups";
 
     /// <summary>The platform's fee account of the API (treasury) as the Core knows it: the escrow account named after it, the same one the copy of phase 7a uses.</summary>
     public static FinancialCoreClient.Account Fees => new("escrow", FinancialCoreMirror.NameGuid("api:treasury"));
@@ -155,6 +155,16 @@ public static class FinancialCorePaths
     public static string LandRefusal(string error) => error switch
     {
         "insufficient_funds" => "insufficient_balance",
+        "wallet_blocked" => "wallet_blocked",
+        "unreachable" or "not_configured" => "core_unavailable",
+        "try_again" or "idempotency_conflict" => "conflict",
+        _ => "core_refused",
+    };
+
+    /// <summary>A movement of a group's chest the Core turned down, as the groups' own codes (a chest short of coins keeps its old code).</summary>
+    public static string GroupRefusal(string error) => error switch
+    {
+        "insufficient_funds" => "insufficient_funds",
         "wallet_blocked" => "wallet_blocked",
         "unreachable" or "not_configured" => "core_unavailable",
         "try_again" or "idempotency_conflict" => "conflict",

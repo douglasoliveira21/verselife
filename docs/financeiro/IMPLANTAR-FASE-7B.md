@@ -157,3 +157,33 @@ Para o jogador nada muda.
 3. Me avise "aluguei, conferir". No log deve aparecer `event=financial_core_moved path=Land` (por exemplo `kind=land_rental_hold` e `kind=land_rental`).
 
 **Para voltar ao caminho antigo:** apague a linha `FinancialCore__Paths__Land=core`, clique em **Save** e depois em **Deploy**.
+
+---
+
+# Cofre do grupo pelo Core (caminho 12)
+
+**O que muda:** o que entra e sai do cofre de um grupo passa a ser movido pelo Financial Core:
+- o depósito;
+- a retirada;
+- a taxa de entrada.
+
+Para o jogador nada muda.
+
+**Antes de começar:** faça o deploy desta versão só na **app**. O Core e a ilha não mudaram.
+
+## Passo A: ligar
+
+1. No serviço **app**, em **Environment**, acrescente no fim:
+   ```
+   FinancialCore__Paths__Groups=core
+   ```
+2. Clique em **Save** e depois em **Deploy**.
+
+## Passo B: testar
+
+1. Num grupo seu, deposite um valor pequeno no cofre.
+2. Se quiser, retire um pouco de volta.
+3. Confira o saldo da carteira e o do cofre.
+4. Me avise "mexi no cofre, conferir". No log deve aparecer `event=financial_core_moved path=Groups kind=group_contribution`.
+
+**Para voltar ao caminho antigo:** apague a linha `FinancialCore__Paths__Groups=core`, clique em **Save** e depois em **Deploy**.

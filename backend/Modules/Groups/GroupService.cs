@@ -92,7 +92,13 @@ public static partial class GroupService
 
     private static async Task<GroupResult> SaveAsync(LifeVerseDbContext db, CancellationToken ct, object? data = null)
     {
-        try { await db.SaveChangesAsync(ct); return GroupResult.Done(data); }
+        try
+        {
+            // phase 7b, path 12: with FinancialCore:Paths:Groups = core what goes into or out of a chest (contribution, withdrawal, joining fee) moves in the Core first
+            if (await Economy.FinancialCorePaths.SaveWithCoreAsync(db, Economy.FinancialCorePaths.Groups, ct) is { } refused)
+            { foreach (var entry in db.ChangeTracker.Entries().ToList()) entry.State = EntityState.Detached; return GroupResult.Fail(Economy.FinancialCorePaths.GroupRefusal(refused)); }
+            return GroupResult.Done(data);
+        }
         catch (Exception exception) when (exception is DbUpdateException or InvalidOperationException) { foreach (var entry in db.ChangeTracker.Entries().ToList()) entry.State = EntityState.Detached; return GroupResult.Fail("conflict"); }
     }
 
