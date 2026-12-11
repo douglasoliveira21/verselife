@@ -190,21 +190,36 @@ public static class EconomyAdmin
         return Results.Ok(new { status = "rejected" });
     }
 
-    /// <summary>The adjustment itself, once the administrator is known (the route checks the list and the second factor first).</summary>
+    /// <summary>
+    /// The adjustment itself, once the administrator is known (the route checks the list and the second factor first). When the Financial Core owns this path
+    /// (FinancialCore:Paths:Adjust = core, phase 7b), the Core issues or burns the coins and decides; the API writes what it always wrote (transaction, entries,
+    /// wallet, audit, approval, notice) and marks it native. The wallet is locked first, so once the Core has moved the coins nothing here turns the same request down.
+    /// </summary>
     internal static async Task<IResult> AdjustAsAsync(Guid admin, Guid userId, WalletAdjustRequest request, IServiceProvider? services, LifeVerseDbContext db, TimeProvider clock, CancellationToken ct, AdminApproval? approval = null, Guid? approver = null, string? decision = null)
     {
         if (!Valid(request)) return Results.BadRequest(new { error = "invalid_adjustment" });
+        var configuration = services?.GetService<IConfiguration>(); var core = services?.GetService<FinancialCoreClient>();
+        var native = configuration is not null && FinancialCorePaths.UsesCore(configuration, core, FinancialCorePaths.Adjust);
         await using var tx = await db.Database.BeginTransactionAsync(ct);
+        if (native && db.Database.IsRelational()) await EconomyEndpoints.LockWalletsAsync(db, [userId], ct);
         var key = $"admin-adjust:{request.IdempotencyKey}";
         if (await db.LedgerTransactions.AnyAsync(x => x.IdempotencyKey == key, ct))   // done before: an approval arriving late is told so, never a second time
             return approval is null ? Results.Ok(new { status = "already_processed" }) : Results.Conflict(new { error = "not_pending", status = "executed" });
         if (!await db.Users.AnyAsync(x => x.Id == userId && x.DeletedAt == null, ct)) return Results.NotFound();
         var wallet = await EconomyEndpoints.EnsureWallet(db, userId, ct);                      // somebody who never had coins has no wallet yet: it is made
         if (wallet.AvailableCoins + request.Amount < 0) return Results.Conflict(new { error = "would_be_negative" });
+        Guid? coreTransaction = null;
+        if (native)
+        {
+            var moved = await FinancialCorePaths.AdjustAsync(services!, core!, clock, key, userId, request.Amount, request.Reason, admin, approver, ct);
+            if (moved.Refusal is { } refused) return refused;
+            coreTransaction = moved.Transaction;
+        }
         var now = clock.GetUtcNow(); wallet.AvailableCoins += request.Amount; wallet.UpdatedAt = now;
         var adjustment = new LedgerTransaction { Id = Guid.NewGuid(), IdempotencyKey = key, Type = "admin_adjustment", Status = "completed", Amount = request.Amount, InitiatorUserId = userId, MetadataJson = approval is null ? JsonSerializer.Serialize(new { admin, reason = request.Reason }) : JsonSerializer.Serialize(new { admin, reason = request.Reason, approvedBy = approver, approvalId = approval.Id }), CreatedAt = now, CompletedAt = now };
         db.LedgerTransactions.Add(adjustment); // a credit creates coins and a debit destroys them: never a balance changed without its entries
         if (request.Amount > 0) await Ledger.IssueAsync(db, adjustment, userId, request.Amount, now, ct); else await Ledger.BurnAsync(db, adjustment, userId, -request.Amount, now, ct);
+        if (native) db.CoreMirror.Add(new CoreMirrorRecord { TransactionId = adjustment.Id, Status = FinancialCoreMirror.Native, CoreTransactionId = coreTransaction, Attempts = 1, UpdatedAt = now });
         db.AdminAudits.Add(new AdminAudit { Id = Guid.NewGuid(), AdminUserId = approver ?? admin, Action = approval is null ? "wallet_adjust" : "wallet_adjust_approved", TargetType = "wallet", TargetId = wallet.Id, MetadataJson = JsonSerializer.Serialize(new { userId, amount = request.Amount, reason = request.Reason, transactionId = adjustment.Id, requestedBy = admin, approvalId = approval?.Id, decision, result = "completed", balanceAfter = wallet.AvailableCoins }), CreatedAt = now });
         if (approval is not null) { approval.Status = "executed"; approval.DecidedBy = approver; approval.DecidedAt = now; approval.DecisionReason = decision; }
         if (request.Amount > 0) Land.PropertyNotices.Add(db, userId, "admin_credit", $"Crédito da administração: {EconomyEndpoints.Coins(request.Amount)}", $"A administração enviou {EconomyEndpoints.Coins(request.Amount)} para a sua carteira. Motivo: {request.Reason.Trim()}", $"admin-adjust:{request.IdempotencyKey}", now);

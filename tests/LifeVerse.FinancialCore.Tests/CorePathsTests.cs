@@ -22,6 +22,7 @@ namespace LifeVerse.FinancialCore.Tests;
 /// </summary>
 public sealed class CorePathsTests
 {
+    private static readonly Guid Caio = Guid.Parse("c0000000-0000-0000-0000-0000000000c1"), Davi = Guid.Parse("d0000000-0000-0000-0000-0000000000d1"); // two people of the finance team
     private static readonly Guid Ana = Guid.Parse("a0000000-0000-0000-0000-0000000000a1"), Bia = Guid.Parse("b0000000-0000-0000-0000-0000000000b1");
     private static int FreePort() { var l = new TcpListener(IPAddress.Loopback, 0); l.Start(); var p = ((IPEndPoint)l.LocalEndpoint).Port; l.Stop(); return p; }
     private static HttpContext As(Guid user, IServiceProvider services) => new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(JwtRegisteredClaimNames.Sub, user.ToString())], "test")), RequestServices = services };
@@ -36,7 +37,7 @@ public sealed class CorePathsTests
     }
 
     [PostgresFact]
-    public async Task ATransferThroughTheCoreMovesTheMoneyThereAndTheTwoBooksStillAgree()
+    public async Task TransfersAndAdjustmentsThroughTheCoreMoveTheMoneyThereAndTheTwoBooksStillAgree()
     {
         await using var d = await CoreDatabase.CreateAsync();
         var admin = Environment.GetEnvironmentVariable("LIFEVERSE_TEST_PG")!; var apiName = "lifeverse_p_" + Guid.NewGuid().ToString("N")[..12];
@@ -57,17 +58,17 @@ public sealed class CorePathsTests
             {
                 ["FinancialCore:Url"] = $"https://localhost:{port}", ["FinancialCore:AuthorityBase64"] = File.ReadAllText(Path.Combine(dir, "ca.crt.base64.txt")),
                 ["FinancialCore:ClientCertificateBase64"] = File.ReadAllText(Path.Combine(dir, "lifeverse-api.pfx.base64.txt")), ["FinancialCore:ClientCertificatePassword"] = "senha",
-                ["FinancialCore:Mirror:Enabled"] = "true", ["FinancialCore:Paths:Transfer"] = "core",
+                ["FinancialCore:Mirror:Enabled"] = "true", ["FinancialCore:Paths:Transfer"] = "core", ["FinancialCore:Paths:Adjust"] = "core",
             };
             var configuration = new ConfigurationBuilder().AddInMemoryCollection(settings).Build();
             var core = new FinancialCoreClient(configuration);
-            var services = new ServiceCollection().AddDbContext<LifeVerseDbContext>(o => o.UseNpgsql(apiConnection)).AddSingleton(core).BuildServiceProvider();
+            var services = new ServiceCollection().AddDbContext<LifeVerseDbContext>(o => o.UseNpgsql(apiConnection)).AddSingleton(core).AddSingleton<IConfiguration>(configuration).BuildServiceProvider();
             LifeVerseDbContext Open() => new(new DbContextOptionsBuilder<LifeVerseDbContext>().UseNpgsql(apiConnection).Options);
             var clock = TimeProvider.System; var now = clock.GetUtcNow();
             await using (var db = Open())
             {
                 await db.Database.MigrateAsync();
-                foreach (var (id, n) in new[] { (Ana, "ana"), (Bia, "bia") })
+                foreach (var (id, n) in new[] { (Ana, "ana"), (Bia, "bia"), (Caio, "caio"), (Davi, "davi") })
                     db.Users.Add(new User { Id = id, Username = n, NormalizedUsername = n.ToUpperInvariant(), Email = $"{n}@t.l", NormalizedEmail = $"{n}@T.L".ToUpperInvariant(), PasswordHash = "x", Status = "active", CreatedAt = now, UpdatedAt = now });
                 await db.SaveChangesAsync();
                 // Ana buys 1000 VerseCoin a moment ago, by a path the API still owns: in her wallet and in the API's ledger, not yet in the Core
@@ -125,6 +126,40 @@ public sealed class CorePathsTests
             Assert.Equal((200, (string?)null), await Send(Bia, Ana, 250, "transfer-0004"));
             Assert.Equal((250L, 250L), await Balance(Ana)); await AssertBooksAgree();
 
+            // path 6, the administrator's adjustment: a credit is issued in the Core and a debit burned, in the name of who asked
+            async Task<(int, string?)> Adjust(long amount, string key, AdjustLimits? limits = null)
+            {
+                await using var db = Open(); return await Result(await EconomyAdmin.RequestAdjustAsync(Caio, Bia, new WalletAdjustRequest(amount, "acerto de teste", key), limits ?? new AdjustLimits(10_000, 100_000), services, db, clock, default));
+            }
+            async Task<(Guid? Actor, Guid? Approver)> LastIssuance()
+            {
+                await using var connection = new NpgsqlConnection(d.Connection); await connection.OpenAsync();
+                await using var command = new NpgsqlCommand("SELECT actor_user_id, approved_by_user_id FROM fin.issuances ORDER BY created_at DESC LIMIT 1", connection);
+                await using var reader = await command.ExecuteReaderAsync(); Assert.True(await reader.ReadAsync());
+                return (reader.IsDBNull(0) ? null : reader.GetGuid(0), reader.IsDBNull(1) ? null : reader.GetGuid(1));
+            }
+            Assert.Equal((200, (string?)null), await Adjust(100, "adjust-0001"));
+            Assert.Equal((850L, 850L), await Balance(Bia)); Assert.Equal(((Guid?)Caio, (Guid?)null), await LastIssuance());
+            await using (var db = Open())
+            {
+                var adjustment = await db.LedgerTransactions.SingleAsync(t => t.IdempotencyKey == "admin-adjust:adjust-0001");
+                Assert.Equal(FinancialCoreMirror.Native, (await db.CoreMirror.SingleAsync(m => m.TransactionId == adjustment.Id)).Status);
+                Assert.Equal(1, await db.PropertyNotices.CountAsync(n => n.UserId == Bia && n.Kind == "admin_credit"));
+                Assert.Equal(1, await db.AdminAudits.CountAsync(a => a.Action == "wallet_adjust" && a.AdminUserId == Caio));
+            }
+            Assert.Equal((200, (string?)null), await Adjust(100, "adjust-0001")); Assert.Equal((850L, 850L), await Balance(Bia)); // the same key: nothing moves
+            Assert.Equal((200, (string?)null), await Adjust(-50, "adjust-0002")); Assert.Equal((800L, 800L), await Balance(Bia));
+            Assert.Equal((409, "would_be_negative"), await Adjust(-801, "adjust-0003")); Assert.Equal((800L, 800L), await Balance(Bia));
+            // a big one waits for a second person; once Davi approves, the Core records who asked and who approved
+            var big = new AdjustLimits(100, 100_000);
+            Assert.Equal(202, (await Adjust(300, "adjust-0004", big)).Item1); Assert.Equal((800L, 800L), await Balance(Bia));
+            Guid approval; await using (var db = Open()) approval = (await db.AdminApprovals.SingleAsync(a => a.IdempotencyKey == "adjust-0004")).Id;
+            async Task<(int, string?)> Approve() { await using var db = Open(); return await Result(await EconomyAdmin.ApproveAsAsync(Davi, approval, new ApprovalDecisionRequest("conferido"), big, services, db, clock, default)); }
+            Assert.Equal((200, (string?)null), await Approve());
+            Assert.Equal((1_100L, 1_100L), await Balance(Bia)); Assert.Equal(((Guid?)Caio, (Guid?)Davi), await LastIssuance());
+            Assert.Equal((409, "not_pending"), await Approve()); Assert.Equal((1_100L, 1_100L), await Balance(Bia));
+            await AssertBooksAgree();
+
             // the path turned off: the API's own ledger as before, and the copy brings it to the Core
             var off = new ConfigurationBuilder().AddInMemoryCollection(settings.Where(kv => kv.Key != "FinancialCore:Paths:Transfer")).Build();
             await using (var db = Open()) Assert.Equal((200, (string?)null), await Result(await EconomyEndpoints.TransferAsync(new TransferRequest(Bia, 50, "transfer-0005"), As(Ana, services), db, off, clock, default)));
@@ -135,6 +170,8 @@ public sealed class CorePathsTests
             await app.StopAsync();
             Assert.Equal((503, "core_unavailable"), await Send(Ana, Bia, 10, "transfer-0006"));
             await using (var db = Open()) Assert.Equal(200, await db.Wallets.Where(w => w.UserId == Ana).Select(w => w.AvailableCoins).SingleAsync());
+            Assert.Equal((503, "core_unavailable"), await Adjust(10, "adjust-0005"));
+            await using (var db = Open()) Assert.Equal(1_150, await db.Wallets.Where(w => w.UserId == Bia).Select(w => w.AvailableCoins).SingleAsync());
         }
         finally
         {

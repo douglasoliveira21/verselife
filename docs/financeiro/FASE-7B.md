@@ -14,7 +14,7 @@ Começada em 10/12/2026. Cada caminho tem a **sua própria chave**, `FinancialCo
 | # | Caminho | Chave | Estado |
 |---|---|---|---|
 | 1 | Transferência entre jogadores | `FinancialCore__Paths__Transfer=core` | **Pronto e testado** (10/12/2026) |
-| 6 | Ajuste do administrador | | a fazer |
+| 6 | Ajuste do administrador (crédito e débito, direto ou com aprovação) | `FinancialCore__Paths__Adjust=core` | **Pronto e testado** (11/12/2026) |
 | 4, 5 | Compra e estorno de VerseCoin | | a fazer, junto com a Fase 8 |
 | 7, 8 | Pagamentos de script | | a fazer |
 | 2, 3 | Mercado e objeto no mundo | | a fazer (reserva, entrega, confirmação) |
@@ -45,6 +45,31 @@ Começada em 10/12/2026. Cada caminho tem a **sua própria chave**, `FinancialCo
 - Se o jogo repetir o pedido com a mesma chave, o Core devolve a mesma resposta sem mover de novo, e a API grava. Os livros voltam a bater.
 - Se o pedido não for repetido, a comparação da 7a mostra `state=diverged` na conta da pessoa, e a correção é manual.
 
+## O ajuste do administrador pelo Core (caminho 6)
+
+1. **Tranca a carteira da pessoa** no banco da API.
+2. **A API faz as conferências de sempre:**
+   - o segundo fator;
+   - o limite diário de emissão;
+   - a aprovação por uma segunda pessoa acima do valor mínimo;
+   - a chave repetida;
+   - o saldo que ficaria negativo.
+3. **O Core cria ou destrói as moedas:**
+   - um crédito é uma **emissão** para a pessoa;
+   - um débito é uma **queima** tirada da pessoa;
+   - a chave é a mesma da API (`admin-adjust:<chave>`);
+   - o Core guarda o motivo, quem pediu e quem aprovou no registro próprio de emissões e queimas (`fin.issuances`, `fin.burns`).
+   - **As recusas do Core viram as respostas que o painel já conhece:**
+
+     | Recusa do Core | Resposta ao painel |
+     |---|---|
+     | `insufficient_funds` | `would_be_negative` |
+     | `try_again` | `try_again` |
+     | Core fora do ar | `503 core_unavailable`: o ajuste não acontece e a aprovação continua pendente |
+4. **A API grava como antes:** transação, lançamentos, carteira, auditoria, aprovação executada e aviso de crédito. Ela também marca a linha `native`.
+
+Nenhuma função do painel muda: a tela, o segundo fator, a aprovação, os limites e a auditoria continuam iguais.
+
 ## Também nesta rodada: a cópia não para mais numa recusa
 
 **O problema:** a cópia da 7a segue a ordem em que as transações **começaram**, mas duas transações podem **terminar** na ordem contrária, quando uma esperou a trava da outra. Com isso, um débito podia chegar ao Core antes do crédito de que precisava. Na versão anterior, a cópia parava nesse débito para sempre, e o crédito nunca era copiado.
@@ -69,10 +94,22 @@ Rodados em 10/12/2026 no PostgreSQL 18 local, com o banco da API, o Core de verd
   - com o caminho desligado, a transferência volta a ser só da API e a cópia leva ao Core;
   - com o Core fora do ar, a resposta é `core_unavailable` e nada se move na API;
   - os dois livros batem depois de cada etapa.
+- **Ajuste do administrador pelo Core** (11/12/2026):
+  - um crédito de 100 vira emissão no Core em nome de quem pediu, com a linha `native`, o aviso e a auditoria criados;
+  - a mesma chave não move nada;
+  - um débito de 50 vira queima no Core;
+  - um débito maior que o saldo é recusado (`would_be_negative`), sem mudar nada;
+  - um ajuste acima do valor mínimo fica pendente; depois que uma segunda pessoa aprova, o Core registra quem pediu e quem aprovou;
+  - aprovar de novo responde `not_pending` e nada se move;
+  - com o Core fora do ar, a resposta é `core_unavailable` e nada se move na API;
+  - os dois livros batem no fim.
 - **Cópia fora de ordem:** um pagamento que começou antes da compra de que precisava é recusado, a compra segue, e o pagamento passa na tentativa seguinte. A transação impossível fica recusada e as seguintes são copiadas.
-- **Financial Core, suíte completa:** 19 de 19 passaram.
+- **Rodada do ajuste (11/12/2026):**
+  - Financial Core, suíte completa: 19 de 19 passaram;
+  - API, suíte completa: 3075 de 3076 passaram. A que falhou, a de tempo do inventário com milhares de itens, passou rodada sozinha.
+- **Rodada da transferência (10/12/2026)** — Financial Core, suíte completa: 19 de 19 passaram.
 - **API, suíte completa:** 3073 de 3076 passaram. As 3 que falharam (aprovações do admin, credencial da ilha e a busca com 8.000 itens) estouraram o tempo com a suíte inteira rodando junto; rodadas sozinhas, as 3 passaram.
 
 **Não testado:** o laço do `FinancialCoreMirrorWorker` (estados e mensagens no log). A lógica que ele chama está coberta.
 
-O passo a passo para ligar a transferência está em [IMPLANTAR-FASE-7B.md](IMPLANTAR-FASE-7B.md).
+O passo a passo para ligar a transferência e o ajuste está em [IMPLANTAR-FASE-7B.md](IMPLANTAR-FASE-7B.md).

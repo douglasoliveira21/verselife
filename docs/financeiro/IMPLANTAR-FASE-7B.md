@@ -48,3 +48,32 @@ Me avise "atualizei, conferir" que eu leio o log. Deve aparecer `event=financial
 2. Clique em **Save** e depois em **Deploy**.
 
 As transferências voltam a ser só da API, e a cópia da 7a continua levando tudo ao Core.
+
+---
+
+# Ajuste do administrador pelo Core (caminho 6)
+
+**O que muda:** quando você dá ou tira VerseCoin de alguém pelo painel, as moedas passam a ser criadas ou destruídas no Financial Core, que guarda quem pediu e quem aprovou. A tela, o segundo fator e a aprovação por outra pessoa continuam iguais.
+
+**Antes de começar:**
+- Faça o deploy desta versão só na **app**. O Core não mudou nesta rodada.
+- De preferência, ligue e teste a transferência (passos acima) antes. Assim você liga um caminho de cada vez.
+
+## Passo A: ligar
+
+1. No serviço **app**, vá em **Environment** e acrescente no fim:
+   ```
+   FinancialCore__Paths__Adjust=core
+   ```
+2. Clique em **Save** e depois em **Deploy**.
+
+## Passo B: testar
+
+1. No painel admin, dê um crédito pequeno a uma conta sua, por exemplo **10 VerseCoin**, com um motivo como "teste do Core".
+2. Confira o saldo da conta e o aviso "Crédito da administração".
+3. Se quiser, tire os mesmos 10 depois, com um débito.
+4. Me avise "ajustei, conferir" que eu confiro no log se os dois livros continuam `in_sync`.
+
+**Se o ajuste falhar com "core_unavailable":** o Core está fora do ar. Um ajuste que esperava aprovação continua pendente e pode ser aprovado depois.
+
+**Para voltar ao caminho antigo:** apague a linha `FinancialCore__Paths__Adjust=core`, clique em **Save** e depois em **Deploy**.

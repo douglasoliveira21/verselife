@@ -9,7 +9,7 @@ namespace LifeVerse.Api.Modules.Economy;
 /// </summary>
 public static class FinancialCorePaths
 {
-    public const string Transfer = "Transfer";
+    public const string Transfer = "Transfer", Adjust = "Adjust";
 
     public static bool UsesCore(IConfiguration configuration, FinancialCoreClient? core, string path) =>
         core is { Configured: true } && configuration.GetValue("FinancialCore:Mirror:Enabled", false)
@@ -25,9 +25,8 @@ public static class FinancialCorePaths
     public static async Task<Moved> TransferAsync(IServiceProvider services, FinancialCoreClient core, TimeProvider clock, string key, Guid from, Guid to, long amount, string kind, string? memo, CancellationToken ct)
     {
         FinancialCoreClient.Account payer = new("user", from); FinancialCoreClient.Leg[] legs = [new(new("user", to), amount)];
-        var answer = await core.TransferAsync(key, payer, legs, kind, from, memo, ct);
-        if (answer.Error == "insufficient_funds" && await CatchUpAsync(services, core, clock, ct)) answer = await core.TransferAsync(key, payer, legs, kind, from, memo, ct);
-        if (answer.Ok) return new(answer.Body.TryGetProperty("transactionId", out var t) && t.TryGetGuid(out var id) ? id : null, null);
+        var answer = await CallAsync(services, core, clock, () => core.TransferAsync(key, payer, legs, kind, from, memo, ct), ct);
+        if (answer.Ok) return new(TransactionOf(answer), null);
         return new(null, answer.Error switch
         {
             "insufficient_funds" or "wallet_blocked" => Results.Conflict(new { error = "transfer_rejected" }),
@@ -37,6 +36,36 @@ public static class FinancialCorePaths
             _ => Results.Conflict(new { error = "core_refused", code = answer.Error }),
         });
     }
+
+    /// <summary>
+    /// An administrative credit or debit (phase 7b, path 6): a credit is issued in the Core (new coins, to the person), a debit is burned (from the person).
+    /// Who asked and who approved go with it, so the Core's own record of issuance and burn names them. Refusals turn into the answers the panel knows.
+    /// </summary>
+    public static async Task<Moved> AdjustAsync(IServiceProvider services, FinancialCoreClient core, TimeProvider clock, string key, Guid user, long amount, string reason, Guid admin, Guid? approver, CancellationToken ct)
+    {
+        FinancialCoreClient.Account account = new("user", user); var text = reason.Trim();
+        var answer = await CallAsync(services, core, clock, () => amount > 0
+            ? core.IssueAsync(key, account, amount, text, admin, approver, ct)
+            : core.BurnAsync(key, account, -amount, text, admin, approver, ct), ct);
+        if (answer.Ok) return new(TransactionOf(answer), null);
+        return new(null, answer.Error switch
+        {
+            "insufficient_funds" => Results.Conflict(new { error = "would_be_negative" }),
+            "try_again" => Results.Conflict(new { error = EconomyConcurrency.TryAgain }),
+            "unreachable" or "not_configured" => Results.Json(new { error = "core_unavailable" }, statusCode: StatusCodes.Status503ServiceUnavailable),
+            _ => Results.Conflict(new { error = "core_refused", code = answer.Error }),
+        });
+    }
+
+    /// <summary>Asks the Core; when it says there is not enough although the API's wallet has it, the Core is behind: the copy is brought up to date at once and the Core is asked again, with the same key.</summary>
+    private static async Task<FinancialCoreClient.CoreResult> CallAsync(IServiceProvider services, FinancialCoreClient core, TimeProvider clock, Func<Task<FinancialCoreClient.CoreResult>> call, CancellationToken ct)
+    {
+        var answer = await call();
+        if (answer.Error == "insufficient_funds" && await CatchUpAsync(services, core, clock, ct)) answer = await call();
+        return answer;
+    }
+
+    private static Guid? TransactionOf(FinancialCoreClient.CoreResult answer) => answer.Body.TryGetProperty("transactionId", out var t) && t.TryGetGuid(out var id) ? id : null;
 
     /// <summary>Copies to the Core, now, everything the API wrote that is not there yet (no waiting time). True when it got to the end.</summary>
     internal static async Task<bool> CatchUpAsync(IServiceProvider services, FinancialCoreClient core, TimeProvider clock, CancellationToken ct)
