@@ -1337,6 +1337,42 @@ namespace LifeVerse.Api.Data.Migrations
                     b.ToTable("conversation_settings", "social");
                 });
 
+            modelBuilder.Entity("LifeVerse.Api.Data.CoreMirrorRecord", b =>
+                {
+                    b.Property<Guid>("TransactionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("transaction_id");
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("integer")
+                        .HasColumnName("attempts");
+
+                    b.Property<Guid?>("CoreTransactionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("core_transaction_id");
+
+                    b.Property<string>("Error")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("error");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("status");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("TransactionId");
+
+                    b.HasIndex("Status");
+
+                    b.ToTable("core_mirror", "economy");
+                });
+
             modelBuilder.Entity("LifeVerse.Api.Data.DiscoveryEvent", b =>
                 {
                     b.Property<Guid>("Id")
@@ -4122,6 +4158,8 @@ namespace LifeVerse.Api.Data.Migrations
                         .HasColumnName("type");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("CreatedAt");
 
                     b.HasIndex("IdempotencyKey")
                         .IsUnique();
@@ -7501,6 +7539,15 @@ namespace LifeVerse.Api.Data.Migrations
                         .WithMany()
                         .HasForeignKey("OwnerUserId")
                         .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("LifeVerse.Api.Data.CoreMirrorRecord", b =>
+                {
+                    b.HasOne("LifeVerse.Api.Data.LedgerTransaction", null)
+                        .WithMany()
+                        .HasForeignKey("TransactionId")
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
 

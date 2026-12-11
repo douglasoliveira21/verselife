@@ -14,6 +14,12 @@ public sealed record SupplyRequest(string IdempotencyKey, AccountRef Account, lo
 public sealed record BlockRequest(bool Blocked, string Reason, Guid? ActorUserId = null);
 public sealed record LimitRequest(long? DailyLimit, string Reason, Guid? ActorUserId = null);
 
+/// <summary>One line of a movement copied from the API's own ledger (phase 7a): debit or credit, never both.</summary>
+public sealed record MirrorEntry(AccountRef Account, long Debit, long Credit);
+/// <summary>A movement the API already made in its own ledger, copied as it is (same accounts, same amounts). The key is the API's transaction id, so a copy sent twice is written once.</summary>
+public sealed record MirrorRequest(string IdempotencyKey, string Kind, Guid ExternalId, DateTimeOffset OccurredAt, IReadOnlyList<MirrorEntry> Entries);
+public sealed record AccountBalance(Guid Id, string Type, Guid Owner, long Balance);
+
 public sealed record TransactionView(Guid Id, string Kind, long Amount, string Memo, Guid? ActorUserId, DateTimeOffset CreatedAt, IReadOnlyList<EntryView> Entries);
 public sealed record EntryView(string AccountType, Guid Owner, long Debit, long Credit);
 public sealed record HoldView(Guid Id, string Status, long Amount, string Purpose, string Reference, DateTimeOffset ExpiresAt, Guid ReserveTransactionId, Guid? CloseTransactionId);

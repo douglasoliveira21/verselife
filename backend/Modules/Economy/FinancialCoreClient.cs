@@ -1,7 +1,9 @@
 using System.Net.Http.Json;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
+using LifeVerse.Api.Data;
 using LifeVerse.Api.Modules.Platform;
+using Microsoft.EntityFrameworkCore;
 
 namespace LifeVerse.Api.Modules.Economy;
 
@@ -81,6 +83,12 @@ public sealed class FinancialCoreClient
     public Task<CoreResult> BalanceAsync(Account account, CancellationToken ct) => GetAsync($"v1/accounts/{account.Type}/{account.Owner}", ct);
     public Task<CoreResult> WhoAmIAsync(CancellationToken ct) => GetAsync("v1/whoami", ct);
     public Task<CoreResult> ReconcileAsync(CancellationToken ct) => GetAsync("v1/reconciliation", ct);
+    public sealed record MirrorEntry(Account Account, long Debit, long Credit);
+    /// <summary>A movement the API already made, copied as it is (phase 7a). The key names it for good ("api:" + the transaction id): a copy sent again is written once.</summary>
+    public Task<CoreResult> MirrorAsync(string key, string kind, Guid externalId, DateTimeOffset occurredAt, IReadOnlyList<MirrorEntry> entries, CancellationToken ct) =>
+        PostAsync("v1/mirror", new { idempotencyKey = key, kind, externalId, occurredAt, entries }, ct);
+    /// <summary>A page of the Core's accounts with their balances, ordered by the Core's ids.</summary>
+    public Task<CoreResult> AccountsAsync(Guid? after, int take, CancellationToken ct) => GetAsync($"v1/accounts?take={take}" + (after is { } a ? $"&after={a}" : ""), ct);
 
     private async Task<CoreResult> PostAsync(string path, object body, CancellationToken ct) => await SendAsync(() => _http!.PostAsJsonAsync(path, body, ct), ct);
     private async Task<CoreResult> GetAsync(string path, CancellationToken ct) => await SendAsync(() => _http!.GetAsync(path, ct), ct);
@@ -105,13 +113,21 @@ public sealed class FinancialCoreClient
     private static string Innermost(Exception exception) { var e = exception; while (e.InnerException is not null) e = e.InnerException; return $"{e.GetType().Name}: {e.Message}"; }
 
     /// <summary>GET /api/v1/admin/economy/core: whether the Core is configured, answers with our certificate, and its books close.</summary>
-    internal static async Task<IResult> StatusAsync(HttpContext c, FinancialCoreClient core, CancellationToken ct)
+    internal static async Task<IResult> StatusAsync(HttpContext c, FinancialCoreClient core, FinancialCoreMirrorStatus mirror, LifeVerseDbContext db, CancellationToken ct)
     {
         if (!AdminEndpoints.Admin(c, out _, AdminRoles.EconomyReaders)) return Results.Forbid();
         if (!core.Configured) return Results.Ok(new { configured = false });
         var who = await core.WhoAmIAsync(ct); if (!who.Ok) return Results.Ok(new { configured = true, reachable = false, error = who.Error, detail = who.Detail });
         var books = await core.ReconcileAsync(ct);
-        return Results.Ok(new { configured = true, reachable = true, caller = who.Body.GetProperty("caller").GetString(), reconciliation = books.Body });
+        var copied = await db.CoreMirror.CountAsync(m => m.Status == FinancialCoreMirror.Mirrored || m.Status == FinancialCoreMirror.Snapshot, ct);
+        var inPicture = await db.CoreMirror.CountAsync(m => m.Status == FinancialCoreMirror.Snapshot, ct);
+        var failed = await db.CoreMirror.AsNoTracking().Where(m => m.Status == FinancialCoreMirror.Failed).OrderBy(m => m.UpdatedAt).Take(10).Select(m => new { m.TransactionId, m.Error, m.Attempts, m.UpdatedAt }).ToListAsync(ct);
+        var total = await db.LedgerTransactions.CountAsync(ct);
+        return Results.Ok(new
+        {
+            configured = true, reachable = true, caller = who.Body.GetProperty("caller").GetString(), reconciliation = books.Body,
+            mirror = new { enabled = mirror.Enabled, transactions = total, copied, inPicture, failed, lastPassAt = mirror.LastPassAt, lastPass = mirror.LastPass, comparedAt = mirror.ComparedAt, comparison = mirror.LastComparison },
+        });
     }
 }
 

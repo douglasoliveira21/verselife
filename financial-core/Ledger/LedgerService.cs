@@ -16,6 +16,8 @@ public sealed class CoreOptions
     public int DefaultHoldMinutes { get; set; } = 15;
     public int MaxHoldMinutes { get; set; } = 7 * 24 * 60;
     public long MaxAmount { get; set; } = 1_000_000_000;
+    /// <summary>Whether copies of the API's movements are accepted (phase 7a, the API still owns the money). Turned off once the money moves to the Core for good.</summary>
+    public bool AcceptMirror { get; set; } = true;
 }
 
 /// <summary>What a call answered: the status and the body (the same one again when the same idempotency key comes back).</summary>
@@ -117,6 +119,40 @@ public sealed class LedgerService(FinancialDb db, CoreOptions options, TimeProvi
             db.Burns.Add(new Burn { Id = Guid.NewGuid(), TransactionId = tx.Id, AccountId = accounts[r.Account].Id, Amount = r.Amount, Reason = r.Reason, ActorUserId = r.ActorUserId, ApprovedByUserId = r.ApprovedByUserId, CreatedAt = now });
             return new { transactionId = tx.Id, balance = accounts[r.Account].Balance };
         }, ct);
+
+    /// <summary>
+    /// Writes a movement the API already made in its own ledger, as it is: same accounts, same debits and credits (phase 7a, the API still owns the money).
+    /// The API's rules (balance, block, limits) were already applied there; here only what the books themselves need is checked: every line one-sided and positive,
+    /// debits equal to credits, real accounts, and no account but issuance and opening going below zero. A copy that breaks one of them is refused and
+    /// the API stops copying until it is understood, so a difference between the two books shows instead of being carried on.
+    /// </summary>
+    public Task<CoreAnswer> MirrorAsync(string source, MirrorRequest r, string remote, CancellationToken ct) =>
+        RunAsync(source, "mirror", r.IdempotencyKey, r, r.Entries?.Sum(e => e.Debit) ?? 0, null, remote, async now =>
+        {
+            if (!options.AcceptMirror) throw new CoreRefusal(409, "mirror_closed");
+            Kind(r.Kind); if (r.Entries is null || r.Entries.Count is < 2 or > 64) throw Bad("invalid_entries");
+            foreach (var e in r.Entries)
+            {
+                Mirrored(e.Account);
+                if (e.Debit < 0 || e.Credit < 0 || (e.Debit > 0) == (e.Credit > 0)) throw Bad("invalid_entries"); Positive(e.Debit + e.Credit);
+            }
+            var debits = Checked(r.Entries.Sum(e => e.Debit)); if (debits != r.Entries.Sum(e => e.Credit)) throw Bad("unbalanced");
+            var accounts = await LockAsync(r.Entries.Select(e => e.Account), now, ct);
+            var tx = NewTransaction(source, r.IdempotencyKey, r.Kind, debits, null, "mirror", JsonSerializer.Serialize(new { externalId = r.ExternalId, occurredAt = r.OccurredAt }), now);
+            foreach (var (account, net) in r.Entries.GroupBy(e => e.Account).Select(g => (accounts[g.Key], g.Sum(e => e.Credit) - g.Sum(e => e.Debit))))
+            {
+                if (account.Balance + net < 0 && !AccountTypes.MayGoNegative(account.Type)) throw new CoreRefusal(409, "insufficient_funds");
+                account.Balance = account.Balance + net; account.UpdatedAt = now;
+            }
+            foreach (var e in r.Entries)
+                db.Entries.Add(new LedgerEntry { Id = Guid.NewGuid(), TransactionId = tx.Id, AccountId = accounts[e.Account].Id, Debit = e.Debit, Credit = e.Credit, CreatedAt = now });
+            return new { transactionId = tx.Id, amount = debits };
+        }, ct);
+
+    /// <summary>Every account with its balance, in pages ordered by id (for the comparison with the API's books).</summary>
+    public async Task<List<AccountBalance>> AccountsAsync(Guid? after, int take, CancellationToken ct) =>
+        await db.Accounts.AsNoTracking().Where(a => after == null || a.Id.CompareTo(after.Value) > 0).OrderBy(a => a.Id).Take(Math.Clamp(take, 1, 1000))
+            .Select(a => new AccountBalance(a.Id, a.Type, a.OwnerId, a.Balance)).ToListAsync(ct);
 
     /// <summary>Blocks or unblocks a wallet (a blocked wallet cannot send, hold or pay), with the reason kept in the history.</summary>
     public async Task<BalanceView> BlockAsync(string source, Guid user, BlockRequest r, string remote, CancellationToken ct)
@@ -333,6 +369,13 @@ public sealed class LedgerService(FinancialDb db, CoreOptions options, TimeProvi
     private long Checked(long amount) => amount < 0 || amount > options.MaxAmount * 8 ? throw Bad("invalid_amount") : amount;
     private static void Kind(string kind) { if (string.IsNullOrWhiteSpace(kind) || kind.Length > 40 || !kind.All(c => char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c) || c == '_')) throw Bad("invalid_kind"); }
     private static void Text(string? text, int max, string code) { if (string.IsNullOrWhiteSpace(text) || text.Length > max) throw Bad(code); }
+    /// <summary>What a copied movement may touch: any account but the holds' (those move only by a hold, a capture or a release of the Core itself).</summary>
+    private static void Mirrored(AccountRef account)
+    {
+        if (account is null || !AccountTypes.All.Contains(account.Type) || account.Type == AccountTypes.Hold) throw Bad("invalid_account");
+        if (AccountTypes.IsPlatform(account.Type) != (account.Owner == Guid.Empty)) throw Bad("invalid_account");
+    }
+
     private static void Movable(AccountRef account)
     {
         if (account is null || !AccountTypes.Movable.Contains(account.Type)) throw Bad("invalid_account");

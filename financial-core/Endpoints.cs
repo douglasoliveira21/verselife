@@ -35,6 +35,8 @@ public static class Endpoints
         v1.MapPost("/wallets/{user:guid}/limit", async (Guid user, LimitRequest r, HttpContext c, LedgerService l, CancellationToken ct) =>
         { try { return Results.Ok(await l.LimitAsync(Caller(c), user, r, Remote(c), ct)); } catch (CoreRefusal e) { return Refused(e); } });
 
+        v1.MapPost("/mirror", async (MirrorRequest r, HttpContext c, LedgerService l, CancellationToken ct) => Answer(await l.MirrorAsync(Caller(c), r, Remote(c), ct)));
+        v1.MapGet("/accounts", async (Guid? after, int? take, LedgerService l, CancellationToken ct) => Results.Ok(await l.AccountsAsync(after, take ?? 500, ct)));
         v1.MapGet("/reconciliation", async (LedgerService l, CancellationToken ct) => Results.Ok(await l.ReconcileAsync(ct)));
         v1.MapGet("/whoami", (HttpContext c) => Results.Ok(new { caller = Caller(c) }));
     }
