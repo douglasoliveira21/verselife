@@ -184,11 +184,57 @@ namespace LifeVerse.Unity.UI
 
         // ---- Ações (somebody else's profile) ----
 
+        /// <summary>
+        /// VerseCoin straight from the profile, to somebody who may not be in the game at all: the coins go to their wallet and they are told when they come back.
+        /// The server decides (balance, block, limits); the window asks to confirm (amount and name) and every confirmed press carries a key of its own.
+        /// </summary>
+        private void SendCoins(string name)
+        {
+            Title("Enviar VerseCoin"); Line("Vai direto para a carteira de " + name + ", mesmo que a pessoa esteja fora do jogo. Não dá para desfazer.", "lv-small", "lv-muted");
+            var balanceText = UiKit.Text("Seu saldo: …", "lv-small"); Buttons(balanceText); long balance = -1;
+            Get("/api/v1/economy/wallet", wallet =>
+            {
+                balance = I(wallet, "availableCoins");
+                balanceText.text = Flag(wallet, "isBlocked") ? "Sua carteira está bloqueada: não dá para enviar." : "Seu saldo: " + balance.ToString("N0", Pt) + " VerseCoin";
+            });
+            var amount = Field("Quantidade de VerseCoin", "", 12); var note = Field("Mensagem (opcional)", "", 200);
+            Buttons(Sure("Enviar VerseCoin", () => "Enviar " + amount.value.Trim() + " VerseCoin para " + name + "? Não dá para desfazer.", () =>
+            {
+                var problem = CoinsProblem(amount.value, balance, out var coins); if (problem != null) { Say(problem, true); return; }
+                var message = note.value.Trim();
+                Send("POST", "/api/v1/economy/transfer", new { recipientUserId = _user, amountCoins = coins, idempotencyKey = Guid.NewGuid().ToString("N"), message = message.Length > 0 ? message : null },
+                    "Enviado: " + coins.ToString("N0", Pt) + " VerseCoin para " + name + ".", () => Show("acoes"), TransferRefusal);
+            }, "lv-btn-primary"));
+        }
+
+        /// <summary>What is wrong with the amount typed, before anything is sent (null when it may be sent). A balance below zero means it is not known yet: the server checks it anyway.</summary>
+        public static string CoinsProblem(string typed, long balance, out long coins)
+        {
+            coins = 0; var text = (typed ?? "").Trim().Replace(".", "").Replace(" ", "");
+            if (!long.TryParse(text, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out coins) || coins <= 0) return "Digite uma quantidade inteira de VerseCoin, maior que zero.";
+            if (balance >= 0 && coins > balance) return "Saldo insuficiente: você tem " + balance.ToString("N0", Pt) + " VerseCoin.";
+            return null;
+        }
+
+        /// <summary>The server's refusals of a transfer, in words (null for the general ones).</summary>
+        public static string TransferRefusal(int status, string body)
+        {
+            if (status == 404) return "Esta pessoa não existe mais na plataforma.";
+            if (status == 503 && body.Contains("core_unavailable")) return "O sistema financeiro está fora do ar agora. Nada foi enviado; tente de novo em alguns minutos.";
+            if (status != 409) return null;
+            if (body.Contains("transfer_rejected")) return "Não foi possível enviar: saldo insuficiente ou uma das carteiras está bloqueada.";
+            if (body.Contains("limit_exceeded")) return "Passa do limite de envio (por vez ou por dia).";
+            if (body.Contains("try_again")) return "A sua carteira mudou agora há pouco. Nada foi enviado; tente de novo.";
+            if (body.Contains("core_refused")) return "O sistema financeiro recusou o envio. Nada foi enviado.";
+            return null;
+        }
+
         private void Actions_()
         {
             if (IsSelf) { Line("Estas são as ações que os outros têm no seu perfil.", "lv-small", "lv-muted"); return; }
             var name = S(_profile, "displayName");
             Buttons(Btn("Mandar mensagem", () => Message(name), "lv-btn-primary"), Btn("Amizade, teleporte, bloquear…", () => new PersonActionsWindow(_c, _user, name).Open()));
+            SendCoins(name);
             Title("Enviar um presente"); Line("Escolha um item do seu inventário: a pessoa recebe a oferta e aceita ou recusa.", "lv-small", "lv-muted");
             Get("/api/v1/inventory/items?view=all&page=1&pageSize=100", root =>
             {

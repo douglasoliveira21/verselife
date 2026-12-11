@@ -70,6 +70,39 @@ Começada em 10/12/2026. Cada caminho tem a **sua própria chave**, `FinancialCo
 
 Nenhuma função do painel muda: a tela, o segundo fator, a aprovação, os limites e a auditoria continuam iguais.
 
+## No jogo: enviar VerseCoin pelo perfil (11/12/2026)
+
+**O que é:** no perfil de outra pessoa, a seção **Ações** ganhou **"Enviar VerseCoin"**.
+- Funciona **mesmo com a pessoa fora do jogo**: as moedas caem na carteira dela, e ela vê o aviso "Pagamento recebido" quando voltar.
+- Antes não dava: o "Pagar…" só existia no avatar, e a Carteira pedia o identificador da pessoa.
+
+**Como funciona na tela:**
+- mostra o seu saldo;
+- pede a quantidade e uma mensagem opcional;
+- pede confirmação com o valor e o nome da pessoa;
+- usa a mesma transferência do servidor (`POST /api/v1/economy/transfer`). Com a chave do caminho 1 ligada, ela passa pelo Core.
+
+**As recusas do servidor viram frases:**
+
+| Recusa | O que aparece |
+|---|---|
+| Saldo insuficiente ou carteira bloqueada | "saldo insuficiente ou uma das carteiras está bloqueada" |
+| Limite por vez ou por dia | "passa do limite de envio" |
+| Carteira mudou ao mesmo tempo | "tente de novo" |
+| Core fora do ar | "o sistema financeiro está fora do ar agora" |
+
+**O que muda e o que falta:**
+- Só o jogo mudou: a API e a ilha continuam como estão.
+- Para os jogadores verem, falta gerar e publicar uma versão nova do jogo.
+
+**Código:** `ProfileHubWindow.SendCoins` (seção Ações).
+
+**Testes:**
+- Os testes EditMode estão em `ProfileCoinsTests`: a quantidade digitada (inclusive "1.000", zero, negativo, texto e acima do saldo) e as frases das recusas.
+- Rodados no Unity 6000.6.9f1 em 11/12/2026, a suíte EditMode inteira passou: 525 de 527 testes, nenhuma falha. Os 2 restantes não rodam neste modo.
+
+**Não testado:** a janela aberta na mão e uma transferência real pelo perfil. Para isso, falta a versão nova do jogo.
+
 ## Também nesta rodada: a cópia não para mais numa recusa
 
 **O problema:** a cópia da 7a segue a ordem em que as transações **começaram**, mas duas transações podem **terminar** na ordem contrária, quando uma esperou a trava da outra. Com isso, um débito podia chegar ao Core antes do crédito de que precisava. Na versão anterior, a cópia parava nesse débito para sempre, e o crédito nunca era copiado.
