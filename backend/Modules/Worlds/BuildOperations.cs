@@ -20,7 +20,7 @@ public static partial class BuildOperations
 {
     private static IResult Refuse(int status, string code, string? message = null) => Results.Json(new { code, error = message ?? code }, statusCode: status);
 
-    public static async Task<IResult> ApplyAsync(Guid instanceId, ServerBuildOperationRequest request, LifeVerseDbContext db, AssetStorageService storage, TimeProvider clock, CancellationToken ct)
+    public static async Task<IResult> ApplyAsync(Guid instanceId, ServerBuildOperationRequest request, LifeVerseDbContext db, AssetStorageService storage, TimeProvider clock, CancellationToken ct, IServiceProvider? services = null)
     {
         var server = await db.ServerInstances.AsNoTracking().SingleOrDefaultAsync(x => x.Id == instanceId && x.StoppedAt == null, ct); if (server is null) return Results.NotFound();
         var island = await db.Islands.SingleOrDefaultAsync(x => x.Id == server.IslandId && x.DeletedAt == null, ct); if (island is null) return Results.NotFound();
@@ -40,7 +40,7 @@ public static partial class BuildOperations
             case "structure": return await Exclusive(db, island.Id, ct, () => StructureAsync(request, island, actor, isAdmin, parcels, db, now, ct));
             case "protect": return await ProtectAsync(request, island, actor, isAdmin, parcels, db, now, ct);
             case "properties": return await PropertiesAsync(request, island, actor, isAdmin, db, now, ct);
-            case "buy": return await Exclusive(db, island.Id, ct, () => BuyAsync(request, island, actor, db, storage, now, ct));
+            case "buy": return await Exclusive(db, island.Id, ct, () => BuyAsync(request, island, actor, db, storage, now, ct, services, clock));
             case "rez": return await Exclusive(db, island.Id, ct, () => RezAsync(request, island, actor, isAdmin, hasBuild, parcels, db, storage, now, ct));
             case "take": return await Exclusive(db, island.Id, ct, () => TakeAsync(request, island, actor, isAdmin, parcels, db, storage, now, ct));
             case "take_copy": return await Exclusive(db, island.Id, ct, () => TakeCopyAsync(request, island, actor, db, storage, now, ct));

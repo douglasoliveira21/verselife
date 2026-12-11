@@ -101,3 +101,28 @@ As transferências voltam a ser só da API, e a cópia da 7a continua levando tu
 3. Me avise "paguei o script, conferir". No log deve aparecer `event=financial_core_moved path=Scripts kind=script_payment`.
 
 **Para voltar ao caminho antigo:** apague a linha `FinancialCore__Paths__Scripts=core`, clique em **Save** e depois em **Deploy**.
+
+---
+
+# Compras pelo Core (caminhos 2 e 3)
+
+**O que muda:** a compra no mercado e a compra de um objeto à venda no mundo passam a ser movidas pelo Financial Core: o comprador paga o vendedor (ou o cofre do grupo) e a taxa da plataforma. Para o jogador nada muda.
+
+**Antes de começar:** faça o deploy desta versão só na **app**. O Core e a ilha não mudaram.
+
+## Passo A: ligar
+
+1. No serviço **app**, em **Environment**, acrescente no fim:
+   ```
+   FinancialCore__Paths__Market=core
+   ```
+2. Clique em **Save** e depois em **Deploy**.
+
+## Passo B: testar
+
+1. Com uma conta sua, compre no mercado um produto barato de outra conta sua.
+2. Confira os dois saldos e se o item chegou ao inventário.
+3. Se quiser, compre também um objeto à venda no mundo.
+4. Me avise "comprei, conferir". No log deve aparecer `event=financial_core_moved path=Market kind=marketplace_purchase` (ou `object_purchase`).
+
+**Para voltar ao caminho antigo:** apague a linha `FinancialCore__Paths__Market=core`, clique em **Save** e depois em **Deploy**.

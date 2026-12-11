@@ -80,7 +80,7 @@ public static class PlatformEndpoints
     private static async Task<IResult> ApplyServerBuildOperationAsync(Guid instanceId, ServerBuildOperationRequest request, HttpContext context, IConfiguration config, LifeVerseDbContext db, AssetStorageService storage, TimeProvider clock, CancellationToken ct)
     {
         if (!HasValidServiceKey(context, config)) return Results.Unauthorized();
-        return await BuildOperations.ApplyAsync(instanceId, request, db, storage, clock, ct);
+        return await BuildOperations.ApplyAsync(instanceId, request, db, storage, clock, ct, context.RequestServices);
     }
 
     private static async Task<IResult> GetServerSnapshotAsync(Guid instanceId, HttpContext context, IConfiguration config, LifeVerseDbContext db, CancellationToken ct)

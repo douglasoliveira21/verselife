@@ -9,7 +9,10 @@ namespace LifeVerse.Api.Modules.Economy;
 /// </summary>
 public static class FinancialCorePaths
 {
-    public const string Transfer = "Transfer", Adjust = "Adjust", Scripts = "Scripts";
+    public const string Transfer = "Transfer", Adjust = "Adjust", Scripts = "Scripts", Market = "Market";
+
+    /// <summary>The platform's fee account of the API (treasury) as the Core knows it: the escrow account named after it, the same one the copy of phase 7a uses.</summary>
+    public static FinancialCoreClient.Account Fees => new("escrow", FinancialCoreMirror.NameGuid("api:treasury"));
 
     public static bool UsesCore(IConfiguration configuration, FinancialCoreClient? core, string path) =>
         core is { Configured: true } && configuration.GetValue("FinancialCore:Mirror:Enabled", false)
@@ -48,6 +51,38 @@ public static class FinancialCorePaths
         var answer = await CallAsync(services, core, clock, () => core.TransferAsync(key, payer, legs, kind, actor, memo, ct), ct);
         Log(services, path, kind, amount, answer);
         return answer.Ok ? new(TransactionOf(answer), null) : new(null, answer.Error ?? $"status_{answer.Status}");
+    }
+
+    /// <summary>
+    /// A purchase in the Core (phase 7b, paths 2 and 3): from the buyer to the seller (a person, or a group's chest) and the platform's fee, in one movement.
+    /// Legs of zero are left out; nothing at all to move (a free product) is not sent.
+    /// The memo carries the id of this attempt's API transaction: the Core answers the same key with the same movement only for the same attempt, so a purchase
+    /// whose coins were given back (undone) can never be "replayed" into a free item, and one whose answer was lost is refused (idempotency_conflict) instead of charged twice.
+    /// </summary>
+    public static async Task<CoreMove> PurchaseAsync(IServiceProvider services, FinancialCoreClient core, TimeProvider clock, string key, Guid apiTransaction, Guid buyer, FinancialCoreClient.Account seller, long net, long fee, string kind, CancellationToken ct)
+    {
+        var legs = new List<FinancialCoreClient.Leg>(); if (net > 0) legs.Add(new(seller, net)); if (fee > 0) legs.Add(new(Fees, fee));
+        if (legs.Count == 0) return new(null, null);
+        FinancialCoreClient.Account payer = new("user", buyer);
+        var answer = await CallAsync(services, core, clock, () => core.TransferAsync(key, payer, legs, kind, buyer, "api:" + apiTransaction.ToString("N"), ct), ct);
+        Log(services, Market, kind, net + fee, answer);
+        return answer.Ok ? new(TransactionOf(answer), null) : new(null, answer.Error ?? $"status_{answer.Status}");
+    }
+
+    /// <summary>
+    /// The API could not write a purchase the Core had already made (somebody else bought the last unit a moment before, the database said no): each leg goes back
+    /// to the buyer in the Core, with keys of its own, so the books stay equal. A failure here is written as an error: the two books differ until someone looks.
+    /// </summary>
+    public static async Task UndoPurchaseAsync(IServiceProvider services, FinancialCoreClient core, string key, Guid buyer, FinancialCoreClient.Account seller, long net, long fee, string kind)
+    {
+        var logger = services.GetService<ILoggerFactory>()?.CreateLogger(typeof(FinancialCorePaths).FullName!);
+        foreach (var (from, amount, leg) in new[] { (seller, net, "seller"), (Fees, fee, "fee") })
+        {
+            if (amount <= 0) continue;
+            var answer = await core.TransferAsync($"undo:{key}:{leg}", from, [new(new("user", buyer), amount)], kind + "_undo", buyer, "undo", CancellationToken.None);
+            if (answer.Ok) logger?.LogWarning("event=financial_core_undone path={Path} kind={Kind} leg={Leg} amount={Amount} core_transaction={CoreTransaction}", Market, kind, leg, amount, TransactionOf(answer));
+            else logger?.LogError("event=financial_core_undo_failed path={Path} kind={Kind} leg={Leg} amount={Amount} error={Error}", Market, kind, leg, amount, answer.Error ?? $"status_{answer.Status}");
+        }
     }
 
     /// <summary>A script's payment or payout the Core turned down, as the island already understands it (the script hears only "rejected" and the reason).</summary>

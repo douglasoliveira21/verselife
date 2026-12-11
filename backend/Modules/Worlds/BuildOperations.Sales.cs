@@ -18,8 +18,11 @@ namespace LifeVerse.Api.Modules.Worlds;
 /// </summary>
 public static partial class BuildOperations
 {
-    private static async Task<IResult> BuyAsync(ServerBuildOperationRequest request, Island island, Guid buyer, LifeVerseDbContext db, AssetStorageService storage, DateTimeOffset now, CancellationToken ct)
+    private static async Task<IResult> BuyAsync(ServerBuildOperationRequest request, Island island, Guid buyer, LifeVerseDbContext db, AssetStorageService storage, DateTimeOffset now, CancellationToken ct, IServiceProvider? services = null, TimeProvider? clock = null)
     {
+        // phase 7b, path 3: with FinancialCore:Paths:Market = core the Core moves the coins (buyer to seller and the fee) and decides; the API delivers and writes as before
+        var core = services?.GetService<FinancialCoreClient>(); var configuration = services?.GetService<IConfiguration>();
+        var native = configuration is not null && FinancialCorePaths.UsesCore(configuration, core, FinancialCorePaths.Market);
         if (request.ObjectId is not { } objectId || request.Properties is not { ValueKind: JsonValueKind.Object } p) return Refuse(400, "invalid_operation");
         var key = p.TryGetProperty("idempotencyKey", out var k) && k.ValueKind == JsonValueKind.String ? k.GetString() ?? string.Empty : string.Empty;
         long? expected = p.TryGetProperty("expectedPrice", out var e) && e.ValueKind == JsonValueKind.Number && e.TryGetInt64(out var n) ? n : null;
@@ -37,6 +40,7 @@ public static partial class BuildOperations
         if (expected != price) return Results.Json(new { code = "price_changed", error = "price_changed", price, saleType = type }, statusCode: 409);
 
         var seller = item.OwnerUserId;
+        if (native && db.Database.IsRelational()) await EconomyEndpoints.LockWalletsAsync(db, [buyer, seller], ct);
         var parts = item.GroupId is { } linkset ? await db.BuildObjects.Where(x => x.IslandId == island.Id && x.GroupId == linkset && x.OwnerUserId == seller && x.DeletedAt == null).ToListAsync(ct) : [item];
         if (!parts.Contains(item)) parts.Add(item);
         if (type == "copy" && parts.Any(o => !ItemRights.IsCopyable(o.OwnerRights))) return Refuse(409, "no_copy");
@@ -47,6 +51,17 @@ public static partial class BuildOperations
         if (buyerWallet.AvailableCoins < price) return Refuse(409, "insufficient_balance");
         if (await db.UserBlocks.AnyAsync(b => (b.UserId == buyer && b.BlockedUserId == seller) || (b.UserId == seller && b.BlockedUserId == buyer), ct)) return Refuse(403, "blocked");
 
+        // with the Core, the coins move before anything is delivered (a copy is stored as it is made): if the Core says no, nothing was delivered; if what follows fails, the Core gives the coins back
+        var fee = EconomyFees.Of(price, EconomyFees.ObjectSaleBps); var coreKey = "objbuy:" + key; var moved = false; Guid? coreTransaction = null; var transactionId = Guid.NewGuid();
+        if (native && price > 0)
+        {
+            if (type != "original" && type != "copy" && !ContentEntries(item.ContentJson).Any()) return Refuse(409, "nothing_to_sell");
+            var paid = await FinancialCorePaths.PurchaseAsync(services!, core!, clock ?? TimeProvider.System, coreKey, transactionId, buyer, new("user", seller), price - fee, fee, "object_purchase", ct);
+            if (paid.Error is { } refused) return ObjectRefusal(refused);
+            moved = true; coreTransaction = paid.Transaction;
+        }
+        try
+        {
         var changed = new List<BuildObject>(); var delivered = new List<string>();
         var arrives = new ItemPermissions(item.OwnerRights, ItemRights.None, item.NextOwnerRights).ForNextOwner();
         switch (type)
@@ -79,13 +94,12 @@ public static partial class BuildOperations
                     var made = new InventoryItem { Id = Guid.NewGuid(), OwnerUserId = buyer, AssetId = entry.Asset, DisplayName = entry.Name, OwnerRights = arrives.Owner, GroupRights = ItemRights.None, NextOwnerRights = arrives.NextOwner, CreatedAt = now, UpdatedAt = now, Origin = "purchase" };
                     db.InventoryItems.Add(made); ItemRightsService.RecordOwner(db, made, buyer, seller, "purchase", now); delivered.Add(entry.Name);
                 }
-                if (delivered.Count == 0) return Refuse(409, "nothing_to_sell");
+                if (delivered.Count == 0) { if (moved) await FinancialCorePaths.UndoPurchaseAsync(services!, core!, coreKey, buyer, new("user", seller), price - fee, fee, "object_purchase"); db.ChangeTracker.Clear(); return Refuse(409, "nothing_to_sell"); }
                 break;
             }
         }
 
-        var fee = EconomyFees.Of(price, EconomyFees.ObjectSaleBps);
-        var transaction = new LedgerTransaction { Id = Guid.NewGuid(), IdempotencyKey = key, Type = "object_purchase", Status = "completed", Amount = price, InitiatorUserId = buyer, CounterpartyUserId = seller, MetadataJson = JsonSerializer.Serialize(new { objectId, saleType = type, seller }), CreatedAt = now, CompletedAt = now };
+        var transaction = new LedgerTransaction { Id = transactionId, IdempotencyKey = key, Type = "object_purchase", Status = "completed", Amount = price, InitiatorUserId = buyer, CounterpartyUserId = seller, MetadataJson = JsonSerializer.Serialize(new { objectId, saleType = type, seller }), CreatedAt = now, CompletedAt = now };
         db.LedgerTransactions.Add(transaction);
         buyerWallet.AvailableCoins -= price; buyerWallet.UpdatedAt = now; sellerWallet.AvailableCoins += price - fee; sellerWallet.UpdatedAt = now;
         var buyerAccount = await EconomyEndpoints.EnsureAccount(db, buyer, "user"); var sellerAccount = await EconomyEndpoints.EnsureAccount(db, seller, "user"); var treasury = await EconomyEndpoints.EnsureAccount(db, null, "treasury");
@@ -93,10 +107,31 @@ public static partial class BuildOperations
             new LedgerEntry { Id = Guid.NewGuid(), TransactionId = transaction.Id, AccountId = buyerAccount.Id, Debit = price, Credit = 0, CreatedAt = now },
             new LedgerEntry { Id = Guid.NewGuid(), TransactionId = transaction.Id, AccountId = sellerAccount.Id, Debit = 0, Credit = price - fee, CreatedAt = now },
             new LedgerEntry { Id = Guid.NewGuid(), TransactionId = transaction.Id, AccountId = treasury.Id, Debit = 0, Credit = fee, CreatedAt = now });
+        if (moved) db.CoreMirror.Add(new CoreMirrorRecord { TransactionId = transaction.Id, Status = FinancialCoreMirror.Native, CoreTransactionId = coreTransaction, Attempts = 1, UpdatedAt = now });
         try { await db.SaveChangesAsync(ct); }
-        catch (Exception exception) when (RaceFailures.IsRace(exception)) { db.ChangeTracker.Clear(); return Refuse(409, "stale"); } // somebody bought it first, or the same coins were spent: nothing was charged
+        catch (Exception exception) when (RaceFailures.IsRace(exception))
+        {
+            db.ChangeTracker.Clear(); if (moved) await FinancialCorePaths.UndoPurchaseAsync(services!, core!, coreKey, buyer, new("user", seller), price - fee, fee, "object_purchase");
+            return Refuse(409, "stale"); // somebody bought it first, or the same coins were spent: nothing was charged
+        }
         return Results.Ok(new { operation = "bought", objectId, saleType = type, price, buyerUserId = buyer, sellerUserId = seller, delivered, objects = changed.Select(BuildEndpoints.ToResponse).ToArray() });
+        }
+        catch (Exception) when (moved && !ct.IsCancellationRequested)
+        {
+            // anything else that failed after the Core took the coins (storing the copy, the database): the coins go back, and the error still reaches the caller
+            await FinancialCorePaths.UndoPurchaseAsync(services!, core!, coreKey, buyer, new("user", seller), price - fee, fee, "object_purchase"); throw;
+        }
     }
+
+    /// <summary>A purchase in the world the Core turned down, with the codes the game already knows.</summary>
+    private static IResult ObjectRefusal(string error) => error switch
+    {
+        "insufficient_funds" => Refuse(409, "insufficient_balance"),
+        "wallet_blocked" => Refuse(403, "wallet_blocked"),
+        "try_again" or "idempotency_conflict" => Refuse(409, "stale"),
+        "unreachable" or "not_configured" => Refuse(503, "core_unavailable"),
+        _ => Refuse(409, "core_refused"),
+    };
 
     private static IEnumerable<(Guid Asset, string Name)> ContentEntries(string contentJson)
     {

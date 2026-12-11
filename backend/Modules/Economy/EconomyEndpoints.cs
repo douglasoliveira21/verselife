@@ -136,6 +136,9 @@ public static class EconomyEndpoints
     {
         if (!User(context, out var me)) return Results.Unauthorized();
         if (request.IdempotencyKey.Length is < 8 or > 128) return Results.BadRequest();
+        // phase 7b, path 2: with FinancialCore:Paths:Market = core the Core moves the coins (buyer to seller or group chest, and the fee) and decides; the API delivers and writes as before
+        var core = context.RequestServices?.GetService<FinancialCoreClient>(); var configuration = context.RequestServices?.GetService<IConfiguration>();
+        var native = configuration is not null && FinancialCorePaths.UsesCore(configuration, core, FinancialCorePaths.Market);
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         var existing = await db.MarketplaceOrders.SingleOrDefaultAsync(x => x.IdempotencyKey == request.IdempotencyKey, ct);
         if (existing is not null) return existing.BuyerUserId == me ? Results.Ok(existing) : Results.Conflict(new { error = "key_reused" });
@@ -148,12 +151,15 @@ public static class EconomyEndpoints
             if (recipient == product.SellerUserId || !await db.Users.AnyAsync(u => u.Id == recipient && u.DeletedAt == null && u.Status == "active", ct) || await db.UserBlocks.AnyAsync(b => (b.UserId == me && b.BlockedUserId == recipient) || (b.UserId == recipient && b.BlockedUserId == me), ct)) return Results.NotFound(new { error = "recipient_not_found" });
         }
         if (product.PriceCoins == 0 && product.SourceItemId is null && await db.MarketplaceOrders.AnyAsync(o => o.ProductId == id && o.Status == "completed" && (o.RecipientUserId ?? o.BuyerUserId) == recipient, ct)) return Results.Conflict(new { error = "already_owned" }); // a free product is taken once by each person
+        if (native && db.Database.IsRelational()) await LockWalletsAsync(db, product.GroupId is null ? [me, product.SellerUserId] : [me], ct);
         var buyer = await EnsureWallet(db, me, ct); var seller = product.GroupId is null ? await EnsureWallet(db, product.SellerUserId, ct) : null;
         if (buyer.IsBlocked || seller?.IsBlocked == true) return Results.Forbid();
         if (buyer.AvailableCoins < product.PriceCoins) return Results.Conflict(new { error = "insufficient_balance" });
         var now = clock.GetUtcNow();
         var delivery = await ProductRights.DeliverAsync(db, product, me, recipient, now, ct); if (delivery.Error is not null) return Results.Conflict(new { error = delivery.Error }); // checked before any coin moves
         var item = delivery.Item!;
+        var marketFee = EconomyFees.Of(product.PriceCoins, EconomyFees.MarketplaceBps); FinancialCoreClient.Account paidTo = product.GroupId is { } byGroup ? new("group", byGroup) : new("user", product.SellerUserId);
+        var coreKey = "market:" + request.IdempotencyKey; var moved = false;
         try
         {
         var transaction = new LedgerTransaction { Id = Guid.NewGuid(), IdempotencyKey = request.IdempotencyKey, Type = "marketplace_purchase", Status = "completed", Amount = product.PriceCoins, CounterpartyUserId = product.GroupId is null ? product.SellerUserId : null, InitiatorUserId = me, MetadataJson = JsonSerializer.Serialize(new { productId = id }), CreatedAt = now, CompletedAt = now };
@@ -166,10 +172,36 @@ public static class EconomyEndpoints
         var order = new MarketplaceOrder { Id = Guid.NewGuid(), ProductId = product.Id, BuyerUserId = me, SellerUserId = product.SellerUserId, PriceCoins = product.PriceCoins, Status = "completed", IdempotencyKey = request.IdempotencyKey, TransactionId = transaction.Id, InventoryItemId = item.Id, RecipientUserId = recipient == me ? null : recipient, CreatedAt = now, CompletedAt = now };
         db.MarketplaceOrders.Add(order); if (product.GroupId is { } soldFor) await Groups.GroupService.CreditSaleAsync(db, soldFor, product.PriceCoins - fee, order.Id, me, product.Name, transaction.Id, now, ct);
         Inventory.ItemRightsService.Audit(db, me, "purchase", "ok", item.Id, item.AssetId, product.SellerUserId, recipient, $"product {product.Id} {product.PriceCoins} coins; holds {LifeVerse.Shared.Items.ItemRights.Letters(item.OwnerRights)}, passes on {LifeVerse.Shared.Items.ItemRights.Letters(item.NextOwnerRights)}{(product.SourceItemId is null ? string.Empty : " (resale)")}", now);
-        if (!await EconomyConcurrency.CommitAsync(db, tx, ct)) return Results.Conflict(new { error = EconomyConcurrency.TryAgain }); await EconomyPush.WalletChangedAsync(context.RequestServices, db, ct, buyer.UserId, product.SellerUserId); return Results.Ok(order);
+        if (native && product.PriceCoins > 0)
+        {
+            var paid = await FinancialCorePaths.PurchaseAsync(context.RequestServices!, core!, clock, coreKey, transaction.Id, me, paidTo, product.PriceCoins - marketFee, marketFee, "marketplace_purchase", ct);
+            if (paid.Error is { } refused) { await tx.RollbackAsync(CancellationToken.None); db.ChangeTracker.Clear(); return MarketRefusal(refused); }
+            moved = true; db.CoreMirror.Add(new CoreMirrorRecord { TransactionId = transaction.Id, Status = FinancialCoreMirror.Native, CoreTransactionId = paid.Transaction, Attempts = 1, UpdatedAt = now });
         }
-        catch (Exception exception) when (Inventory.RaceFailures.IsRace(exception)) { db.ChangeTracker.Clear(); return Results.Conflict(new { error = "stale" }); } // somebody else got there first (the last unit, the same coins, the same account): nothing was charged and nothing was delivered
+        if (!await EconomyConcurrency.CommitAsync(db, tx, ct))
+        {
+            if (moved) await FinancialCorePaths.UndoPurchaseAsync(context.RequestServices!, core!, coreKey, me, paidTo, product.PriceCoins - marketFee, marketFee, "marketplace_purchase");
+            return Results.Conflict(new { error = EconomyConcurrency.TryAgain });
+        }
+        await EconomyPush.WalletChangedAsync(context.RequestServices, db, ct, buyer.UserId, product.SellerUserId); return Results.Ok(order);
+        }
+        catch (Exception exception) when (Inventory.RaceFailures.IsRace(exception))
+        {
+            db.ChangeTracker.Clear(); if (moved) await FinancialCorePaths.UndoPurchaseAsync(context.RequestServices!, core!, coreKey, me, paidTo, product.PriceCoins - marketFee, marketFee, "marketplace_purchase");
+            return Results.Conflict(new { error = "stale" });
+        } // somebody else got there first (the last unit, the same coins, the same account): nothing was charged and nothing was delivered
     }
+
+    /// <summary>A purchase the Core turned down, as the shop already answers it.</summary>
+    internal static IResult MarketRefusal(string error) => error switch
+    {
+        "insufficient_funds" => Results.Conflict(new { error = "insufficient_balance" }),
+        "wallet_blocked" => Results.Json(new { error = "wallet_blocked" }, statusCode: StatusCodes.Status403Forbidden),
+        "try_again" => Results.Conflict(new { error = EconomyConcurrency.TryAgain }),
+        "idempotency_conflict" => Results.Conflict(new { error = "stale" }), // this key was already used for another attempt
+        "unreachable" or "not_configured" => Results.Json(new { error = "core_unavailable" }, statusCode: StatusCodes.Status503ServiceUnavailable),
+        _ => Results.Conflict(new { error = "core_refused", code = error }),
+    };
 
     internal static async Task<Wallet> EnsureWallet(LifeVerseDbContext db, Guid userId, CancellationToken ct) { var wallet = await db.Wallets.SingleOrDefaultAsync(x => x.UserId == userId, ct); if (wallet is not null) return wallet; wallet = new Wallet { Id = Guid.NewGuid(), UserId = userId, AvailableCoins = 0, CreatedAt = DateTimeOffset.UtcNow, UpdatedAt = DateTimeOffset.UtcNow }; db.Wallets.Add(wallet); await db.SaveChangesAsync(ct); return wallet; }
     // Two first-ever purchases may both create the (user-less) platform account; the oldest one is the one used, so a duplicate never breaks later purchases.

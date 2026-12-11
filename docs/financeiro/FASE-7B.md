@@ -16,8 +16,8 @@ Começada em 10/12/2026. Cada caminho tem a **sua própria chave**, `FinancialCo
 | 1 | Transferência entre jogadores | `FinancialCore__Paths__Transfer=core` | **Ligado em produção** em 11/12/2026, testado ao vivo pelo perfil (0.9.20) |
 | 6 | Ajuste do administrador (crédito e débito, direto ou com aprovação) | `FinancialCore__Paths__Adjust=core` | **Ligado em produção** em 11/12/2026, crédito testado ao vivo pelo painel |
 | 4, 5 | Compra e estorno de VerseCoin | | a fazer, junto com a Fase 8 |
-| 7, 8 | Pagamentos de script (o jogador paga o objeto; o objeto paga alguém) | `FinancialCore__Paths__Scripts=core` | **Pronto e testado** (11/12/2026), desligado até o dono ligar |
-| 2, 3 | Mercado e objeto no mundo | | a fazer (reserva, entrega, confirmação) |
+| 7, 8 | Pagamentos de script (o jogador paga o objeto; o objeto paga alguém) | `FinancialCore__Paths__Scripts=core` | **Ligado em produção** em 11/12/2026; falta o teste ao vivo |
+| 2, 3 | Compra no mercado e compra de objeto no mundo | `FinancialCore__Paths__Market=core` | **Pronto e testado** (11/12/2026), desligado até o dono ligar |
 | 9, 10, 11 | Terreno, ilha, hospedagem | | a fazer (reserva) |
 | 12 | Cofre do grupo | | a fazer |
 
@@ -145,6 +145,60 @@ A ilha já repassa ao script qualquer motivo como texto, então **o servidor da 
 - sem saldo do dono, a recusa é `insufficient_balance`;
 - as duas transações ficam `native` e os livros batem;
 - com o Core fora do ar, a recusa é `core_unavailable` e nada se move.
+
+**Suítes completas desta rodada:** os testes do Financial Core passaram (19 de 19) e os da API também (3076 de 3076).
+
+## As compras pelo Core (caminhos 2 e 3)
+
+Uma chave só liga os dois: `FinancialCore__Paths__Market=core`.
+
+- **Caminho 2, compra no mercado** (`marketplace_purchase`). Inclui o presente para outra pessoa e o que um grupo vende.
+- **Caminho 3, compra de um objeto à venda no mundo** (`object_purchase`): o original, uma cópia ou o conteúdo.
+
+**Como funciona:**
+1. A API tranca as carteiras e confere tudo o que conferia antes:
+   - o produto ou objeto à venda;
+   - o preço que o comprador viu;
+   - que ninguém compre o que é seu;
+   - o presente permitido;
+   - o bloqueio entre as pessoas;
+   - o saldo;
+   - se a entrega é possível.
+2. **O Core move as moedas num só movimento:** do comprador para o vendedor (ou para o cofre do grupo) e a taxa da plataforma para a conta de taxas. É a mesma conta que a cópia da 7a já usa.
+3. A API grava a compra como antes, marca `native` e escreve no log `event=financial_core_moved path=Market kind=marketplace_purchase` (ou `object_purchase`).
+4. Um produto grátis não passa pelo Core, porque não há moeda para mover.
+
+**Se a API não conseguir gravar depois que o Core moveu,** por exemplo porque outra pessoa comprou a última unidade no mesmo instante:
+- o Core devolve as moedas ao comprador com chaves próprias;
+- o log registra `event=financial_core_undone`;
+- se a devolução falhar, o log registra `event=financial_core_undo_failed` como erro, e a comparação passa a mostrar a diferença até alguém olhar.
+
+No mundo, o Core cobra **antes** de entregar (uma cópia é guardada enquanto é feita). Se o Core recusar, nada é entregue.
+
+**A mesma chave nunca vira um item grátis.** Cada tentativa leva ao Core o número da sua transação na API:
+- a mesma tentativa repetida recebe a mesma resposta;
+- outra tentativa com a mesma chave é recusada (`idempotency_conflict`, que o jogo recebe como `stale`).
+
+Assim, uma compra devolvida não pode ser "repetida" de graça, e uma compra cuja resposta se perdeu não é cobrada duas vezes.
+
+**As recusas do Core chegam ao jogo com os códigos que ele já conhece:**
+
+| Recusa do Core | Código que o jogo recebe |
+|---|---|
+| sem saldo | `insufficient_balance` |
+| carteira bloqueada | `wallet_blocked` |
+| `try_again` ou `idempotency_conflict` | `try_again` (mercado) ou `stale` (mundo) |
+| Core fora do ar | `core_unavailable` (HTTP 503) |
+| qualquer outra | `core_refused` |
+
+**Teste** (11/12/2026, no PostgreSQL com o Core de verdade):
+- a compra de 40 no mercado passa pelo Core: o comprador paga 40, o vendedor recebe 40 menos a taxa, e o item chega uma vez só;
+- a mesma chave de novo devolve o mesmo pedido, sem cobrar de novo;
+- a compra de um objeto por 100 no mundo passa pelo Core, e o objeto muda de dono;
+- quem não tem saldo é recusado antes do Core;
+- as duas compras ficam `native` e os livros batem;
+- uma compra feita no Core e devolvida deixa os saldos iguais, e a mesma chave depois é recusada (`idempotency_conflict`);
+- com o Core fora do ar, a compra é recusada (`core_unavailable`) e nada é entregue.
 
 **Suítes completas desta rodada:** os testes do Financial Core passaram (19 de 19) e os da API também (3076 de 3076).
 
