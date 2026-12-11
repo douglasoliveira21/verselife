@@ -10,6 +10,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Npgsql;
 using Xunit;
 
@@ -61,8 +62,8 @@ public sealed class CorePathsTests
                 ["FinancialCore:Mirror:Enabled"] = "true", ["FinancialCore:Paths:Transfer"] = "core", ["FinancialCore:Paths:Adjust"] = "core",
             };
             var configuration = new ConfigurationBuilder().AddInMemoryCollection(settings).Build();
-            var core = new FinancialCoreClient(configuration);
-            var services = new ServiceCollection().AddDbContext<LifeVerseDbContext>(o => o.UseNpgsql(apiConnection)).AddSingleton(core).AddSingleton<IConfiguration>(configuration).BuildServiceProvider();
+            var core = new FinancialCoreClient(configuration); var lines = new Lines();
+            var services = new ServiceCollection().AddDbContext<LifeVerseDbContext>(o => o.UseNpgsql(apiConnection)).AddSingleton(core).AddSingleton<IConfiguration>(configuration).AddLogging(l => l.AddProvider(lines)).BuildServiceProvider();
             LifeVerseDbContext Open() => new(new DbContextOptionsBuilder<LifeVerseDbContext>().UseNpgsql(apiConnection).Options);
             var clock = TimeProvider.System; var now = clock.GetUtcNow();
             await using (var db = Open())
@@ -105,6 +106,7 @@ public sealed class CorePathsTests
                 Assert.Equal(1, await db.PropertyNotices.CountAsync(n => n.UserId == Bia && n.Kind == "payment_received")); // what the API did around it is still done
             }
             await AssertBooksAgree(); // the copy does not send the native one again
+            Assert.Contains(lines.All, l => l.StartsWith("event=financial_core_moved path=Transfer kind=user_transfer amount=300 core_transaction=", StringComparison.Ordinal)); // one line per movement, for a live check
 
             // the same key again: nothing moves anywhere
             Assert.Equal((200, (string?)null), await Send(Ana, Bia, 300, "transfer-0001"));
@@ -114,6 +116,7 @@ public sealed class CorePathsTests
             Assert.Equal((409, "transfer_rejected"), await Send(Ana, Bia, 701, "transfer-0002"));
             // more than the Core allows in one transfer (its limit is 500, the API's is higher): the Core decides, nothing moves on either side
             Assert.Equal((409, "limit_exceeded"), await Send(Ana, Bia, 600, "transfer-0003"));
+            Assert.Contains(lines.All, l => l.StartsWith("event=financial_core_refused path=Transfer kind=user_transfer amount=600 error=", StringComparison.Ordinal));
             Assert.Equal((700L, 700L), await Balance(Ana)); Assert.Equal((300L, 300L), await Balance(Bia));
 
             // ten transfers of 100 at once from 700: exactly seven go through, in both books
@@ -140,6 +143,7 @@ public sealed class CorePathsTests
             }
             Assert.Equal((200, (string?)null), await Adjust(100, "adjust-0001"));
             Assert.Equal((850L, 850L), await Balance(Bia)); Assert.Equal(((Guid?)Caio, (Guid?)null), await LastIssuance());
+            Assert.Contains(lines.All, l => l.StartsWith("event=financial_core_moved path=Adjust kind=issuance amount=100 core_transaction=", StringComparison.Ordinal));
             await using (var db = Open())
             {
                 var adjustment = await db.LedgerTransactions.SingleAsync(t => t.IdempotencyKey == "admin-adjust:adjust-0001");
@@ -149,6 +153,7 @@ public sealed class CorePathsTests
             }
             Assert.Equal((200, (string?)null), await Adjust(100, "adjust-0001")); Assert.Equal((850L, 850L), await Balance(Bia)); // the same key: nothing moves
             Assert.Equal((200, (string?)null), await Adjust(-50, "adjust-0002")); Assert.Equal((800L, 800L), await Balance(Bia));
+            Assert.Contains(lines.All, l => l.StartsWith("event=financial_core_moved path=Adjust kind=burn amount=-50 core_transaction=", StringComparison.Ordinal));
             Assert.Equal((409, "would_be_negative"), await Adjust(-801, "adjust-0003")); Assert.Equal((800L, 800L), await Balance(Bia));
             // a big one waits for a second person; once Davi approves, the Core records who asked and who approved
             var big = new AdjustLimits(100, 100_000);
@@ -171,6 +176,8 @@ public sealed class CorePathsTests
             Assert.Equal((503, "core_unavailable"), await Send(Ana, Bia, 10, "transfer-0006"));
             await using (var db = Open()) Assert.Equal(200, await db.Wallets.Where(w => w.UserId == Ana).Select(w => w.AvailableCoins).SingleAsync());
             Assert.Equal((503, "core_unavailable"), await Adjust(10, "adjust-0005"));
+            Assert.Contains(lines.All, l => l == "event=financial_core_refused path=Adjust kind=issuance amount=10 error=unreachable");
+            Assert.DoesNotContain(lines.All, l => l.Contains(Ana.ToString()) || l.Contains(Bia.ToString()) || l.Contains("ana") || l.Contains("bia")); // no person in the log
             await using (var db = Open()) Assert.Equal(1_150, await db.Wallets.Where(w => w.UserId == Bia).Select(w => w.AvailableCoins).SingleAsync());
         }
         finally
@@ -178,6 +185,18 @@ public sealed class CorePathsTests
             await app.DisposeAsync(); Directory.Delete(dir, true); NpgsqlConnection.ClearAllPools();
             await using var connection = new NpgsqlConnection(admin); await connection.OpenAsync(); await using var command = new NpgsqlCommand($"DROP DATABASE IF EXISTS \"{apiName}\" WITH (FORCE)", connection); await command.ExecuteNonQueryAsync();
         }
+    }
+
+    /// <summary>Keeps the lines of the money paths' log.</summary>
+    private sealed class Lines : Microsoft.Extensions.Logging.ILoggerProvider, Microsoft.Extensions.Logging.ILogger
+    {
+        private readonly System.Collections.Concurrent.ConcurrentQueue<string> _lines = new();
+        public string[] All => [.. _lines];
+        public Microsoft.Extensions.Logging.ILogger CreateLogger(string category) => category.EndsWith(nameof(FinancialCorePaths), StringComparison.Ordinal) ? this : Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance;
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel level) => true;
+        public void Log<TState>(Microsoft.Extensions.Logging.LogLevel level, Microsoft.Extensions.Logging.EventId id, TState state, Exception? exception, Func<TState, Exception?, string> formatter) => _lines.Enqueue(formatter(state, exception));
+        public void Dispose() { }
     }
 
     [Fact]

@@ -26,6 +26,7 @@ public static class FinancialCorePaths
     {
         FinancialCoreClient.Account payer = new("user", from); FinancialCoreClient.Leg[] legs = [new(new("user", to), amount)];
         var answer = await CallAsync(services, core, clock, () => core.TransferAsync(key, payer, legs, kind, from, memo, ct), ct);
+        Log(services, Transfer, kind, amount, answer);
         if (answer.Ok) return new(TransactionOf(answer), null);
         return new(null, answer.Error switch
         {
@@ -47,6 +48,7 @@ public static class FinancialCorePaths
         var answer = await CallAsync(services, core, clock, () => amount > 0
             ? core.IssueAsync(key, account, amount, text, admin, approver, ct)
             : core.BurnAsync(key, account, -amount, text, admin, approver, ct), ct);
+        Log(services, Adjust, amount > 0 ? "issuance" : "burn", amount, answer);
         if (answer.Ok) return new(TransactionOf(answer), null);
         return new(null, answer.Error switch
         {
@@ -63,6 +65,18 @@ public static class FinancialCorePaths
         var answer = await call();
         if (answer.Error == "insufficient_funds" && await CatchUpAsync(services, core, clock, ct)) answer = await call();
         return answer;
+    }
+
+    /// <summary>
+    /// One line per movement the Core made or turned down, so a live test can be confirmed from the log alone:
+    /// event=financial_core_moved path=Transfer kind=user_transfer amount=10 core_transaction=…, or event=financial_core_refused … error=insufficient_funds.
+    /// No names and no person ids: the Core's transaction id leads to everything else for whoever may look.
+    /// </summary>
+    private static void Log(IServiceProvider services, string path, string kind, long amount, FinancialCoreClient.CoreResult answer)
+    {
+        var logger = services.GetService<ILoggerFactory>()?.CreateLogger(typeof(FinancialCorePaths).FullName!); if (logger is null) return;
+        if (answer.Ok) logger.LogInformation("event=financial_core_moved path={Path} kind={Kind} amount={Amount} core_transaction={CoreTransaction}", path, kind, amount, TransactionOf(answer));
+        else logger.LogWarning("event=financial_core_refused path={Path} kind={Kind} amount={Amount} error={Error}", path, kind, amount, answer.Error ?? $"status_{answer.Status}");
     }
 
     private static Guid? TransactionOf(FinancialCoreClient.CoreResult answer) => answer.Body.TryGetProperty("transactionId", out var t) && t.TryGetGuid(out var id) ? id : null;

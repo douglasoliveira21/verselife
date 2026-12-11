@@ -13,8 +13,8 @@ Começada em 10/12/2026. Cada caminho tem a **sua própria chave**, `FinancialCo
 
 | # | Caminho | Chave | Estado |
 |---|---|---|---|
-| 1 | Transferência entre jogadores | `FinancialCore__Paths__Transfer=core` | **Pronto e testado** (10/12/2026) |
-| 6 | Ajuste do administrador (crédito e débito, direto ou com aprovação) | `FinancialCore__Paths__Adjust=core` | **Pronto e testado** (11/12/2026) |
+| 1 | Transferência entre jogadores | `FinancialCore__Paths__Transfer=core` | **Ligado em produção** em 11/12/2026, testado ao vivo pelo perfil (0.9.20) |
+| 6 | Ajuste do administrador (crédito e débito, direto ou com aprovação) | `FinancialCore__Paths__Adjust=core` | **Ligado em produção** em 11/12/2026, crédito testado ao vivo pelo painel |
 | 4, 5 | Compra e estorno de VerseCoin | | a fazer, junto com a Fase 8 |
 | 7, 8 | Pagamentos de script | | a fazer |
 | 2, 3 | Mercado e objeto no mundo | | a fazer (reserva, entrega, confirmação) |
@@ -111,6 +111,30 @@ Nenhuma função do painel muda: a tela, o segundo fator, a aprovação, os limi
 - a transação recusada fica marcada como recusada, com o motivo, e a cópia segue com as próximas;
 - a recusada é tentada de novo um minuto depois e passa quando o crédito já estiver lá;
 - uma recusa que não se resolve fica visível no log (`state=refused count=... first=... error=...`) e no painel.
+
+## Em produção (11/12/2026)
+
+- **Chaves ligadas na app:** `FinancialCore__Mirror__Enabled=true`, `FinancialCore__Paths__Transfer=core` e `FinancialCore__Paths__Adjust=core`.
+- **Transferência:** o dono enviou VerseCoin pelo perfil (0.9.20) para uma conta fora do jogo. Apareceu "Enviado" e os saldos mudaram nas duas contas.
+- **Ajuste:** o dono deu um crédito pelo painel. O painel respondeu que deu certo, o saldo mudou e o aviso "Crédito da administração" chegou.
+- **Log da API depois dos testes:** a cópia continuou `state=in_sync`, sem `diverged`, `refused` nem erro.
+- **Limite:** a API e o Core não escrevem cada movimento no log. A confirmação veio do que o dono viu, junto com a regra de que a API só grava depois que o Core aceita.
+
+## Uma linha no log para cada movimento (11/12/2026)
+
+Depois dos testes ao vivo, a API passou a escrever no log (categoria `FinancialCorePaths`) cada movimento que o Core faz ou recusa num caminho ligado:
+
+```
+event=financial_core_moved path=Transfer kind=user_transfer amount=10 core_transaction=<id no Core>
+event=financial_core_moved path=Adjust kind=issuance amount=10 core_transaction=<id no Core>
+event=financial_core_refused path=Transfer kind=user_transfer amount=600 error=transfer_limit
+event=financial_core_refused path=Adjust kind=issuance amount=10 error=unreachable
+```
+
+- **Sem nomes e sem ids de pessoas.** O id da transação no Core leva ao resto para quem tiver acesso.
+- **O valor do débito aparece negativo** (`kind=burn amount=-50`).
+- **O teste confere as linhas:** sucesso de transferência e de ajuste (crédito e débito), recusa por limite do Core, recusa com o Core fora do ar, e nenhuma pessoa no log.
+- **Testes:** os do Core passaram (19 de 19), e os de economia, admin e livro da API também (168 de 168).
 
 ## Testes
 
