@@ -9,7 +9,7 @@ namespace LifeVerse.Api.Modules.Economy;
 /// </summary>
 public static class FinancialCorePaths
 {
-    public const string Transfer = "Transfer", Adjust = "Adjust";
+    public const string Transfer = "Transfer", Adjust = "Adjust", Scripts = "Scripts";
 
     public static bool UsesCore(IConfiguration configuration, FinancialCoreClient? core, string path) =>
         core is { Configured: true } && configuration.GetValue("FinancialCore:Mirror:Enabled", false)
@@ -24,19 +24,42 @@ public static class FinancialCorePaths
     /// </summary>
     public static async Task<Moved> TransferAsync(IServiceProvider services, FinancialCoreClient core, TimeProvider clock, string key, Guid from, Guid to, long amount, string kind, string? memo, CancellationToken ct)
     {
-        FinancialCoreClient.Account payer = new("user", from); FinancialCoreClient.Leg[] legs = [new(new("user", to), amount)];
-        var answer = await CallAsync(services, core, clock, () => core.TransferAsync(key, payer, legs, kind, from, memo, ct), ct);
-        Log(services, Transfer, kind, amount, answer);
-        if (answer.Ok) return new(TransactionOf(answer), null);
-        return new(null, answer.Error switch
+        var moved = await MoveAsync(services, core, clock, Transfer, key, from, to, amount, kind, from, memo, ct);
+        if (moved.Error is null) return new(moved.Transaction, null);
+        return new(null, moved.Error switch
         {
             "insufficient_funds" or "wallet_blocked" => Results.Conflict(new { error = "transfer_rejected" }),
             "transfer_limit" or "daily_limit" => Results.Conflict(new { error = "limit_exceeded" }),
             "try_again" => Results.Conflict(new { error = EconomyConcurrency.TryAgain }),
             "unreachable" or "not_configured" => Results.Json(new { error = "core_unavailable" }, statusCode: StatusCodes.Status503ServiceUnavailable),
-            _ => Results.Conflict(new { error = "core_refused", code = answer.Error }),
+            _ => Results.Conflict(new { error = "core_refused", code = moved.Error }),
         });
     }
+
+    public sealed record CoreMove(Guid? Transaction, string? Error);
+
+    /// <summary>
+    /// Coins from one person to another in the Core, for any path that moves money between two wallets (a transfer, a script's payment or payout).
+    /// Gives the Core's transaction, or the Core's reason for saying no ("unreachable" when it cannot be reached); each caller words the refusal its own way.
+    /// </summary>
+    public static async Task<CoreMove> MoveAsync(IServiceProvider services, FinancialCoreClient core, TimeProvider clock, string path, string key, Guid from, Guid to, long amount, string kind, Guid? actor, string? memo, CancellationToken ct)
+    {
+        FinancialCoreClient.Account payer = new("user", from); FinancialCoreClient.Leg[] legs = [new(new("user", to), amount)];
+        var answer = await CallAsync(services, core, clock, () => core.TransferAsync(key, payer, legs, kind, actor, memo, ct), ct);
+        Log(services, path, kind, amount, answer);
+        return answer.Ok ? new(TransactionOf(answer), null) : new(null, answer.Error ?? $"status_{answer.Status}");
+    }
+
+    /// <summary>A script's payment or payout the Core turned down, as the island already understands it (the script hears only "rejected" and the reason).</summary>
+    public static (int Status, string Error) ScriptRefusal(string error) => error switch
+    {
+        "insufficient_funds" => (StatusCodes.Status409Conflict, "insufficient_balance"),
+        "wallet_blocked" => (StatusCodes.Status409Conflict, "wallet_blocked"),
+        "transfer_limit" or "daily_limit" => (StatusCodes.Status409Conflict, "over_core_limit"),
+        "try_again" => (StatusCodes.Status409Conflict, EconomyConcurrency.TryAgain),
+        "unreachable" or "not_configured" => (StatusCodes.Status503ServiceUnavailable, "core_unavailable"),
+        _ => (StatusCodes.Status409Conflict, "core_refused"),
+    };
 
     /// <summary>
     /// An administrative credit or debit (phase 7b, path 6): a credit is issued in the Core (new coins, to the person), a debit is burned (from the person).

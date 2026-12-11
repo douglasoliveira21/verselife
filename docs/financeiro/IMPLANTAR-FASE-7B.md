@@ -77,3 +77,27 @@ As transferências voltam a ser só da API, e a cópia da 7a continua levando tu
 **Se o ajuste falhar com "core_unavailable":** o Core está fora do ar. Um ajuste que esperava aprovação continua pendente e pode ser aprovado depois.
 
 **Para voltar ao caminho antigo:** apague a linha `FinancialCore__Paths__Adjust=core`, clique em **Save** e depois em **Deploy**.
+
+---
+
+# Pagamentos de script pelo Core (caminhos 7 e 8)
+
+**O que muda:** o pagamento que um jogador faz a um objeto com script, e o pagamento que um objeto faz a alguém, passam a ser movidos pelo Financial Core. Para o jogador nada muda: o diálogo de pagamento, a autorização do dono e os limites continuam iguais.
+
+**Antes de começar:** faça o deploy desta versão só na **app**. O Core e a ilha não mudaram.
+
+## Passo A: ligar
+
+1. No serviço **app**, em **Environment**, acrescente no fim:
+   ```
+   FinancialCore__Paths__Scripts=core
+   ```
+2. Clique em **Save** e depois em **Deploy**.
+
+## Passo B: testar
+
+1. Numa ilha, use um objeto com script de pagamento que pertença a uma conta sua. Pague com outra conta sua um valor pequeno.
+2. Confira os dois saldos.
+3. Me avise "paguei o script, conferir". No log deve aparecer `event=financial_core_moved path=Scripts kind=script_payment`.
+
+**Para voltar ao caminho antigo:** apague a linha `FinancialCore__Paths__Scripts=core`, clique em **Save** e depois em **Deploy**.

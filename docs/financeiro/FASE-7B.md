@@ -16,7 +16,7 @@ Começada em 10/12/2026. Cada caminho tem a **sua própria chave**, `FinancialCo
 | 1 | Transferência entre jogadores | `FinancialCore__Paths__Transfer=core` | **Ligado em produção** em 11/12/2026, testado ao vivo pelo perfil (0.9.20) |
 | 6 | Ajuste do administrador (crédito e débito, direto ou com aprovação) | `FinancialCore__Paths__Adjust=core` | **Ligado em produção** em 11/12/2026, crédito testado ao vivo pelo painel |
 | 4, 5 | Compra e estorno de VerseCoin | | a fazer, junto com a Fase 8 |
-| 7, 8 | Pagamentos de script | | a fazer |
+| 7, 8 | Pagamentos de script (o jogador paga o objeto; o objeto paga alguém) | `FinancialCore__Paths__Scripts=core` | **Pronto e testado** (11/12/2026), desligado até o dono ligar |
 | 2, 3 | Mercado e objeto no mundo | | a fazer (reserva, entrega, confirmação) |
 | 9, 10, 11 | Terreno, ilha, hospedagem | | a fazer (reserva) |
 | 12 | Cofre do grupo | | a fazer |
@@ -102,6 +102,51 @@ Nenhuma função do painel muda: a tela, o segundo fator, a aprovação, os limi
 - Rodados no Unity 6000.6.9f1 em 11/12/2026, a suíte EditMode inteira passou: 525 de 527 testes, nenhuma falha. Os 2 restantes não rodam neste modo.
 
 **Não testado:** a janela aberta na mão e uma transferência real pelo perfil. Para isso, falta a versão nova do jogo.
+
+## Os pagamentos de script pelo Core (caminhos 7 e 8)
+
+Uma chave só liga os dois: `FinancialCore__Paths__Scripts=core`.
+
+- **Caminho 7, o jogador paga o objeto** (`script_payment`). O jogador confirma no diálogo da ilha e as moedas vão para o **dono do objeto**.
+- **Caminho 8, o objeto paga alguém** (`script_payout`). As moedas saem da carteira do dono do objeto, que precisa ter autorizado aquele script, com limite por pagamento e por dia.
+
+**Como funciona:**
+1. A API tranca as duas carteiras no banco.
+2. **A API continua conferindo tudo o que conferia antes:**
+   - a chave da ilha;
+   - o script, que tem de estar naquela ilha;
+   - o comprovante assinado pelo jogo do jogador (Fase 4);
+   - que ninguém pague o próprio objeto;
+   - a chave repetida (responde `already_processed`);
+   - a autorização do dono e os limites dela;
+   - o saldo e o bloqueio.
+3. **O Core move as moedas e decide.** A chave no Core é a mesma da API (`scriptpay-…` e `scriptpayout-…`).
+4. **A API grava como antes:** transação, lançamentos, carteiras, registro do script e aviso de pagamento recebido. Ela marca a transação `native` e escreve no log `event=financial_core_moved path=Scripts kind=script_payment` (ou `script_payout`).
+
+**As recusas do Core chegam ao script como motivo:**
+
+| Recusa do Core | Motivo que o script recebe |
+|---|---|
+| `insufficient_funds` | `insufficient_balance` |
+| `wallet_blocked` | `wallet_blocked` |
+| limite do Core | `over_core_limit` |
+| `try_again` | `try_again` |
+| Core fora do ar | `core_unavailable` (HTTP 503) |
+| qualquer outra | `core_refused` |
+
+A ilha já repassa ao script qualquer motivo como texto, então **o servidor da ilha não muda**.
+
+**Teste** (11/12/2026, no PostgreSQL com o Core de verdade):
+- o pagamento de 100 a um objeto passa pelo Core, com a linha no log;
+- o mesmo pedido da ilha de novo responde `already_processed` e nada se move;
+- sem saldo, o pagamento é recusado antes do Core;
+- o objeto paga 60 a uma terceira pessoa pelo Core, e a pessoa recebe o aviso;
+- acima do limite da autorização, a recusa é `over_payment_limit`;
+- sem saldo do dono, a recusa é `insufficient_balance`;
+- as duas transações ficam `native` e os livros batem;
+- com o Core fora do ar, a recusa é `core_unavailable` e nada se move.
+
+**Suítes completas desta rodada:** os testes do Financial Core passaram (19 de 19) e os da API também (3076 de 3076).
 
 ## Também nesta rodada: a cópia não para mais numa recusa
 

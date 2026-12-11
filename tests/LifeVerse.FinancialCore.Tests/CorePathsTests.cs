@@ -4,6 +4,7 @@ using System.Net.Sockets;
 using System.Security.Claims;
 using LifeVerse.Api.Data;
 using LifeVerse.Api.Modules.Economy;
+using LifeVerse.Api.Modules.Scripting;
 using LifeVerse.FinancialCore.Security;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -23,6 +24,7 @@ namespace LifeVerse.FinancialCore.Tests;
 /// </summary>
 public sealed class CorePathsTests
 {
+    private const string IslandKey = "0123456789abcdef0123456789abcdef";
     private static readonly Guid Caio = Guid.Parse("c0000000-0000-0000-0000-0000000000c1"), Davi = Guid.Parse("d0000000-0000-0000-0000-0000000000d1"); // two people of the finance team
     private static readonly Guid Ana = Guid.Parse("a0000000-0000-0000-0000-0000000000a1"), Bia = Guid.Parse("b0000000-0000-0000-0000-0000000000b1");
     private static int FreePort() { var l = new TcpListener(IPAddress.Loopback, 0); l.Start(); var p = ((IPEndPoint)l.LocalEndpoint).Port; l.Stop(); return p; }
@@ -38,7 +40,7 @@ public sealed class CorePathsTests
     }
 
     [PostgresFact]
-    public async Task TransfersAndAdjustmentsThroughTheCoreMoveTheMoneyThereAndTheTwoBooksStillAgree()
+    public async Task TransfersAdjustmentsAndScriptPaymentsThroughTheCoreMoveTheMoneyThereAndTheTwoBooksStillAgree()
     {
         await using var d = await CoreDatabase.CreateAsync();
         var admin = Environment.GetEnvironmentVariable("LIFEVERSE_TEST_PG")!; var apiName = "lifeverse_p_" + Guid.NewGuid().ToString("N")[..12];
@@ -59,7 +61,7 @@ public sealed class CorePathsTests
             {
                 ["FinancialCore:Url"] = $"https://localhost:{port}", ["FinancialCore:AuthorityBase64"] = File.ReadAllText(Path.Combine(dir, "ca.crt.base64.txt")),
                 ["FinancialCore:ClientCertificateBase64"] = File.ReadAllText(Path.Combine(dir, "lifeverse-api.pfx.base64.txt")), ["FinancialCore:ClientCertificatePassword"] = "senha",
-                ["FinancialCore:Mirror:Enabled"] = "true", ["FinancialCore:Paths:Transfer"] = "core", ["FinancialCore:Paths:Adjust"] = "core",
+                ["FinancialCore:Mirror:Enabled"] = "true", ["FinancialCore:Paths:Transfer"] = "core", ["FinancialCore:Paths:Adjust"] = "core", ["FinancialCore:Paths:Scripts"] = "core", ["IslandServer:SharedKey"] = IslandKey,
             };
             var configuration = new ConfigurationBuilder().AddInMemoryCollection(settings).Build();
             var core = new FinancialCoreClient(configuration); var lines = new Lines();
@@ -165,6 +167,37 @@ public sealed class CorePathsTests
             Assert.Equal((409, "not_pending"), await Approve()); Assert.Equal((1_100L, 1_100L), await Balance(Bia));
             await AssertBooksAgree();
 
+            // paths 7 and 8, scripts: Bia pays a script of an object of Caio's, and Caio's script pays Davi out of Caio's wallet (with Caio's authorization)
+            Guid server, script;
+            await using (var db = Open())
+            {
+                var island = new Island { Id = Guid.NewGuid(), OwnerUserId = Caio, Name = "Praça", Slug = "praca", IsPublic = true, Size = 400 }; db.Islands.Add(island); await db.SaveChangesAsync();
+                server = Guid.NewGuid(); db.ServerInstances.Add(new ServerInstance { Id = server, IslandId = island.Id, Hostname = "h", Port = 1, Status = "running", StartedAt = now, LastHeartbeatAt = now });
+                var obj = new BuildObject { Id = Guid.NewGuid(), IslandId = island.Id, CreatorUserId = Caio, OwnerUserId = Caio, Name = "Caça-níquel", PrimitiveType = "cube" }; db.BuildObjects.Add(obj); await db.SaveChangesAsync();
+                script = Guid.NewGuid(); db.ObjectScripts.Add(new ObjectScript { Id = script, ObjectId = obj.Id, OwnerUserId = Caio, Name = "premio", Source = "x", CreatedAt = now, UpdatedAt = now });
+                db.ScriptPayoutAuthorizations.Add(new ScriptPayoutAuthorization { Id = Guid.NewGuid(), ScriptId = script, OwnerUserId = Caio, MaxPerPayment = 80, MaxPerDay = 1_000, ExpiresAt = now.AddDays(1), CreatedAt = now }); await db.SaveChangesAsync();
+            }
+            HttpContext Island() { var http = new DefaultHttpContext { RequestServices = services }; http.Request.Headers["X-LifeVerse-Service-Key"] = IslandKey; return http; }
+            async Task<(int, string?)> Pay(long amount, string request) { await using var db = Open(); return await ScriptResult(await ScriptingEndpoints.ScriptPaymentAsync(server, new ScriptPaymentCall(script, Bia, amount, request), Island(), configuration, db, clock, default)); }
+            async Task<(int, string?)> PayOut(long amount, string request) { await using var db = Open(); return await ScriptResult(await ScriptingEndpoints.ScriptPayoutAsync(server, new ScriptPayoutCall(script, Davi, amount, request), Island(), configuration, db, clock, default)); }
+            Assert.Equal((200, "completed"), await Pay(100, "pay-request-0001"));
+            Assert.Equal((1_000L, 1_000L), await Balance(Bia)); Assert.Equal((100L, 100L), await Balance(Caio));
+            Assert.Contains(lines.All, l => l.StartsWith("event=financial_core_moved path=Scripts kind=script_payment amount=100 core_transaction=", StringComparison.Ordinal));
+            Assert.Equal((200, "already_processed"), await Pay(100, "pay-request-0001")); Assert.Equal((1_000L, 1_000L), await Balance(Bia)); // the island asked twice: once
+            Assert.Equal((409, "insufficient_balance"), await Pay(5_000, "pay-request-0002")); Assert.Equal((1_000L, 1_000L), await Balance(Bia));
+            Assert.Equal((200, "completed"), await PayOut(60, "payout-request-01"));
+            Assert.Equal((40L, 40L), await Balance(Caio)); Assert.Equal((60L, 60L), await Balance(Davi));
+            Assert.Contains(lines.All, l => l.StartsWith("event=financial_core_moved path=Scripts kind=script_payout amount=60 core_transaction=", StringComparison.Ordinal));
+            Assert.Equal((409, "over_payment_limit"), await PayOut(90, "payout-request-02")); // Caio's authorization, still checked by the API
+            Assert.Equal((409, "insufficient_balance"), await PayOut(50, "payout-request-03")); Assert.Equal((40L, 40L), await Balance(Caio));
+            await using (var db = Open())
+            {
+                var paid = await db.LedgerTransactions.Where(t => t.Type == "script_payment" || t.Type == "script_payout").Select(t => t.Id).ToListAsync();
+                Assert.Equal(2, paid.Count); Assert.Equal(2, await db.CoreMirror.CountAsync(m => paid.Contains(m.TransactionId) && m.Status == FinancialCoreMirror.Native));
+                Assert.Equal(1, await db.PropertyNotices.CountAsync(n => n.UserId == Davi && n.Kind == "payment_received"));
+            }
+            await AssertBooksAgree();
+
             // the path turned off: the API's own ledger as before, and the copy brings it to the Core
             var off = new ConfigurationBuilder().AddInMemoryCollection(settings.Where(kv => kv.Key != "FinancialCore:Paths:Transfer")).Build();
             await using (var db = Open()) Assert.Equal((200, (string?)null), await Result(await EconomyEndpoints.TransferAsync(new TransferRequest(Bia, 50, "transfer-0005"), As(Ana, services), db, off, clock, default)));
@@ -176,15 +209,25 @@ public sealed class CorePathsTests
             Assert.Equal((503, "core_unavailable"), await Send(Ana, Bia, 10, "transfer-0006"));
             await using (var db = Open()) Assert.Equal(200, await db.Wallets.Where(w => w.UserId == Ana).Select(w => w.AvailableCoins).SingleAsync());
             Assert.Equal((503, "core_unavailable"), await Adjust(10, "adjust-0005"));
+            Assert.Equal((503, "core_unavailable"), await Pay(10, "pay-request-0003"));
             Assert.Contains(lines.All, l => l == "event=financial_core_refused path=Adjust kind=issuance amount=10 error=unreachable");
             Assert.DoesNotContain(lines.All, l => l.Contains(Ana.ToString()) || l.Contains(Bia.ToString()) || l.Contains("ana") || l.Contains("bia")); // no person in the log
-            await using (var db = Open()) Assert.Equal(1_150, await db.Wallets.Where(w => w.UserId == Bia).Select(w => w.AvailableCoins).SingleAsync());
+            await using (var db = Open()) Assert.Equal(1_050, await db.Wallets.Where(w => w.UserId == Bia).Select(w => w.AvailableCoins).SingleAsync());
         }
         finally
         {
             await app.DisposeAsync(); Directory.Delete(dir, true); NpgsqlConnection.ClearAllPools();
             await using var connection = new NpgsqlConnection(admin); await connection.OpenAsync(); await using var command = new NpgsqlCommand($"DROP DATABASE IF EXISTS \"{apiName}\" WITH (FORCE)", connection); await command.ExecuteNonQueryAsync();
         }
+    }
+
+    private static async Task<(int Status, string? Answer)> ScriptResult(IResult result)
+    {
+        var http = new DefaultHttpContext { RequestServices = new ServiceCollection().AddLogging().BuildServiceProvider() }; http.Response.Body = new MemoryStream();
+        await result.ExecuteAsync(http); http.Response.Body.Position = 0;
+        using var doc = System.Text.Json.JsonDocument.Parse(await new StreamReader(http.Response.Body).ReadToEndAsync());
+        var root = doc.RootElement; var error = root.TryGetProperty("error", out var e) && e.ValueKind == System.Text.Json.JsonValueKind.String ? e.GetString() : null;
+        return (http.Response.StatusCode, error ?? (root.TryGetProperty("status", out var st) ? st.GetString() : null));
     }
 
     /// <summary>Keeps the lines of the money paths' log.</summary>

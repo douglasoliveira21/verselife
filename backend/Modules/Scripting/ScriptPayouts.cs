@@ -68,7 +68,10 @@ public static partial class ScriptingEndpoints
         if (target is null) return Results.NotFound();
         if (target.OwnerUserId == call.RecipientUserId) return Results.Json(new ScriptPaymentResult("rejected", "own_object"), statusCode: StatusCodes.Status409Conflict);
         var now = clock.GetUtcNow(); var key = $"scriptpayout-{call.ScriptId:N}-{call.RequestId}";
+        // phase 7b, path 8: with FinancialCore:Paths:Scripts = core the Core moves the coins and decides; the owner's authorization and its limits stay checked here first
+        var core = context.RequestServices?.GetService<FinancialCoreClient>(); var native = FinancialCorePaths.UsesCore(config, core, FinancialCorePaths.Scripts);
         await using var tx = await db.Database.BeginTransactionAsync(ct);
+        if (native && db.Database.IsRelational()) await EconomyEndpoints.LockWalletsAsync(db, [target.OwnerUserId, call.RecipientUserId], ct);
         var done = await db.LedgerTransactions.AsNoTracking().SingleOrDefaultAsync(x => x.IdempotencyKey == key, ct);
         if (done is not null) return Results.Ok(new ScriptPaymentResult("already_processed", null, done.Id, done.Amount));
         var auth = await db.ScriptPayoutAuthorizations.AsNoTracking().Where(x => x.ScriptId == call.ScriptId && x.OwnerUserId == target.OwnerUserId && x.RevokedAt == null && x.ExpiresAt > now).OrderByDescending(x => x.CreatedAt).FirstOrDefaultAsync(ct);
@@ -82,9 +85,17 @@ public static partial class ScriptingEndpoints
         var owner = await EconomyEndpoints.EnsureWallet(db, target.OwnerUserId, ct); var receiver = await EconomyEndpoints.EnsureWallet(db, call.RecipientUserId, ct);
         if (owner.IsBlocked || receiver.IsBlocked) return Results.Json(new ScriptPaymentResult("rejected", "wallet_blocked"), statusCode: StatusCodes.Status409Conflict);
         if (owner.AvailableCoins < call.Amount) return Results.Json(new ScriptPaymentResult("rejected", "insufficient_balance"), statusCode: StatusCodes.Status409Conflict);
+        Guid? coreTransaction = null;
+        if (native)
+        {
+            var moved = await FinancialCorePaths.MoveAsync(context.RequestServices!, core!, clock, FinancialCorePaths.Scripts, key, target.OwnerUserId, call.RecipientUserId, call.Amount, "script_payout", target.OwnerUserId, "script", ct);
+            if (moved.Error is { } refused) { var (status, error) = FinancialCorePaths.ScriptRefusal(refused); return Results.Json(new ScriptPaymentResult("rejected", error), statusCode: status); }
+            coreTransaction = moved.Transaction;
+        }
         owner.AvailableCoins -= call.Amount; receiver.AvailableCoins += call.Amount; owner.UpdatedAt = receiver.UpdatedAt = now;
         var transaction = new LedgerTransaction { Id = Guid.NewGuid(), IdempotencyKey = key, Type = "script_payout", Status = "completed", Amount = call.Amount, InitiatorUserId = target.OwnerUserId, CounterpartyUserId = call.RecipientUserId, MetadataJson = JsonSerializer.Serialize(new { scriptId = call.ScriptId, objectName = target.Name }), CreatedAt = now, CompletedAt = now };
         db.LedgerTransactions.Add(transaction); await Ledger.MoveAsync(db, transaction, target.OwnerUserId, call.RecipientUserId, call.Amount, now, ct);
+        if (native) db.CoreMirror.Add(new CoreMirrorRecord { TransactionId = transaction.Id, Status = FinancialCoreMirror.Native, CoreTransactionId = coreTransaction, Attempts = 1, UpdatedAt = now });
         Land.PropertyNotices.Add(db, call.RecipientUserId, "payment_received", $"Pagamento recebido: {EconomyEndpoints.Coins(call.Amount)}", $"“{target.Name}” pagou {EconomyEndpoints.Coins(call.Amount)} para você.", $"scriptpayout:{transaction.Id}", now);
         db.ScriptLogs.Add(new ScriptLogLine { Id = Guid.NewGuid(), ScriptId = call.ScriptId, Level = "info", EventName = "payout", Text = $"paid VC$ {call.Amount} to {call.RecipientUserId.ToString()[..8]}…", CreatedAt = now });
         if (!await EconomyConcurrency.CommitAsync(db, tx, ct)) return Results.Json(new ScriptPaymentResult("rejected", EconomyConcurrency.TryAgain), statusCode: StatusCodes.Status409Conflict); await EconomyPush.WalletChangedAsync(context.RequestServices, db, ct, target.OwnerUserId, call.RecipientUserId);
