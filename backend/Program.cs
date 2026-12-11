@@ -36,6 +36,7 @@ islandEntry.Validate();
 builder.Services.AddSingleton(jwt);
 builder.Services.AddSingleton(islandEntry);
 builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddSingleton(new LifeVerse.Api.Modules.Economy.FinancialCoreClient(builder.Configuration)); // the Financial Core (phase 5): off unless FinancialCore:Url is set
 builder.Services.AddDbContext<LifeVerseDbContext>(options => options.UseNpgsql(connectionString).UseSystemFolders(builder.Configuration.GetValue<bool>("Inventory:SystemFolders")));
 builder.Services.AddScoped<TokenService>();
 builder.Services.AddScoped<AuthService>();

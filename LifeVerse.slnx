@@ -2,6 +2,9 @@
   <Folder Name="/Backend/">
     <Project Path="backend/LifeVerse.Api.csproj" />
   </Folder>
+  <Folder Name="/financial-core/">
+    <Project Path="financial-core/LifeVerse.FinancialCore.csproj" />
+  </Folder>
   <Folder Name="/Island Supervisor/">
     <Project Path="island-supervisor/LifeVerse.IslandSupervisor.csproj" />
   </Folder>
@@ -22,6 +25,7 @@
   </Folder>
   <Folder Name="/Tests/">
     <Project Path="tests/LifeVerse.Api.Tests/LifeVerse.Api.Tests.csproj" />
+    <Project Path="tests/LifeVerse.FinancialCore.Tests/LifeVerse.FinancialCore.Tests.csproj" />
     <Project Path="tests/LifeVerse.Wire.Tests/LifeVerse.Wire.Tests.csproj" />
   </Folder>
 </Solution>

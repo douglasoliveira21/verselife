@@ -35,3 +35,4 @@ Desktop.ini
 *.log
 *.pfx
 **/TestResults/
+*.pfx.base64.txt

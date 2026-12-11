@@ -28,7 +28,7 @@ public static class EconomyAdmin
         var admin = endpoints.MapGroup("/api/v1/admin/economy").WithTags("Economy administration").RequireAuthorization();
         admin.MapGet("/summary", SummaryAsync); admin.MapGet("/wallets/{userId:guid}", WalletAsync);
         admin.MapPost("/wallets/{userId:guid}/limit", LimitAsync); admin.MapGet("/suspicious", SuspiciousAsync); admin.MapPost("/wallets/{userId:guid}/block", BlockAsync); admin.MapPost("/wallets/{userId:guid}/adjust", AdjustAsync); admin.MapReconciliation();
-        admin.MapGet("/approvals", ApprovalsAsync); admin.MapPost("/approvals/{id:guid}/approve", ApproveAsync); admin.MapPost("/approvals/{id:guid}/reject", RejectAsync);
+        admin.MapGet("/core", FinancialCoreClient.StatusAsync); admin.MapGet("/approvals", ApprovalsAsync); admin.MapPost("/approvals/{id:guid}/approve", ApproveAsync); admin.MapPost("/approvals/{id:guid}/reject", RejectAsync);
         return endpoints;
     }
 

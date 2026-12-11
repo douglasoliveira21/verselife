@@ -17,3 +17,5 @@ unity/UnityClient/Temp
 unity/UnityClient/Logs
 unity/UnityClient/Builds/Windows
 unity/UnityPlugins/generated
+**/*.pfx
+**/*.pfx.base64.txt

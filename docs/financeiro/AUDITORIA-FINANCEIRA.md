@@ -277,7 +277,7 @@ Cada fase termina com testes rodados e um relatório, e sem perder nenhuma funç
   - a ilha apenas repassa esse token.
 - Assim uma ilha comprometida não consegue gastar o dinheiro de ninguém.
 
-**Fase 5. O serviço LifeVerse Financial Core.**
+**Fase 5. O serviço LifeVerse Financial Core.** Feita em 10/12/2026, num contêiner separado no mesmo servidor: ver [FASE-5.md](FASE-5.md). O serviço e o gateway estão prontos e testados; os caminhos do dinheiro passam para ele na Fase 7, e pedidos e webhooks ficam para a Fase 8.
 - Projeto novo em ASP.NET Core (`financial-core/`), com PostgreSQL próprio e:
   - Gateway na API;
   - reserva, confirmação e liberação;
