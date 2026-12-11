@@ -56,7 +56,8 @@ public static class EconomyAdmin
         if (!AdminEndpoints.Admin(c, out _, AdminRoles.EconomyReaders)) return Results.Forbid();
         var wallet = await db.Wallets.AsNoTracking().SingleOrDefaultAsync(x => x.UserId == userId, ct); if (wallet is null) return Results.NotFound();
         var recent = await db.LedgerTransactions.AsNoTracking().Where(x => x.InitiatorUserId == userId || x.CounterpartyUserId == userId).OrderByDescending(x => x.CreatedAt).Take(50).ToListAsync(ct);
-        return Results.Ok(new { wallet.UserId, wallet.AvailableCoins, wallet.IsBlocked, wallet.DailyTransferLimit, wallet.UpdatedAt, recent = recent.Select(x => new { x.Id, x.Type, x.Status, x.Amount, x.CreatedAt, direction = EconomyEndpoints.Direction(x, userId) }) });
+        var read = await FinancialCorePaths.BalanceAsync(c.RequestServices, userId, wallet.AvailableCoins, ct); // phase 7b: from the Core when the reads are on; the API's number next to it
+        return Results.Ok(new { wallet.UserId, AvailableCoins = read.Coins, apiCoins = wallet.AvailableCoins, source = read.Source, wallet.IsBlocked, wallet.DailyTransferLimit, wallet.UpdatedAt, recent = recent.Select(x => new { x.Id, x.Type, x.Status, x.Amount, x.CreatedAt, direction = EconomyEndpoints.Direction(x, userId) }) });
     }
 
     private static async Task<IResult> LimitAsync(Guid userId, [FromBody] WalletLimitRequest request, HttpContext c, LifeVerseDbContext db, TimeProvider clock, CancellationToken ct)

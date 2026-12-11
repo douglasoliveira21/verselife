@@ -113,7 +113,9 @@ public static class AdminPanel
         var u = await db.Users.AsNoTracking().Where(x => x.Id == id && x.DeletedAt == null).Select(x => new { x.Id, x.Username, x.Email, x.Status, x.CreatedAt, x.UpdatedAt, x.Bio, x.PresenceStatus, x.PresenceUpdatedAt }).SingleOrDefaultAsync(ct);
         if (u is null) return Results.NotFound(); var now = clock.GetUtcNow();
         var avatar = await db.Avatars.AsNoTracking().Where(a => a.UserId == id).Select(a => new { a.DisplayName, a.BaseModel }).SingleOrDefaultAsync(ct);
-        var wallet = await db.Wallets.AsNoTracking().Where(w => w.UserId == id).Select(w => new { w.AvailableCoins, w.IsBlocked, w.DailyTransferLimit, w.UpdatedAt }).SingleOrDefaultAsync(ct);
+        var stored = await db.Wallets.AsNoTracking().Where(w => w.UserId == id).Select(w => new { w.AvailableCoins, w.IsBlocked, w.DailyTransferLimit, w.UpdatedAt }).SingleOrDefaultAsync(ct);
+        var read = stored is null ? null : await LifeVerse.Api.Modules.Economy.FinancialCorePaths.BalanceAsync(c.RequestServices, id, stored.AvailableCoins, ct); // phase 7b: from the Core when the reads are on
+        var wallet = stored is null ? null : new { AvailableCoins = read!.Coins, apiCoins = stored.AvailableCoins, source = read.Source, stored.IsBlocked, stored.DailyTransferLimit, stored.UpdatedAt };
         var sessions = await db.Sessions.AsNoTracking().Where(s => s.UserId == id).OrderByDescending(s => s.CreatedAt).Take(10).Select(s => new { s.Id, s.CreatedAt, s.ExpiresAt, s.RevokedAt, s.IpAddress, s.UserAgent, active = s.RevokedAt == null && s.ExpiresAt > now }).ToListAsync(ct);
         var history = await (from a in db.AdminAudits.AsNoTracking() where a.TargetId == id orderby a.CreatedAt descending select new { a.Action, a.CreatedAt, a.MetadataJson }).Take(10).ToListAsync(ct);
         return Results.Ok(new

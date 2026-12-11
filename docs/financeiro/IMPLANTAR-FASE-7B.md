@@ -187,3 +187,26 @@ Para o jogador nada muda.
 4. Me avise "mexi no cofre, conferir". No log deve aparecer `event=financial_core_moved path=Groups kind=group_contribution`.
 
 **Para voltar ao caminho antigo:** apague a linha `FinancialCore__Paths__Groups=core`, clique em **Save** e depois em **Deploy**.
+
+---
+
+# Saldo lido do Core
+
+**O que muda:** o saldo que o jogo e o painel mostram passa a ser lido do Financial Core. Para o jogador nada muda: o número é o mesmo, porque os livros batem.
+
+**Antes de começar:** faça o deploy desta versão só na **app**. O Core e a ilha não mudaram.
+
+## Passo A: ligar
+
+1. No serviço **app**, em **Environment**, acrescente no fim:
+   ```
+   FinancialCore__Reads__Balance=core
+   ```
+2. Clique em **Save** e depois em **Deploy**.
+
+## Passo B: testar
+
+1. Abra a Carteira no jogo e confira o saldo.
+2. Me avise "abri a carteira, conferir". No log não deve aparecer `financial_core_read_differs` nem `financial_core_read_unavailable`.
+
+**Para voltar ao caminho antigo:** apague a linha `FinancialCore__Reads__Balance=core`, clique em **Save** e depois em **Deploy**.

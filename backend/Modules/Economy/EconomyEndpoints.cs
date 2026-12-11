@@ -26,7 +26,7 @@ public static class EconomyEndpoints
         economy.MapGet("/islands/{islandId:guid}/stores", ListStoresAsync); economy.MapPost("/islands/{islandId:guid}/stores", CreateStoreAsync); economy.MapDelete("/islands/{islandId:guid}/stores/{storeId:guid}", DeleteStoreAsync);
         return endpoints;
     }
-    private static async Task<IResult> WalletAsync(HttpContext context, LifeVerseDbContext db, CancellationToken ct) { if (!User(context, out var me)) return Results.Unauthorized(); var wallet = await EnsureWallet(db, me, ct); return Results.Ok(new { wallet.Id, wallet.AvailableCoins, wallet.IsBlocked, wallet.UpdatedAt }); }
+    private static async Task<IResult> WalletAsync(HttpContext context, LifeVerseDbContext db, CancellationToken ct) { if (!User(context, out var me)) return Results.Unauthorized(); var wallet = await EnsureWallet(db, me, ct); var read = await FinancialCorePaths.BalanceAsync(context.RequestServices, me, wallet.AvailableCoins, ct); return Results.Ok(new { wallet.Id, AvailableCoins = read.Coins, wallet.IsBlocked, wallet.UpdatedAt, source = read.Source }); }
     private static async Task<IResult> TransactionsAsync(int? days, string? kind, string? direction, HttpContext context, LifeVerseDbContext db, TimeProvider clock, CancellationToken ct) { if (!User(context, out var me)) return Results.Unauthorized(); return Results.Ok(await EconomyHistory.ListAsync(db, me, days, kind, direction, 100, clock.GetUtcNow(), ct)); }
     // pt-BR style thousands ("1.234"), built by hand: the API container (Alpine) runs without ICU, where GetCultureInfo("pt-BR") throws.
     internal static readonly System.Globalization.NumberFormatInfo PtNumbers = new() { NumberGroupSeparator = ".", NumberDecimalSeparator = ",", NegativeSign = "-" };

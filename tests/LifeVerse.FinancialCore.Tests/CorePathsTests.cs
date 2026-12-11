@@ -67,7 +67,7 @@ public sealed class CorePathsTests
             {
                 ["FinancialCore:Url"] = $"https://localhost:{port}", ["FinancialCore:AuthorityBase64"] = File.ReadAllText(Path.Combine(dir, "ca.crt.base64.txt")),
                 ["FinancialCore:ClientCertificateBase64"] = File.ReadAllText(Path.Combine(dir, "lifeverse-api.pfx.base64.txt")), ["FinancialCore:ClientCertificatePassword"] = "senha",
-                ["FinancialCore:Mirror:Enabled"] = "true", ["FinancialCore:Paths:Transfer"] = "core", ["FinancialCore:Paths:Adjust"] = "core", ["FinancialCore:Paths:Scripts"] = "core", ["FinancialCore:Paths:Market"] = "core", ["FinancialCore:Paths:Land"] = "core", ["FinancialCore:Paths:Groups"] = "core", ["IslandServer:SharedKey"] = IslandKey,
+                ["FinancialCore:Mirror:Enabled"] = "true", ["FinancialCore:Paths:Transfer"] = "core", ["FinancialCore:Paths:Adjust"] = "core", ["FinancialCore:Paths:Scripts"] = "core", ["FinancialCore:Paths:Market"] = "core", ["FinancialCore:Paths:Land"] = "core", ["FinancialCore:Paths:Groups"] = "core", ["FinancialCore:Reads:Balance"] = "core", ["IslandServer:SharedKey"] = IslandKey,
             };
             var configuration = new ConfigurationBuilder().AddInMemoryCollection(settings).Build();
             var core = new FinancialCoreClient(configuration); var lines = new Lines();
@@ -310,6 +310,23 @@ public sealed class CorePathsTests
             }
             await AssertBooksAgree();
 
+            // the reads: a balance comes from the Core; coins bought a moment ago by a path the API still owns are copied at once when the two numbers differ
+            async Task<long> ApiCoins(Guid user) { await using var db = Open(); return await db.Wallets.Where(w => w.UserId == user).Select(w => w.AvailableCoins).SingleAsync(); }
+            Assert.Equal(new FinancialCorePaths.BalanceRead(await ApiCoins(Bia), "core"), await FinancialCorePaths.BalanceAsync(services, Bia, await ApiCoins(Bia), default));
+            await using (var db = Open())
+            {
+                var wallet = await db.Wallets.SingleAsync(w => w.UserId == Davi); wallet.AvailableCoins += 500; wallet.UpdatedAt = clock.GetUtcNow();
+                var bought = new LedgerTransaction { Id = Guid.NewGuid(), IdempotencyKey = "coins-davi-1", Type = "coin_purchase", Status = "completed", Amount = 500, InitiatorUserId = Davi, CreatedAt = clock.GetUtcNow(), CompletedAt = clock.GetUtcNow() };
+                db.LedgerTransactions.Add(bought); await LifeVerse.Api.Modules.Economy.Ledger.IssueAsync(db, bought, Davi, 500, clock.GetUtcNow(), default); await db.SaveChangesAsync();
+            }
+            var davi5 = await ApiCoins(Davi); Assert.NotEqual(davi5, (await Balance(Davi)).Core); // the Core has not been told yet
+            Assert.Equal(new FinancialCorePaths.BalanceRead(davi5, "core"), await FinancialCorePaths.BalanceAsync(services, Davi, davi5, default)); // copied at once, then read from the Core
+            Assert.Equal((davi5, davi5), await Balance(Davi));
+            Assert.DoesNotContain(lines.All, l => l.StartsWith("event=financial_core_read_differs", StringComparison.Ordinal));
+            var readsOff = new ServiceCollection().AddSingleton(core).AddSingleton<IConfiguration>(new ConfigurationBuilder().AddInMemoryCollection(settings.Where(kv => kv.Key != "FinancialCore:Reads:Balance")).Build()).BuildServiceProvider();
+            Assert.Equal(new FinancialCorePaths.BalanceRead(123, "api"), await FinancialCorePaths.BalanceAsync(readsOff, Davi, 123, default)); // the reads off: the API's number, the Core not asked
+            await AssertBooksAgree();
+
             // the path turned off: the API's own ledger as before, and the copy brings it to the Core
             var off = new ConfigurationBuilder().AddInMemoryCollection(settings.Where(kv => kv.Key != "FinancialCore:Paths:Transfer")).Build();
             await using (var db = Open()) Assert.Equal((200, (string?)null), await Result(await EconomyEndpoints.TransferAsync(new TransferRequest(Bia, 50, "transfer-0005"), As(Ana, services), db, off, clock, default)));
@@ -325,6 +342,8 @@ public sealed class CorePathsTests
             Assert.Equal((503, "core_unavailable"), await Buy(Ana, "market-buy-0002"));
             await using (var db = Open()) Assert.Equal(0, await db.InventoryItems.CountAsync(i => i.OwnerUserId == Ana && i.DisplayName == "Cadeira")); // nothing delivered
             Assert.True((await Land(db => IslandCommerce.OfferForRentAsync(db, praca, Bia, new RentOffer(50, 10, 1, 6, 20, 2, false), clock, default))).Ok); // no money moves in an offer
+            Assert.Equal(new FinancialCorePaths.BalanceRead(77, "api_fallback"), await FinancialCorePaths.BalanceAsync(services, Bia, 77, default)); // the Core out of reach: the API's number, marked
+            Assert.Contains(lines.All, l => l == "event=financial_core_read_unavailable");
             var chestIn = await Group(db => GroupService.ContributeAsync(db, Caio, group, 10, "caixa", "chest-in-0002", clock.GetUtcNow(), null, default));
             Assert.Equal("core_unavailable", chestIn.Error); Assert.Equal(503, ((IStatusCodeHttpResult)GroupEndpoints.Answer(chestIn)).StatusCode);
             await using (var db = Open()) Assert.Equal(70, await db.GroupTreasuries.Where(t => t.GroupId == group).Select(t => t.Balance).SingleAsync());

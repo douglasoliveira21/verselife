@@ -22,6 +22,36 @@ public static class FinancialCorePaths
 
     public sealed record Moved(Guid? Transaction, IResult? Refusal);
 
+    /// <summary>Whether balances are read from the Core (phase 7b, the reads): FinancialCore:Reads:Balance = core, only while the copy is on.</summary>
+    public static bool ReadsFromCore(IConfiguration configuration, FinancialCoreClient? core) =>
+        core is { Configured: true } && configuration.GetValue("FinancialCore:Mirror:Enabled", false)
+        && string.Equals(configuration["FinancialCore:Reads:Balance"], "core", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>A balance as shown: the coins and where they were read ("core"; "api" with the reads off; "api_fallback" when the Core could not be reached).</summary>
+    public sealed record BalanceRead(long Coins, string Source);
+
+    /// <summary>
+    /// A person's balance, from the Core when the reads are on. When the Core and the API's wallet differ, what the API wrote and the copy has not taken yet
+    /// (a purchase of coins a moment ago) is copied at once and the Core is read again; a difference that stays is written to the log as a warning, without the person,
+    /// and the Core's number is shown (it is the authority). When the Core cannot be reached the API's number is shown, marked as such.
+    /// </summary>
+    public static async Task<BalanceRead> BalanceAsync(IServiceProvider? services, Guid user, long apiCoins, CancellationToken ct)
+    {
+        var core = services?.GetService<FinancialCoreClient>(); var configuration = services?.GetService<IConfiguration>();
+        if (services is null || configuration is null || !ReadsFromCore(configuration, core)) return new(apiCoins, "api");
+        var logger = services.GetService<ILoggerFactory>()?.CreateLogger(typeof(FinancialCorePaths).FullName!);
+        async Task<long?> ReadAsync() { var answer = await core!.BalanceAsync(new("user", user), ct); return answer.Ok && answer.Body.TryGetProperty("balance", out var b) && b.TryGetInt64(out var v) ? v : null; }
+        var coins = await ReadAsync();
+        if (coins is null) { logger?.LogWarning("event=financial_core_read_unavailable"); return new(apiCoins, "api_fallback"); }
+        if (coins != apiCoins)
+        {
+            await CatchUpAsync(services, core!, services.GetService<TimeProvider>() ?? TimeProvider.System, ct);
+            coins = await ReadAsync() ?? coins;
+            if (coins != apiCoins) logger?.LogWarning("event=financial_core_read_differs difference={Difference}", coins - apiCoins);
+        }
+        return new(coins.Value, "core");
+    }
+
     /// <summary>
     /// Moves the money in the Core. When the Core says there is not enough although the API's wallet has it, the Core is behind (money that came in
     /// by a path the Core does not own yet is copied a few seconds later): the copy is brought up to date at once and the Core is asked again, with the same key.

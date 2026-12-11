@@ -19,7 +19,8 @@ Começada em 10/12/2026. Cada caminho tem a **sua própria chave**, `FinancialCo
 | 7, 8 | Pagamentos de script (o jogador paga o objeto; o objeto paga alguém) | `FinancialCore__Paths__Scripts=core` | **Ligado em produção** em 11/12/2026; falta o teste ao vivo |
 | 2, 3 | Compra no mercado e compra de objeto no mundo | `FinancialCore__Paths__Market=core` | **Ligado em produção** em 11/12/2026; falta o teste ao vivo |
 | 9, 10, 11 | Terreno, ilha e hospedagem (venda, aluguel, renovação, caução, plano) | `FinancialCore__Paths__Land=core` | **Ligado em produção** em 11/12/2026; falta o teste ao vivo |
-| 12 | Cofre do grupo (depósito, retirada, taxa de entrada) | `FinancialCore__Paths__Groups=core` | **Pronto e testado** (11/12/2026), desligado até o dono ligar |
+| Leitura | Saldo do jogador e do painel lido do Core | `FinancialCore__Reads__Balance=core` | **Pronto e testado** (11/12/2026), desligado até o dono ligar |
+| 12 | Cofre do grupo (depósito, retirada, taxa de entrada) | `FinancialCore__Paths__Groups=core` | **Ligado em produção** em 11/12/2026; falta o teste ao vivo |
 
 ## A transferência pelo Core (caminho 1)
 
@@ -271,6 +272,34 @@ O cofre é a conta do próprio grupo no Core (tipo `group`), a mesma que a cópi
 - a retirada maior que o cofre é recusada pela API;
 - os 2 movimentos ficam `native` e os livros batem;
 - com o Core fora do ar, o depósito é recusado (`core_unavailable`, HTTP 503) e o cofre não muda.
+
+**Suítes completas desta rodada:** os testes do Financial Core passaram (19 de 19) e os da API também (3076 de 3076).
+
+## O saldo lido do Core
+
+A chave é `FinancialCore__Reads__Balance=core`. Ela vale para três lugares:
+- o saldo que o jogo mostra (`GET /api/v1/economy/wallet`, inclusive a Carteira e o envio pelo perfil);
+- o saldo do painel do administrador na carteira de uma pessoa;
+- o saldo na ficha de usuário do painel.
+
+**Como funciona:**
+1. **O saldo vem do Core.** A resposta ganha o campo `source`, que diz de onde ele veio:
+   - `core`: lido do Core;
+   - `api`: a chave está desligada;
+   - `api_fallback`: o Core está fora do alcance e foi mostrado o número da API.
+2. **No painel aparece também `apiCoins`,** o número da API, para comparar.
+3. **Quando os dois números diferem,** o que a API gravou e a cópia ainda não levou é copiado na hora, e o Core é lido de novo. Isso cobre, por exemplo, a compra de moedas, que ainda é da API até a Fase 8: o jogador vê a compra na hora.
+4. **Se a diferença continua,** o log registra um aviso `event=financial_core_read_differs difference=...` (sem a pessoa) e o número do Core é mostrado, porque ele é a autoridade.
+
+**O extrato continua vindo da API.** Ele tem os nomes, os itens e as notas que o Core não guarda. Os movimentos são os mesmos nos dois livros, e a comparação confere isso a cada minuto.
+
+**O que fica para depois:** `AcceptMirror=false` (fechar a cópia) só pode ser ligado quando a compra e o estorno de VerseCoin também forem do Core, na Fase 8. Até lá, a cópia leva esses dois para o Core.
+
+**Teste** (11/12/2026, no PostgreSQL com o Core de verdade):
+- com os livros iguais, o saldo vem do Core (`source=core`);
+- uma compra de moedas que o Core ainda não conhecia é copiada na hora da leitura, e o saldo mostrado já a inclui, sem aviso de diferença;
+- com a chave desligada, o Core não é consultado (`source=api`);
+- com o Core fora do ar, aparece o número da API marcado `api_fallback`, com o aviso `financial_core_read_unavailable` no log.
 
 ## Também nesta rodada: a cópia não para mais numa recusa
 
