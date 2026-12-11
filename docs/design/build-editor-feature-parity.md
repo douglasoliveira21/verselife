@@ -37,7 +37,7 @@ Nada do código do jogo foi alterado nesta fase, e nada do código do visualizad
 2. **Eixos:** mostrar Z como altura, como no Second Life (só na tela; os dados não mudam).
 3. **Vínculo:** selecionar e mover o conjunto inteiro, e o último selecionado como raiz (muda o comportamento atual).
 4. **Teclas:** no modo construção, as do Second Life passam na frente dos gestos.
-5. **Campos novos que pedem mudança de banco ou de protocolo** (só com autorização): "Exibir na busca", aplicar terreno a uma área; formas novas (tetraedro, semicilindro, semicone), formato do oco, gravidade e densidade pedem mudança nas regras da API e do servidor de ilha, sem migração, a conferir.
+5. **Campos novos que pedem mudança de banco ou de protocolo** (só com autorização): aplicar terreno a uma área; formas novas (tetraedro, semicilindro, semicone), formato do oco, gravidade e densidade pedem mudança nas regras da API e do servidor de ilha, sem migração, a conferir.
 6. **O que o pipeline não faz como o original:** brilho/polimento clássico, espelhos e navegador de páginas nas faces: aceitar a diferença ou orçar.
 
 ## O que mais pesa (antes da tabela)
@@ -161,7 +161,7 @@ Nada do código do jogo foi alterado nesta fase, e nada do código do visualizad
 | Grupo: escolher, compartilhar, transferir | PP | Seletor; "Share"; "Deed" com confirmação | Campo de identificador; "Dar ao grupo"; `groupShare` só no servidor | Seletor de grupo, caixa de compartilhar | Grupos | Parcial | X: BuildPropertiesTests |
 | Ação ao clicar (8) | PP `clickaction` | O clique executa; "Comprar" exige venda | 8 opções salvas e validadas; **o clique abre um menu** | Executar a ação no cliente | Mídia para "abrir/tocar mídia" | Parcial | C; X: BuildPropertiesTests |
 | À venda: original, cópia, conteúdo; preço | PP | Habilitado conforme direitos | Há, com compra atômica e idempotente | Disposição e valores mistos | Economia | Existente | A; X: ObjectSalesTests, BuildPayPriceTests |
-| Exibir na busca | PP `search_check` | Marca o objeto | Não | Campo e índice | API, banco | Bloqueado (migração) | — |
+| Exibir na busca | PP `search_check` | Marca o objeto | Sim | `showInSearch` nas permissões do objeto; tipo `object` no índice da busca (aba Lojas) | API, jogo | Feito (10/12/2026; migração Phase123 só cria índice) | — |
 | Permissões: todos (mover, copiar), próximo dono | PP | Regras de dependência entre caixas | Há | Desabilitar conforme regras; valores mistos | — | Existente | X: ObjectRightsTests |
 | Máscaras avançadas B/O/G/E/N/F | PP (`DebugPermissions`) | Texto de depuração | Não | Opcional | — | Ausente | — |
 | Atributos de navegação (pathfinding) | PP | Do simulador | Não há navmesh | — | — | Não aplicável | — |

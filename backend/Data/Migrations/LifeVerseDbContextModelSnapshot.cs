@@ -1157,6 +1157,8 @@ namespace LifeVerse.Api.Data.Migrations
 
                     b.HasIndex("ParentObjectId");
 
+                    b.HasIndex("UpdatedAt");
+
                     b.HasIndex("IslandId", "DeletedAt");
 
                     b.HasIndex("IslandId", "OwnerUserId");

@@ -90,6 +90,34 @@ public sealed class GlobalSearchTests : IDisposable
         _db.Islands.Add(i); _db.SaveChanges(); return i;
     }
 
+    private BuildObject ForSale(Island island, string name, float x, float z, string permissions = "{\"saleType\":\"copy\",\"salePrice\":120,\"showInSearch\":true}") =>
+        new() { Id = Guid.NewGuid(), IslandId = island.Id, CreatorUserId = _ana.Id, OwnerUserId = _ana.Id, Name = name, Description = "Feito à mão", PrimitiveType = "cube", PositionX = x, PositionZ = z, PermissionsJson = permissions, CreatedAt = _now, UpdatedAt = _now };
+
+    [Fact]
+    public async Task AnObjectForSaleIsFoundOnlyWhileItIsOnSaleAndItsOwnerShowsIt()
+    {
+        var island = NewIsland("Ilha do Mercado"); var hidden = NewIsland("Ilha Fechada", isPublic: false);
+        var bench = ForSale(island, "Banco Rústico", 30, -12); var quiet = ForSale(island, "Banco Discreto", 1, 1, "{\"saleType\":\"copy\",\"salePrice\":50}");
+        var notForSale = ForSale(island, "Banco Enfeite", 2, 2, "{\"showInSearch\":true}"); var closed = ForSale(hidden, "Banco Escondido", 3, 3);
+        _db.BuildObjects.AddRange(bench, quiet, notForSale, closed); await _db.SaveChangesAsync();
+        await Index();
+        var found = (await Find("banco")).Items.Single(); // the one on sale, shown, on a public island
+        Assert.Equal(("object", "Banco Rústico", island.Id), (found.Kind, found.Title, found.IslandId)); Assert.Equal((30f, -12f), (found.X, found.Z));
+        Assert.Equal("Objeto à venda", found.KindLabel); Assert.Contains("VC$ 120", found.Subtitle); Assert.Contains("Ilha do Mercado", found.Subtitle);
+        Assert.Single((await Find("banco", ["object"])).Items);
+
+        // taken off sale: gone at the next pass; back on sale with a new price: found again with it
+        var row = await _db.BuildObjects.SingleAsync(o => o.Id == bench.Id); _now = _now.AddMinutes(1);
+        row.PermissionsJson = "{\"saleType\":\"none\",\"showInSearch\":true}"; row.UpdatedAt = _now; await _db.SaveChangesAsync(); await Index();
+        Assert.Empty((await Find("banco")).Items);
+        _now = _now.AddMinutes(1); row.PermissionsJson = "{\"saleType\":\"original\",\"salePrice\":300,\"showInSearch\":true}"; row.UpdatedAt = _now; await _db.SaveChangesAsync(); await Index();
+        Assert.Contains("VC$ 300", (await Find("banco")).Items.Single().Subtitle);
+
+        // deleted: gone
+        _now = _now.AddMinutes(1); row.DeletedAt = _now; row.UpdatedAt = _now; await _db.SaveChangesAsync(); await Index();
+        Assert.Empty((await Find("banco")).Items); Assert.Equal(0, await Lines("object"));
+    }
+
     private Task<IndexReport> Index() => SearchIndexer.RunAsync(_db, _now, default);
     private Task<SearchPage> Find(string q, string[]? types = null, int page = 1, int size = 20, User? who = null) => GlobalSearch.SearchAsync(_db, (who ?? _me).Id, new SearchRequest(q, types, page, size), _now, default);
     private async Task<List<string>> Titles(string q, string[]? types = null, User? who = null) => (await Find(q, types, who: who)).Items.Select(i => i.Title).ToList();
@@ -109,9 +137,10 @@ public sealed class GlobalSearchTests : IDisposable
         _db.WorldStores.Add(new WorldStore { Id = Guid.NewGuid(), IslandId = island.Id, OwnerUserId = _ana.Id, ProductId = product.Id, DisplayName = "Loja do Surfista", CreatedAt = _now, UpdatedAt = _now });
         _db.DiscoveryEvents.Add(new DiscoveryEvent { Id = Guid.NewGuid(), IslandId = island.Id, OrganizerUserId = _ana.Id, Name = "Festival de Surf", Description = "Campeonato aberto", StartsAt = _now.AddDays(1), EndsAt = _now.AddDays(1).AddHours(4), Capacity = 50, IsPublic = true, CreatedAt = _now });
         _db.Landmarks.Add(new Landmark { Id = Guid.NewGuid(), OwnerUserId = _ana.Id, IslandId = island.Id, Name = "Farol Velho", PositionX = 40, PositionZ = 25, IsPublic = true, CreatedAt = _now, UpdatedAt = _now });
+        _db.BuildObjects.Add(ForSale(island, "Banco de Madeira", 80, 15));
         await _db.SaveChangesAsync();
         var report = await Index();
-        Assert.True(report.Written >= 8);
+        Assert.True(report.Written >= 9);
         foreach (var kind in SearchKinds.All) Assert.True(await Lines(kind) >= 1, $"nothing indexed for {kind}");
         var surf = await Find("surf"); Assert.Equal(4, surf.Total); // group, product, store and event
         Assert.Equal(new[] { "event", "group", "product", "store" }, surf.Counts.Keys.Order());

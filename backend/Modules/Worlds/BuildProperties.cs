@@ -21,6 +21,14 @@ public static class BuildSharing
     public static bool Flag(string? permissionsJson, string key) => Parse(permissionsJson)[key] is JsonValue v && v.TryGetValue<bool>(out var on) && on;
     public static bool AnyoneMove(string? permissionsJson) => Flag(permissionsJson, "anyoneMove");
     public static bool GroupShare(string? permissionsJson) => Flag(permissionsJson, "groupShare");
+    /// <summary>"Exibir na busca": an object for sale that its owner lets the global search show (it only shows while it is on sale).</summary>
+    public static bool ShowInSearch(string? permissionsJson) => Flag(permissionsJson, "showInSearch");
+    public static string WithSearch(string? permissionsJson, bool? showInSearch)
+    {
+        if (showInSearch is not { } on) return permissionsJson ?? "{}";
+        var root = Parse(permissionsJson); if (on) root["showInSearch"] = true; else root.Remove("showInSearch");
+        return root.ToJsonString();
+    }
     public static (string Type, int Price) Sale(string? permissionsJson)
     {
         var root = Parse(permissionsJson);
@@ -107,7 +115,7 @@ public static partial class BuildOperations
             if (ownerRights is { } r2) o.OwnerRights = ItemRights.Normalize(r2);
             o.NextOwnerRights = ItemRights.Clamp(nextRights ?? o.NextOwnerRights, o.OwnerRights);
             if (setGroup) o.GroupId = group;
-            o.PermissionsJson = BuildSharing.WithPay(BuildSharing.With(o.PermissionsJson, Flag("groupShare"), Flag("anyoneMove"), Flag("anyoneCopy"), saleType, price), payPrice, payQuick);
+            o.PermissionsJson = BuildSharing.WithSearch(BuildSharing.WithPay(BuildSharing.With(o.PermissionsJson, Flag("groupShare"), Flag("anyoneMove"), Flag("anyoneCopy"), saleType, price), payPrice, payQuick), Flag("showInSearch"));
             if (clickAction is not null) o.ClickAction = clickAction;
             if (o.ClickAction == "buy" && BuildSharing.Sale(o.PermissionsJson).Type == "none") o.ClickAction = "touch"; // taking the object off sale takes the buy click with it
             if (before == (o.OwnerRights, o.NextOwnerRights, o.GroupId, o.PermissionsJson, o.ClickAction)) continue;

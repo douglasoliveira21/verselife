@@ -1,4 +1,5 @@
 using LifeVerse.Api.Data;
+using LifeVerse.Api.Modules.Worlds;
 using LifeVerse.Shared.Search;
 using Microsoft.EntityFrameworkCore;
 
@@ -32,6 +33,7 @@ public static class SearchIndexer
         written += await PumpAsync(db, "product", now, (wm, done) => db.MarketplaceProducts.AsNoTracking().Where(p => p.UpdatedAt >= wm && !done.Contains(p.Id)).OrderBy(p => p.UpdatedAt).ThenBy(p => p.Id).Select(p => new Stamped(p.Id, p.UpdatedAt)), ApplyProductsAsync, ct);
         written += await PumpAsync(db, "event", now, (wm, done) => db.DiscoveryEvents.AsNoTracking().Where(e => e.UpdatedAt >= wm && !done.Contains(e.Id)).OrderBy(e => e.UpdatedAt).ThenBy(e => e.Id).Select(e => new Stamped(e.Id, e.UpdatedAt)), ApplyEventsAsync, ct);
         written += await PumpAsync(db, "poi", now, (wm, done) => db.Landmarks.AsNoTracking().Where(l => l.UpdatedAt >= wm && !done.Contains(l.Id)).OrderBy(l => l.UpdatedAt).ThenBy(l => l.Id).Select(l => new Stamped(l.Id, l.UpdatedAt)), ApplyPlacesAsync, ct);
+        written += await PumpAsync(db, "object", now, (wm, done) => db.BuildObjects.AsNoTracking().Where(o => o.UpdatedAt >= wm && !done.Contains(o.Id)).OrderBy(o => o.UpdatedAt).ThenBy(o => o.Id).Select(o => new Stamped(o.Id, o.UpdatedAt)), ApplyObjectsAsync, ct);
         removed += await SweepAsync(db, now, ct);
         written += await RefreshPopularityAsync(db, now, ct);
         return new IndexReport(written, removed, DateTimeOffset.UtcNow - started);
@@ -111,6 +113,8 @@ public static class SearchIndexer
             written += await ApplyStoresAsync(db, await db.WorldStores.AsNoTracking().Where(s => flipped.Contains(s.IslandId)).Select(s => s.Id).ToListAsync(ct), now, ct);
             written += await ApplyEventsAsync(db, await db.DiscoveryEvents.AsNoTracking().Where(e => flipped.Contains(e.IslandId)).Select(e => e.Id).ToListAsync(ct), now, ct);
             written += await ApplyPlacesAsync(db, await db.Landmarks.AsNoTracking().Where(l => flipped.Contains(l.IslandId)).Select(l => l.Id).ToListAsync(ct), now, ct);
+            var listed = (await db.BuildObjects.AsNoTracking().Where(o => flipped.Contains(o.IslandId) && o.DeletedAt == null).Select(o => new { o.Id, o.PermissionsJson }).ToListAsync(ct)).Where(o => BuildSharing.ShowInSearch(o.PermissionsJson)).Select(o => o.Id).ToList();
+            written += await ApplyObjectsAsync(db, listed, now, ct);   // an island that opens or closes takes its objects for sale with it
         }
         return written;
     }
@@ -265,6 +269,31 @@ public static class SearchIndexer
         await db.SaveChangesAsync(ct); return written;
     }
 
+    /// <summary>
+    /// Objects for sale whose owner ticked "Exibir na busca" (Geral tab): findable while they are on sale, on a public island and not deleted.
+    /// The line carries where the object stands, so "Ir até lá" takes the person to it, and the price in the subtitle.
+    /// </summary>
+    private static async Task<int> ApplyObjectsAsync(LifeVerseDbContext db, List<Guid> ids, DateTimeOffset now, CancellationToken ct)
+    {
+        if (ids.Count == 0) return 0;
+        var rows = await (from o in db.BuildObjects.AsNoTracking() join i in db.Islands.AsNoTracking() on o.IslandId equals i.Id where ids.Contains(o.Id)
+                          select new { o.Id, o.IslandId, o.Name, o.Description, o.PermissionsJson, o.PositionX, o.PositionZ, o.OwnerUserId, o.UpdatedAt, Live = o.DeletedAt == null, IslandName = i.Name, Open = i.IsPublic && i.DeletedAt == null }).ToListAsync(ct);
+        var existing = await EntriesAsync(db, SearchKinds.Object, ids, ct); var written = 0;
+        foreach (var r in rows)
+        {
+            var (type, price) = BuildSharing.Sale(r.PermissionsJson);
+            if (Put(db, existing, SearchKinds.Object, r.Id, r.Live && r.Open && type != "none" && BuildSharing.ShowInSearch(r.PermissionsJson), now, r.UpdatedAt, e =>
+            {
+                var name = string.IsNullOrWhiteSpace(r.Name) ? "Objeto" : r.Name;
+                e.Title = name; e.Subtitle = "À venda em " + r.IslandName + " · VC$ " + price.ToString(System.Globalization.CultureInfo.InvariantCulture); e.Category = type;
+                e.Description = SearchText.Snippet(r.Description, 400); e.SearchText = Words(name, r.Description, r.IslandName, "objeto venda");
+                e.IslandId = r.IslandId; e.X = r.PositionX; e.Z = r.PositionZ; e.OwnerUserId = r.OwnerUserId;
+            })) written++;
+        }
+        foreach (var gone in ids.Except(rows.Select(r => r.Id))) if (Put(db, existing, SearchKinds.Object, gone, false, now, now, _ => { })) written++;
+        await db.SaveChangesAsync(ct); return written;
+    }
+
     // ---- what is gone, and what is popular ------------------------------------------------------------------------------------------------------
 
     /// <summary>Takes out the lines of things that are not findable any more but did not say so by changing (deleted for good, made private, an island that closed, an event that ended).</summary>
@@ -280,6 +309,7 @@ public static class SearchIndexer
         await Drop(db.SearchEntries.Where(e => e.Kind == SearchKinds.Product && !db.MarketplaceProducts.Any(p => p.Id == e.RefId && p.Status == "active")));
         await Drop(db.SearchEntries.Where(e => e.Kind == SearchKinds.Event && (e.ExpiresAt < now || !db.DiscoveryEvents.Any(v => v.Id == e.RefId && v.IsPublic && v.GroupId == null && v.CancelledAt == null))));
         await Drop(db.SearchEntries.Where(e => e.Kind == SearchKinds.Place && !db.Landmarks.Any(l => l.Id == e.RefId && l.IsPublic && l.DeletedAt == null && db.Islands.Any(i => i.Id == l.IslandId && i.IsPublic && i.DeletedAt == null))));
+        await Drop(db.SearchEntries.Where(e => e.Kind == SearchKinds.Object && !db.BuildObjects.Any(o => o.Id == e.RefId && o.DeletedAt == null && db.Islands.Any(i => i.Id == o.IslandId && i.IsPublic && i.DeletedAt == null))));
         return removed;
     }
 

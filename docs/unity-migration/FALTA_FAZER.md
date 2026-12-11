@@ -272,7 +272,7 @@ Falta:
 - **Criar clicando (feito em 28/11)** vale para as formas. **Importar modelo** e **Do inventário** ainda aparecem à frente da pessoa. Clicar na água cria no chão do fundo.
 - **Mostrar o último dono:** a API já guarda e envia (`LastOwnerUserId`); a janela não mostra.
 - **Um componente do mapa de construção está no lugar errado:** `Parcel_Exp_Color` (aba de segurança da mídia) é preso à borda direita no original (x 313, não 31). O gerador foi corrigido; o mapa da construção não foi regenerado.
-- **Pede autorização (banco, API ou protocolo):** "Exibir na busca"; aplicar o terreno a uma área; tetraedro, semicilindro e semicone; formato do oco; gravidade e densidade.
+- **Pede autorização (banco, API ou protocolo):** aplicar o terreno a uma área; tetraedro, semicilindro e semicone; formato do oco; gravidade e densidade.
 - **Na janela de hoje:** cobre o cartão da ilha e a área do chat (o chat fica recolhido enquanto ela está aberta); em telas baixas a parte das abas rola; o quadro do tutorial fica ao lado e passa sobre a barra do alto.
 - **Conferir com mouse e teclado de verdade:** o clique que cria (e o contorno amarelo seguindo o cursor), as barras de rolagem arrastadas, o clique no nome da ilha, arrastar a câmera no modo Foco, arrastar no seletor de cor, rolagem, duplo clique numa textura, dicas dos itens apagados; e ver no jogo gerado.
 - **Capturas do visualizador atual em tamanho real**, para conferir as posições.

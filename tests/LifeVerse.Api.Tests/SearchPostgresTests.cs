@@ -68,6 +68,32 @@ public sealed class SearchPostgresTests
     }
 
     [PostgresFact]
+    public async Task ObjectsForSaleAreIndexedAndSweptOnTheRealDatabase()
+    {
+        var (name, cs) = await CreateAsync();
+        try
+        {
+            await using var db = new LifeVerseDbContext(new DbContextOptionsBuilder<LifeVerseDbContext>().UseNpgsql(cs).Options); var now = DateTimeOffset.UtcNow;
+            var owner = new User { Id = Guid.NewGuid(), Username = "ana", NormalizedUsername = "ANA", Email = "a@t.local", NormalizedEmail = "A@T.LOCAL", PasswordHash = "x", CreatedAt = now, UpdatedAt = now };
+            var island = new Island { Id = Guid.NewGuid(), OwnerUserId = owner.Id, Name = "Mercado", Slug = "mercado", IsPublic = true, CreatedAt = now, UpdatedAt = now };
+            BuildObject Make(string title, string permissions) => new() { Id = Guid.NewGuid(), IslandId = island.Id, CreatorUserId = owner.Id, OwnerUserId = owner.Id, Name = title, PrimitiveType = "cube", PositionX = 10, PositionZ = 20, PermissionsJson = permissions, CreatedAt = now, UpdatedAt = now };
+            var chair = Make("Cadeira de Praia", "{\"saleType\":\"copy\",\"salePrice\":120,\"showInSearch\":true}");
+            db.Users.Add(owner); db.Islands.Add(island); db.BuildObjects.AddRange(chair, Make("Cadeira Quieta", "{\"saleType\":\"copy\",\"salePrice\":5}")); await db.SaveChangesAsync();
+            await SearchIndexer.RunAsync(db, now, default);
+
+            Assert.Equal(1, await db.Database.SqlQuery<int>($"SELECT count(*)::int AS \"Value\" FROM pg_indexes WHERE schemaname = 'world' AND indexname = 'IX_objects_updated_at'").SingleAsync());
+            var hit = (await GlobalSearch.SearchAsync(db, owner.Id, new SearchRequest("cadeira", ["object"]), now, default)).Items.Single();
+            Assert.Equal(("Cadeira de Praia", island.Id, 10f, 20f), (hit.Title, hit.IslandId, hit.X, hit.Z)); Assert.Contains("VC$ 120", hit.Subtitle);
+
+            // deleted for good without a newer stamp: the sweep takes the line out
+            await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE world.objects SET deleted_at = {now} WHERE id = {chair.Id}");
+            await SearchIndexer.RunAsync(db, now, default);
+            Assert.Empty((await GlobalSearch.SearchAsync(db, owner.Id, new SearchRequest("cadeira"), now, default)).Items);
+        }
+        finally { await DropAsync(name); }
+    }
+
+    [PostgresFact]
     public async Task FavoritesInterestsReportsAndMetricsWorkOnTheRealDatabase()
     {
         var (name, cs) = await CreateAsync();

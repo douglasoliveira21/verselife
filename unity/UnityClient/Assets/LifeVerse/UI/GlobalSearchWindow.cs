@@ -78,7 +78,7 @@ namespace LifeVerse.Unity.UI
         private static readonly Dictionary<string, Texture2D> Thumbs = new Dictionary<string, Texture2D>();
         public int ThumbnailsShown { get; private set; }
 
-        public static string IconOfKind(string kind) => kind switch { "person" => "user", "island" => "globe", "parcel" => "pin", "event" => "calendar", "group" => "people", "product" or "item" => "bag", "store" => "home", _ => "search" };
+        public static string IconOfKind(string kind) => kind switch { "person" => "user", "island" => "globe", "parcel" => "pin", "event" => "calendar", "group" => "people", "product" or "item" => "bag", "store" => "home", "object" => "bag", _ => "search" };
 
         /// <summary>Where the picture of a result is fetched from (null when it is not one this game fetches: only this API's images and assets, never another site).</summary>
         public static string ThumbPath(string reference, Guid island, Guid group = default)
@@ -139,10 +139,10 @@ namespace LifeVerse.Unity.UI
         /// <summary>The kinds each tab searches (none = everything), as in the Godot client.</summary>
         public static string[] TypesOf(string tab) => tab switch
         {
-            "pessoas" => new[] { "person" }, "lugares" => new[] { "island", "parcel", "poi" }, "eventos" => new[] { "event" }, "grupos" => new[] { "group" }, "itens" => new[] { "product" }, "lojas" => new[] { "store" }, _ => new string[0],
+            "pessoas" => new[] { "person" }, "lugares" => new[] { "island", "parcel", "poi" }, "eventos" => new[] { "event" }, "grupos" => new[] { "group" }, "itens" => new[] { "product" }, "lojas" => new[] { "store", "object" }, _ => new string[0],
         };
 
-        public static string KindWords(string kind) => kind switch { "island" => "Ilha", "parcel" => "Terreno", "person" => "Pessoa", "group" => "Grupo", "store" => "Loja", "product" => "Produto", "event" => "Evento", "poi" => "Ponto de interesse", _ => kind };
+        public static string KindWords(string kind) => kind switch { "island" => "Ilha", "parcel" => "Terreno", "person" => "Pessoa", "group" => "Grupo", "store" => "Loja", "product" => "Produto", "event" => "Evento", "poi" => "Ponto de interesse", "object" => "Objeto à venda", _ => kind };
 
         /// <summary>The address of a search: text, kinds, page, order and the filters of items and events.</summary>
         public static string SearchPath(string q, string[] types, int page, string sort, string minPrice = "", string maxPrice = "", string rights = "", string creator = "", bool free = false, Guid owner = default)
@@ -305,7 +305,7 @@ namespace LifeVerse.Unity.UI
 
         // ---- what both the details page and the place beside the grid offer ----
 
-        private Button GoButton(string kind, string title, Guid place, float? x, float? z) => Btn(kind == "store" ? "Visitar a loja" : "Ir até lá", () => { Signal("teleport"); Say("Indo para " + title + "…", false); if (_go != null) _go(place, x, z); else _c.EnterIsland(place); }, "lv-btn-primary");
+        private Button GoButton(string kind, string title, Guid place, float? x, float? z) => Btn(kind == "store" ? "Visitar a loja" : kind == "object" ? "Ir até o objeto" : "Ir até lá", () => { Signal("teleport"); Say("Indo para " + title + "…", false); if (_go != null) _go(place, x, z); else _c.EnterIsland(place); }, "lv-btn-primary");
 
         private Button FavoriteButton(JsonElement item)
         {

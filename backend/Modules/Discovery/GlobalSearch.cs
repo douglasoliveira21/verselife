@@ -93,6 +93,7 @@ public static class GlobalSearch
         var products = Ids(SearchKinds.Product); if (products.Count > 0) await Keep(SearchKinds.Product, db.MarketplaceProducts.AsNoTracking().Where(p => products.Contains(p.Id) && p.Status == "active").Select(p => p.Id));
         var events = Ids(SearchKinds.Event); if (events.Count > 0) await Keep(SearchKinds.Event, db.DiscoveryEvents.AsNoTracking().Where(e => events.Contains(e.Id) && e.IsPublic && e.GroupId == null && e.EndsAt >= now && open.Contains(e.IslandId)).Select(e => e.Id));
         var places = Ids(SearchKinds.Place); if (places.Count > 0) await Keep(SearchKinds.Place, db.Landmarks.AsNoTracking().Where(l => places.Contains(l.Id) && l.IsPublic && l.DeletedAt == null && open.Contains(l.IslandId)).Select(l => l.Id));
+        var objects = Ids(SearchKinds.Object); if (objects.Count > 0) await Keep(SearchKinds.Object, db.BuildObjects.AsNoTracking().Where(o => objects.Contains(o.Id) && o.DeletedAt == null && open.Contains(o.IslandId)).Select(o => o.Id));
 
         return [.. found.Where(e => ok.Contains(e.Id) && !e.Hidden && (e.OwnerUserId is not { } owner || !blocked.Contains(owner)))];
     }

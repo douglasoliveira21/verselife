@@ -113,6 +113,11 @@ public sealed class BuildPropertiesTests : IDisposable
         await Send(_builder, "properties", ids: [id], properties: $"{{\"ownerRights\":{ItemRights.Modify | ItemRights.Transfer}}}");
         Assert.Equal("no_copy", Code((await Send(_builder, "properties", ids: [id], properties: "{\"saleType\":\"copy\"}")).Body));
         await Send(_builder, "properties", ids: [id], properties: "{\"saleType\":\"none\"}"); Assert.Equal(("none", 0), BuildSharing.Sale((await Obj(id)).PermissionsJson));
+        // "Exibir na busca" is kept on the object, apart from the sale, and taken away when unticked
+        Assert.Equal(200, (await Send(_builder, "properties", ids: [id], properties: "{\"showInSearch\":true}")).Status); Assert.True(BuildSharing.ShowInSearch((await Obj(id)).PermissionsJson));
+        await Send(_builder, "properties", ids: [id], properties: "{\"salePrice\":10}"); Assert.True(BuildSharing.ShowInSearch((await Obj(id)).PermissionsJson)); // another change leaves it as it was
+        await Send(_builder, "properties", ids: [id], properties: "{\"showInSearch\":false}"); Assert.False(BuildSharing.ShowInSearch((await Obj(id)).PermissionsJson));
+        Assert.Equal("not_owner", Code((await Send(_other, "properties", ids: [id], properties: "{\"showInSearch\":true}")).Body));
     }
 
     [Fact]

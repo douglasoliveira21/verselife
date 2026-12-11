@@ -11,7 +11,7 @@ namespace LifeVerse.Unity.Tests.EditMode
         [Test]
         public void TabsSearchTheirKinds()
         {
-            Assert.AreEqual(0, GlobalSearchWindow.TypesOf("tudo").Length); CollectionAssert.AreEqual(new[] { "island", "parcel", "poi" }, GlobalSearchWindow.TypesOf("lugares")); CollectionAssert.AreEqual(new[] { "product" }, GlobalSearchWindow.TypesOf("itens"));
+            Assert.AreEqual(0, GlobalSearchWindow.TypesOf("tudo").Length); CollectionAssert.AreEqual(new[] { "island", "parcel", "poi" }, GlobalSearchWindow.TypesOf("lugares")); CollectionAssert.AreEqual(new[] { "product" }, GlobalSearchWindow.TypesOf("itens")); CollectionAssert.AreEqual(new[] { "store", "object" }, GlobalSearchWindow.TypesOf("lojas")); Assert.AreEqual("Objeto à venda", GlobalSearchWindow.KindWords("object"));
             Assert.AreEqual("Você não pode denunciar o que é seu.", GlobalSearchWindow.Words(400, "{\"error\":\"own_item\"}")); Assert.AreEqual("Denúncias demais seguidas; espere um pouco.", GlobalSearchWindow.Words(429, ""));
             Assert.AreEqual("Ponto de interesse", GlobalSearchWindow.KindWords("poi")); Assert.AreEqual(9, GlobalSearchWindow.Sections.Length);
         }

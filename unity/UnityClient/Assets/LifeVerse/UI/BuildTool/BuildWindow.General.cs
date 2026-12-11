@@ -46,7 +46,8 @@ namespace LifeVerse.Unity.UI
             OnPick("sale type", i => { _saleMode = SaleModes[i].Id; if (_ui.Check("checkbox for sale").value) PutOnSale(); });
             OnNumber("Edit Cost", 0f, 10_000_000f, 1f, "0", _ => { if (_ui.Check("checkbox for sale").value) PutOnSale(); });
             OnCheck("checkbox for sale", v => { if (v) PutOnSale(); else SendProperties(new JsonObject { ["saleType"] = "none" }); });
-            _ui.Unavailable("search_check", "precisa de um campo novo no banco de dados.");
+            OnCheck("search_check", v => SendProperties(new JsonObject { ["showInSearch"] = v }));
+            if (_ui.Check("search_check") is { } searchCheck) searchCheck.tooltip = "Mostra este objeto na Busca (aba Lojas) enquanto estiver à venda, com o preço e um botão para ir até ele.";
             OnCheck("checkbox allow everyone move", v => SendProperties(new JsonObject { ["anyoneMove"] = v })); OnCheck("checkbox allow everyone copy", v => SendProperties(new JsonObject { ["anyoneCopy"] = v }));
             foreach (var name in new[] { "checkbox next owner can modify", "checkbox next owner can copy", "checkbox next owner can transfer" }) OnCheck(name, _ => SendNextRights());
         }
@@ -116,7 +117,7 @@ namespace LifeVerse.Unity.UI
             var actions = all.Select(s => Text(Parse(s.PermissionsJson), "clickAction")).ToList();
             var click = _clickOf(all); Choice("clickaction", ClickActions.Select(c => c.Label).ToList(), click, has);
             var sales = all.Select(BuildEditor.SaleOf).ToList(); var selling = sales.Any(s => s.Type != "none");
-            Check("checkbox for sale", all, s => BuildEditor.SaleOf(s).Type != "none", has);
+            Check("checkbox for sale", all, s => BuildEditor.SaleOf(s).Type != "none", has); Check("search_check", all, s => Flag(Parse(s.PermissionsJson), "showInSearch", false), has);
             if (selling && sales[0].Type != "none") _saleMode = sales[0].Type;
             Choice("sale type", SaleModes.Select(s => s.Label).ToList(), sales.Select(s => s.Type).Distinct().Count() > 1 ? -2 : Array.FindIndex(SaleModes, m => m.Id == _saleMode), has);
             if (_ui.Spinner("Edit Cost") is { } price)

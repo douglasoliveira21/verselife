@@ -52,7 +52,7 @@ Os estados 3, 9 e 12 também em 1280 × 720, 1366 × 768, 2560 × 1440, 3840 × 
 | Itens que pedem mudança de banco, servidor ou protocolo aparecem apagados, com um ponto cor de barro | proposta 5 (lista abaixo) |
 | Quadrado de cores, cores guardadas e prévia de textura | o original desenha por código: posição aproximada |
 
-**Indisponíveis:** "Exibir na busca"; "Aplicar" no terreno; tetraedro, semicilindro e semicone; formato do oco; gravidade e densidade físicas; "Nova nota"; material PBR como item (escolher do inventário continua); mapa especular; editor externo.
+**Indisponíveis:** "Aplicar" no terreno; tetraedro, semicilindro e semicone; formato do oco; gravidade e densidade físicas; "Nova nota"; material PBR como item (escolher do inventário continua); mapa especular; editor externo.
 
 ## Telas estreitas
 

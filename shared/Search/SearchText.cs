@@ -6,11 +6,11 @@ namespace LifeVerse.Shared.Search;
 /// <summary>What can be searched for, in the order they are listed to people.</summary>
 public static class SearchKinds
 {
-    public const string Island = "island", Parcel = "parcel", Person = "person", Group = "group", Store = "store", Product = "product", Event = "event", Place = "poi";
-    public static readonly string[] All = [Island, Parcel, Person, Group, Store, Product, Event, Place];
+    public const string Island = "island", Parcel = "parcel", Person = "person", Group = "group", Store = "store", Product = "product", Event = "event", Place = "poi", Object = "object";
+    public static readonly string[] All = [Island, Parcel, Person, Group, Store, Product, Event, Place, Object];
     /// <summary>The kinds that are a place one can go to: the base of "popular places" and "recent places".</summary>
     public static readonly string[] Places = [Island, Parcel, Place];
-    public static string Label(string kind) => kind switch { Island => "Ilha", Parcel => "Terreno", Person => "Pessoa", Group => "Grupo", Store => "Loja", Product => "Produto", Event => "Evento", Place => "Ponto de interesse", _ => kind };
+    public static string Label(string kind) => kind switch { Island => "Ilha", Parcel => "Terreno", Person => "Pessoa", Group => "Grupo", Store => "Loja", Product => "Produto", Event => "Evento", Place => "Ponto de interesse", Object => "Objeto à venda", _ => kind };
 }
 
 /// <summary>
