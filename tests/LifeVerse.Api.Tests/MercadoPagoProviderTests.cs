@@ -190,6 +190,26 @@ public sealed class MercadoPagoProviderTests : IDisposable
     }
 
     [Fact]
+    public async Task AnOrderIdSignedInLowercaseIsAcceptedAndTheLogSaysHowItMatched()
+    {
+        var settings = Settings(); var provider = Provider(); var order = await Order(provider);
+        _api.Payments["ORD01ABC"] = new(order.Id.ToString("N"), "processed", 25.00m, Live: true);
+        var (request, body) = Delivery("ORD01ABC", Sign("ord01abc", "req-0001", "1765454400"));
+        var read = await provider.ReadWebhookAsync(request, body, settings, default);
+        Assert.True(read.Signed); Assert.Equal("signature=lowercase_id", read.Note);
+        Assert.Equal(PaymentOutcome.Credited, await CoinPurchases.ApplyAsync(_db, provider, read.Event!, _now.AddMinutes(2), default));
+
+        var (exactRequest, exactBody) = Delivery("ORD01ABC", Sign("ORD01ABC", "req-0001", "1765454400"));
+        Assert.Equal("signature=exact", (await provider.ReadWebhookAsync(exactRequest, exactBody, settings, default)).Note);
+
+        var (badRequest, badBody) = Delivery("ORD01ABC", Sign("ORD01ABC", "req-0001", "1765454400", "segredo-errado"));
+        var bad = await provider.ReadWebhookAsync(badRequest, badBody, settings, default);
+        Assert.False(bad.Signed);
+        Assert.Equal("signature_mismatch id_from=query request_id=yes secret=set", bad.Note);
+        Assert.DoesNotContain(Secret, bad.Note);
+    }
+
+    [Fact]
     public async Task OtherTopicsAreAnsweredAndLeftAlone()
     {
         var (request, body) = Delivery("ORD888", Sign("ORD888", "req-0001", "1765454400"), type: "payment");

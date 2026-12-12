@@ -1,4 +1,4 @@
-using LifeVerse.Api.Data;
+﻿using LifeVerse.Api.Data;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
@@ -86,11 +86,11 @@ public static class CoinPackages
                 return Results.Json(new { outcome = "TryLater" }, statusCode: StatusCodes.Status503ServiceUnavailable); // the gateway could not be asked about the payment now: it sends again
             }
             var log = context.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("LifeVerse.Api.Modules.Economy.CoinPayments");
-            if (!read.Signed) { log.LogWarning("event=payment_webhook_unsigned provider={Provider} has_signature={HasSignature}", gateway.Name, context.Request.Headers.ContainsKey("x-signature")); return Results.Unauthorized(); }
-            if (read.Ignore) return Results.Ok(new { outcome = PaymentOutcome.Ignored.ToString() });
+            if (!read.Signed) { log.LogWarning("event=payment_webhook_unsigned provider={Provider} has_signature={HasSignature} note={Note}", gateway.Name, context.Request.Headers.ContainsKey("x-signature"), read.Note ?? "-"); return Results.Unauthorized(); }
+            if (read.Ignore) { log.LogInformation("event=payment_webhook_ignored provider={Provider} note={Note}", gateway.Name, read.Note ?? "-"); return Results.Ok(new { outcome = PaymentOutcome.Ignored.ToString() }); }
             if (read.Event is not { } evt) return Results.BadRequest();
             var outcome = await CoinPurchases.ApplyAsync(db, gateway, evt, clock.GetUtcNow(), ct);
-            log.LogInformation("event=payment_webhook provider={Provider} status={Status} outcome={Outcome}", gateway.Name, evt.Status, outcome);
+            log.LogInformation("event=payment_webhook provider={Provider} status={Status} outcome={Outcome} note={Note}", gateway.Name, evt.Status, outcome, read.Note ?? "-");
             if (outcome is PaymentOutcome.Credited or PaymentOutcome.Refunded or PaymentOutcome.HeldForReview && await db.CoinOrders.AsNoTracking().Where(o => o.Provider == gateway.Name && o.ProviderRef == evt.ProviderRef).Select(o => (Guid?)o.UserId).SingleOrDefaultAsync(ct) is { } buyer) await EconomyPush.WalletChangedAsync(context.RequestServices, db, ct, buyer);
             if (outcome == PaymentOutcome.TryLater) return Results.Json(new { outcome = outcome.ToString() }, statusCode: StatusCodes.Status503ServiceUnavailable); // the gateway sends it again later
             return outcome == PaymentOutcome.UnknownOrder ? Results.NotFound() : Results.Ok(new { outcome = outcome.ToString() });

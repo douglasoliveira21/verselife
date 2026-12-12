@@ -41,8 +41,11 @@ Este documento explica como a compra de VerseCoin com o Mercado Pago funciona no
 
 - `event=coin_order_created`: pedido criado no Mercado Pago, com página de pagamento (`checkout=True`).
 - `event=payment_provider_failed step=create_order reason=...`: o Mercado Pago recusou o pedido. O `reason` traz o código de erro deles, por exemplo `invalid_credentials`.
-- `event=payment_webhook_unsigned`: chegou um aviso com assinatura errada. Se aparecer em todo aviso, a `WebhookSecret` do Easypanel não é a do painel do Mercado Pago.
-- `event=payment_webhook status=... outcome=...`: aviso conferido e aplicado (`Credited` é moedas entregues).
+- `event=payment_webhook_unsigned ... note=signature_mismatch id_from=... request_id=... secret=...`: chegou um aviso com assinatura errada. O `note` nunca mostra o segredo. Ele diz de onde veio o ID (`query` ou `body`), se veio o `x-request-id` e se a `WebhookSecret` está preenchida (`set` ou `missing`). Se aparecer em todo aviso com `secret=set`, a `WebhookSecret` do Easypanel não é a do painel do Mercado Pago, na mesma aplicação e no mesmo modo (teste ou produção).
+- `event=payment_webhook_ignored note=signature=...`: aviso conferido, mas sem nada a fazer. Pode ser outro tópico, um pedido de teste com `AcceptTestPayments` desligado ou um pedido ainda esperando pagamento.
+- `event=payment_webhook status=... outcome=... note=signature=exact|lowercase_id`: aviso conferido e aplicado (`Credited` é moedas entregues). O `note` diz se a assinatura bateu com o ID como chegou (`exact`, que é o que os SDKs oficiais fazem) ou com o ID em minúsculas (`lowercase_id`, que é o que parte da documentação pede). O código aceita os dois.
+
+**11/12/2026, depois da 0.9.21:** o log mostrou muitos `payment_webhook_unsigned has_signature=True`. O Mercado Pago está avisando, mas a assinatura não bateu. A versão com `note` diz por quê depois do próximo deploy.
 
 ## O que você precisa fazer no Mercado Pago
 

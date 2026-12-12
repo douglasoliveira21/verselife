@@ -1,4 +1,4 @@
-using System.Security.Cryptography;
+﻿using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using LifeVerse.Api.Data;
@@ -11,7 +11,8 @@ namespace LifeVerse.Api.Modules.Economy;
 public sealed record WebhookEvent(string ProviderRef, string Status, long AmountCents);
 
 /// <summary>What a webhook delivery turned out to be: not signed (refused), understood (the event), or nothing to act on (Ignore: answered 200 so the gateway stops sending).</summary>
-public sealed record WebhookRead(bool Signed, WebhookEvent? Event, bool Ignore = false);
+/// <summary>What a provider made of a notification; <paramref name="Note"/> is a short, secret-free hint for the log (how the signature matched, or why it did not).</summary>
+public sealed record WebhookRead(bool Signed, WebhookEvent? Event, bool Ignore = false, string? Note = null);
 
 /// <summary>A payment gateway. Real ones (Mercado Pago, Asaas, PagBank) implement this and are registered in <see cref="CoinPayments.Providers"/>; the coins never come from the client, only from <see cref="CoinPurchases.ApplyAsync"/> after <see cref="Verify"/>.</summary>
 public interface IPaymentProvider

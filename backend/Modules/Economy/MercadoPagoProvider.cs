@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
@@ -86,12 +86,19 @@ public sealed class MercadoPagoProvider(HttpMessageHandler? handler = null) : IP
             }
         }
         catch (JsonException) { }
-        var dataId = request.Query["data.id"].FirstOrDefault() ?? bodyId;
-        if (!SignatureOk(request.Headers["x-signature"].FirstOrDefault(), request.Headers["x-request-id"].FirstOrDefault(), dataId, Setting("WebhookSecret"))) return new WebhookRead(false, null);
+        var queryId = request.Query["data.id"].FirstOrDefault();
+        var dataId = queryId ?? bodyId;
+        string signature = request.Headers["x-signature"].FirstOrDefault() ?? "", requestId = request.Headers["x-request-id"].FirstOrDefault() ?? "", secret = Setting("WebhookSecret");
+        // Mercado Pago's SDKs sign the id as received; parts of its documentation ask for an alphanumeric id in lowercase, so both are tried.
+        var match = SignatureOk(signature, requestId, dataId, secret) ? "exact"
+            : dataId is not null && dataId != dataId.ToLowerInvariant() && SignatureOk(signature, requestId, dataId.ToLowerInvariant(), secret) ? "lowercase_id"
+            : null;
+        var shape = $"id_from={(queryId is not null ? "query" : bodyId is not null ? "body" : "none")} request_id={(requestId.Length > 0 ? "yes" : "no")} secret={(string.IsNullOrWhiteSpace(secret) ? "missing" : "set")}";
+        if (match is null) return new WebhookRead(false, null, Note: "signature_mismatch " + shape);
         type ??= request.Query["type"].FirstOrDefault() ?? request.Query["topic"].FirstOrDefault();
-        if (type is not ("order" or "orders") || string.IsNullOrWhiteSpace(dataId) || dataId.Length > 64 || !dataId.All(char.IsAsciiLetterOrDigit)) return new WebhookRead(true, null, Ignore: true); // only orders are acted on
+        if (type is not ("order" or "orders") || string.IsNullOrWhiteSpace(dataId) || dataId.Length > 64 || !dataId.All(char.IsAsciiLetterOrDigit)) return new WebhookRead(true, null, Ignore: true, Note: "signature=" + match); // only orders are acted on
         var evt = await OrderAsync(dataId, ct);
-        return new WebhookRead(true, evt, Ignore: evt is null);
+        return new WebhookRead(true, evt, Ignore: evt is null, Note: "signature=" + match);
     }
 
     /// <summary>The Mercado Pago order as Mercado Pago tells it now, as an event for <see cref="CoinPurchases.ApplyAsync"/>; null when there is nothing to do yet (or nothing of ours).</summary>
