@@ -53,7 +53,7 @@ public static class CoinPackages
 
     private static object Describe(CoinOrder o) => new { o.Id, o.PackageId, o.Coins, o.PriceCents, o.Method, o.Status, o.CreatedAt, o.ExpiresAt, o.PaidAt, checkoutUrl = o.Status == "pending" ? o.CheckoutUrl : null };
 
-    private static async Task<IResult> CreateOrderAsync([FromBody] CoinOrderRequest request, HttpContext context, LifeVerseDbContext db, IConfiguration configuration, IHostEnvironment environment, TimeProvider clock, CancellationToken ct)
+    private static async Task<IResult> CreateOrderAsync([FromBody] CoinOrderRequest request, HttpContext context, LifeVerseDbContext db, IConfiguration configuration, IHostEnvironment environment, TimeProvider clock, ILoggerFactory logs, CancellationToken ct)
     {
         if (!EconomyEndpoints.User(context, out var me)) return Results.Unauthorized();
         if (request.IdempotencyKey is not { Length: >= 8 and <= 128 } || !Methods.Contains(request.Method)) return Results.BadRequest(new { error = "invalid_order" });
@@ -62,7 +62,12 @@ public static class CoinPackages
         var wallet = await EconomyEndpoints.EnsureWallet(db, me, ct); if (wallet.IsBlocked) return Results.Conflict(new { error = "wallet_blocked" });
         CoinOrder order; bool existed;
         try { (order, existed) = await CoinPurchases.CreateAsync(db, provider, me, pack, request.Method, request.IdempotencyKey, clock.GetUtcNow(), ct); }
-        catch (PaymentProviderException) { return Results.Json(new { error = "payment_provider_unavailable" }, statusCode: StatusCodes.Status502BadGateway); } // the gateway did not make the charge: no order was kept
+        catch (PaymentProviderException failure)
+        {
+            logs.CreateLogger("LifeVerse.Api.Modules.Economy.CoinPayments").LogWarning("event=payment_provider_failed step=create_order provider={Provider} package={Package} reason={Reason}", provider.Name, pack.Id, failure.Message);
+            return Results.Json(new { error = "payment_provider_unavailable" }, statusCode: StatusCodes.Status502BadGateway); // the gateway did not make the charge: no order was kept
+        }
+        if (!existed) logs.CreateLogger("LifeVerse.Api.Modules.Economy.CoinPayments").LogInformation("event=coin_order_created provider={Provider} order={Order} package={Package} cents={Cents} checkout={Checkout}", provider.Name, order.Id, pack.Id, order.PriceCents, order.CheckoutUrl is not null);
         return existed ? Results.Ok(Describe(order)) : Results.Created($"/api/v1/economy/coin-orders/{order.Id}", Describe(order));
     }
 
@@ -75,11 +80,17 @@ public static class CoinPackages
             using var reader = new StreamReader(context.Request.Body, System.Text.Encoding.UTF8); var body = await reader.ReadToEndAsync(ct);
             WebhookRead read;
             try { read = await gateway.ReadWebhookAsync(context.Request, body, configuration, ct); }
-            catch (PaymentProviderException) { return Results.Json(new { outcome = "TryLater" }, statusCode: StatusCodes.Status503ServiceUnavailable); } // the gateway could not be asked about the payment now: it sends again
-            if (!read.Signed) return Results.Unauthorized();
+            catch (PaymentProviderException failure)
+            {
+                context.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("LifeVerse.Api.Modules.Economy.CoinPayments").LogWarning("event=payment_provider_failed step=webhook provider={Provider} reason={Reason}", gateway.Name, failure.Message);
+                return Results.Json(new { outcome = "TryLater" }, statusCode: StatusCodes.Status503ServiceUnavailable); // the gateway could not be asked about the payment now: it sends again
+            }
+            var log = context.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("LifeVerse.Api.Modules.Economy.CoinPayments");
+            if (!read.Signed) { log.LogWarning("event=payment_webhook_unsigned provider={Provider} has_signature={HasSignature}", gateway.Name, context.Request.Headers.ContainsKey("x-signature")); return Results.Unauthorized(); }
             if (read.Ignore) return Results.Ok(new { outcome = PaymentOutcome.Ignored.ToString() });
             if (read.Event is not { } evt) return Results.BadRequest();
             var outcome = await CoinPurchases.ApplyAsync(db, gateway, evt, clock.GetUtcNow(), ct);
+            log.LogInformation("event=payment_webhook provider={Provider} status={Status} outcome={Outcome}", gateway.Name, evt.Status, outcome);
             if (outcome is PaymentOutcome.Credited or PaymentOutcome.Refunded or PaymentOutcome.HeldForReview && await db.CoinOrders.AsNoTracking().Where(o => o.Provider == gateway.Name && o.ProviderRef == evt.ProviderRef).Select(o => (Guid?)o.UserId).SingleOrDefaultAsync(ct) is { } buyer) await EconomyPush.WalletChangedAsync(context.RequestServices, db, ct, buyer);
             if (outcome == PaymentOutcome.TryLater) return Results.Json(new { outcome = outcome.ToString() }, statusCode: StatusCodes.Status503ServiceUnavailable); // the gateway sends it again later
             return outcome == PaymentOutcome.UnknownOrder ? Results.NotFound() : Results.Ok(new { outcome = outcome.ToString() });

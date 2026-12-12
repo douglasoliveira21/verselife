@@ -44,7 +44,7 @@ namespace LifeVerse.Unity.UI
             string code = ""; try { using var d = JsonDocument.Parse(body ?? ""); if (d.RootElement.ValueKind == JsonValueKind.Object && d.RootElement.TryGetProperty("error", out var e) && e.ValueKind == JsonValueKind.String) code = e.GetString() ?? ""; } catch (JsonException) { }
             return code switch
             {
-                "payments_not_configured" => "A compra de VerseCoin ainda não está ligada neste servidor.", "package_not_found" => "Esse pacote não existe mais.", "invalid_order" => "Escolha o pacote e a forma de pagar.", "wallet_blocked" => "A carteira está bloqueada.",
+                "payments_not_configured" => "A compra de VerseCoin ainda não está ligada neste servidor.", "payment_provider_unavailable" => "O Mercado Pago não aceitou o pedido agora. Tente de novo em alguns minutos.", "package_not_found" => "Esse pacote não existe mais.", "invalid_order" => "Escolha o pacote e a forma de pagar.", "wallet_blocked" => "A carteira está bloqueada.",
                 _ => UiTasks.Explain(status, body),
             };
         }
@@ -95,6 +95,7 @@ namespace LifeVerse.Unity.UI
         {
             Line("O pagamento é feito no site do meio de pagamento escolhido; o jogo nunca pede dados de cartão ou de banco. As moedas chegam quando o pagamento é confirmado.", "lv-small", "lv-muted");
             if (!Flag(root, "paymentsEnabled")) Line("A compra de VerseCoin ainda não está ligada neste servidor.", "lv-bad");
+            else Line("Clique em Comprar e, no mesmo botão, clique de novo para confirmar. A página de pagamento do Mercado Pago abre no navegador.", "lv-small", "lv-muted");
             var methods = Arr(root, "methods").Select(m => m.GetString()).Where(m => m != null).ToList(); var method = Choice("Forma de pagar", Methods.Where(m => methods.Count == 0 || methods.Contains(m.Id)).ToList(), methods.FirstOrDefault() ?? "pix");
             foreach (var p in Arr(root, "packages"))
             {
@@ -104,7 +105,7 @@ namespace LifeVerse.Unity.UI
                 Row(Guid.Empty, cells.ToArray());
             }
             if (Arr(root, "packages").Count == 0) Line("Nenhum pacote à venda.", "lv-small", "lv-muted");
-            if (LastOrder != Guid.Empty) Buttons(Btn("Ver como está o último pedido", () => OrderStatus(LastOrder)));
+            if (LastOrder != Guid.Empty) Buttons(Btn("Ver como está o último pedido (e abrir a página de pagamento)", () => OrderStatus(LastOrder)));
         });
 
         /// <summary>Creates an order for a package (the same key is never reused, so a double press never buys twice).</summary>
@@ -113,20 +114,31 @@ namespace LifeVerse.Unity.UI
             this.Then(_c.Api.ApiAsync("POST", E + "/coin-orders", JsonSerializer.Serialize(new { packageId = package, method, idempotencyKey = Guid.NewGuid().ToString("N") }, Options)), r =>
             {
                 if (r.Status < 200 || r.Status >= 300) { Say(Words(r.Status, r.Body), true); return; }
-                try { using var d = JsonDocument.Parse(r.Body); LastOrder = G(d.RootElement, "id"); OpenCheckout(S(d.RootElement, "checkoutUrl")); Say("Pedido feito: " + Coins(I(d.RootElement, "coins")) + " por " + Reais(I(d.RootElement, "priceCents")) + " · " + StatusWords(S(d.RootElement, "status")) + (Has(d.RootElement, "expiresAt") ? " · vale até " + When(Date(d.RootElement, "expiresAt")) : "") + ".", false); }
+                try { using var d = JsonDocument.Parse(r.Body); LastOrder = G(d.RootElement, "id"); var page = OpenCheckout(S(d.RootElement, "checkoutUrl")); Say((page ? "A página de pagamento do Mercado Pago abriu no navegador. " : "") + "Pedido feito: " + Coins(I(d.RootElement, "coins")) + " por " + Reais(I(d.RootElement, "priceCents")) + " · " + StatusWords(S(d.RootElement, "status")) + (Has(d.RootElement, "expiresAt") ? " · vale até " + When(Date(d.RootElement, "expiresAt")) : "") + ".", false); }
                 catch (JsonException) { Say("Pedido feito.", false); }
             });
         }
 
         /// <summary>The gateway's payment page (Mercado Pago) opens in the browser: the person pays there, the game never sees card or bank details. Only https pages of Mercado Pago are opened.</summary>
-        private static void OpenCheckout(string url)
+        public static bool OpenCheckout(string url)
         {
-            if (string.IsNullOrEmpty(url) || !Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme != "https") return;
-            var host = uri.Host.ToLowerInvariant();
-            if (host == "mercadopago.com.br" || host.EndsWith(".mercadopago.com.br", StringComparison.Ordinal) || host == "mercadopago.com" || host.EndsWith(".mercadopago.com", StringComparison.Ordinal)) Application.OpenURL(uri.AbsoluteUri);
+            if (!IsCheckoutPage(url)) return false;
+            Application.OpenURL(new Uri(url).AbsoluteUri); return true;
         }
 
-        public void OrderStatus(Guid id) => Get(E + "/coin-orders/" + id, o => Say("Pedido de " + Coins(I(o, "coins")) + ": " + StatusWords(S(o, "status")) + (Has(o, "paidAt") ? " em " + When(Date(o, "paidAt")) : "") + ".", false));
+        public static bool IsCheckoutPage(string url)
+        {
+            if (string.IsNullOrEmpty(url) || !Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme != "https") return false;
+            var host = uri.Host.ToLowerInvariant();
+            return host == "mercadopago.com.br" || host.EndsWith(".mercadopago.com.br", StringComparison.Ordinal) || host == "mercadopago.com" || host.EndsWith(".mercadopago.com", StringComparison.Ordinal);
+        }
+
+        /// <summary>How the last order is; while it waits for the payment, its Mercado Pago page opens again (closed by mistake, or the browser did not open).</summary>
+        public void OrderStatus(Guid id) => Get(E + "/coin-orders/" + id, o =>
+        {
+            var reopened = S(o, "status") == "pending" && OpenCheckout(S(o, "checkoutUrl"));
+            Say("Pedido de " + Coins(I(o, "coins")) + ": " + StatusWords(S(o, "status")) + (Has(o, "paidAt") ? " em " + When(Date(o, "paidAt")) : "") + "." + (reopened ? " A página de pagamento abriu de novo no navegador." : ""), false);
+        });
 
         // ---- Taxas ----
 

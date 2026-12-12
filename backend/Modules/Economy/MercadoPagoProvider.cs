@@ -137,6 +137,26 @@ public sealed class MercadoPagoProvider(HttpMessageHandler? handler = null) : IP
 
     // ---- talking to Mercado Pago ----------------------------------------------------------------------------------------------------------------------
 
+    /// <summary>What Mercado Pago said was wrong (its error codes and message), for the log: short, and only the fields that name the problem.</summary>
+    public static string Reason(string body)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(body); var r = doc.RootElement; var parts = new List<string>();
+            foreach (var name in new[] { "error", "code", "message" }) if (r.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String) parts.Add($"{name}={v.GetString()}");
+            if (r.TryGetProperty("errors", out var errors) && errors.ValueKind == JsonValueKind.Array)
+                foreach (var e in errors.EnumerateArray().Take(3))
+                {
+                    if (e.TryGetProperty("code", out var c) && c.ValueKind == JsonValueKind.String) parts.Add($"errors.code={c.GetString()}");
+                    if (e.TryGetProperty("message", out var m) && m.ValueKind == JsonValueKind.String) parts.Add($"errors.message={m.GetString()}");
+                    if (e.TryGetProperty("details", out var d) && d.ValueKind == JsonValueKind.Array) foreach (var x in d.EnumerateArray().Take(3)) if (x.ValueKind == JsonValueKind.String) parts.Add($"detail={x.GetString()}");
+                }
+            var text = string.Join(" ", parts).ReplaceLineEndings(" ");
+            return text.Length > 400 ? text[..400] : text;
+        }
+        catch (JsonException) { return "unreadable_answer"; }
+    }
+
     private static StringContent JsonContent(object value) => new(JsonSerializer.Serialize(value), Encoding.UTF8, "application/json");
 
     private async Task<JsonDocument> SendAsync(HttpRequestMessage request, CancellationToken ct) => (await SendAsync(request, ct, notFoundIsNull: false))!;
@@ -149,7 +169,7 @@ public sealed class MercadoPagoProvider(HttpMessageHandler? handler = null) : IP
         using (response)
         {
             if (notFoundIsNull && response.StatusCode == System.Net.HttpStatusCode.NotFound) return null;
-            if (!response.IsSuccessStatusCode) throw new PaymentProviderException($"mercadopago_status_{(int)response.StatusCode}");
+            if (!response.IsSuccessStatusCode) throw new PaymentProviderException($"mercadopago_status_{(int)response.StatusCode} {Reason(await response.Content.ReadAsStringAsync(ct))}".TrimEnd());
             try { return JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct)); }
             catch (JsonException) { throw new PaymentProviderException("mercadopago_bad_answer"); }
         }

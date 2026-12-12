@@ -30,6 +30,20 @@ Este documento explica como a compra de VerseCoin com o Mercado Pago funciona no
 - **Estorno parcial:** a order continua `processed` e as moedas não saem. Precisa ser resolvido à mão, pelo painel.
 - **Conciliação diária com o extrato do Mercado Pago:** ainda não existe.
 
+## Versão do jogo
+
+**O jogo precisa ser a 0.9.21 ou mais nova.** A 0.9.20 cria o pedido, mas não abre a página de pagamento: nela, clicar em Comprar parece não fazer nada.
+
+- O botão **Comprar** pede dois cliques: o primeiro mostra o pacote e o preço, e o segundo, no mesmo botão e em até 6 segundos, confirma.
+- **"Ver como está o último pedido"** abre de novo a página de pagamento enquanto o pedido espera o pagamento.
+
+## O que aparece no log da API
+
+- `event=coin_order_created`: pedido criado no Mercado Pago, com página de pagamento (`checkout=True`).
+- `event=payment_provider_failed step=create_order reason=...`: o Mercado Pago recusou o pedido. O `reason` traz o código de erro deles, por exemplo `invalid_credentials`.
+- `event=payment_webhook_unsigned`: chegou um aviso com assinatura errada. Se aparecer em todo aviso, a `WebhookSecret` do Easypanel não é a do painel do Mercado Pago.
+- `event=payment_webhook status=... outcome=...`: aviso conferido e aplicado (`Credited` é moedas entregues).
+
 ## O que você precisa fazer no Mercado Pago
 
 1. Entre em **mercadopago.com.br/developers** com a conta que vai receber, e abra **Suas integrações**.

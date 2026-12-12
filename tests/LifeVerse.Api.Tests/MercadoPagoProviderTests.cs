@@ -112,6 +112,16 @@ public sealed class MercadoPagoProviderTests : IDisposable
     }
 
     [Fact]
+    public async Task WhatMercadoPagoRefusesIsNamedForTheLog()
+    {
+        _api.Refusal = "{\"errors\":[{\"code\":\"invalid_credentials\",\"message\":\"Não há suporte para credenciais de teste\",\"details\":[\"use test users\"]}]}";
+        var failure = await Assert.ThrowsAsync<PaymentProviderException>(() => Order(Provider()));
+        Assert.Equal("mercadopago_status_401 errors.code=invalid_credentials errors.message=Não há suporte para credenciais de teste detail=use test users", failure.Message);
+        Assert.Equal(0, await _db.CoinOrders.CountAsync());
+        Assert.Equal("unreadable_answer", MercadoPagoProvider.Reason("<html>"));
+    }
+
+    [Fact]
     public async Task WhenMercadoPagoIsDownNoOrderIsKept()
     {
         _api.Down = true;
@@ -219,10 +229,12 @@ public sealed class MercadoPagoProviderTests : IDisposable
         public readonly Dictionary<string, Payment> Payments = [];
         public readonly List<Seen> Requests = [];
         public bool Down;
+        public string? Refusal;
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             if (Down) throw new HttpRequestException("down");
+            if (Refusal is not null) return new HttpResponseMessage(HttpStatusCode.Unauthorized) { Content = new StringContent(Refusal, Encoding.UTF8, "application/json") };
             var path = request.RequestUri!.AbsolutePath;
             Requests.Add(new(path, request.Headers.Authorization?.ToString(), request.Headers.TryGetValues("X-Idempotency-Key", out var k) ? k.Single() : null, request.Content is null ? null : await request.Content.ReadAsStringAsync(ct)));
             if (request.Method == HttpMethod.Post && path == "/v1/orders")
